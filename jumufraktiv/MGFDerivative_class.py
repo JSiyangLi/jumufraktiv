@@ -1386,7 +1386,7 @@ class MGFDerivative:
         except Exception as e:
             raise RuntimeError(f"Symbolic predictive computation failed: {e}") from e
 
-    def post_predictive(self, new_data, log=True, individual=True, **kwargs):
+    def post_predictive(self, new_data, log=True, individual=True, int_tol: float = 1e-12, **kwargs):
         """
         Compute the posterior predictive density (or log-density) for new data.
 
@@ -1420,10 +1420,10 @@ class MGFDerivative:
         Returns
         -------
         scalar, np.ndarray, or sympy.Expr
-            - If `new_data` is a scalar: returns a Python float, or a SymPy
+            - If `new_data` is a scalar or `individual' is True: returns a Python float, or a SymPy
               expression when the prior has free hyperparameters.
 
-            - If `new_data` is array-like: returns a NumPy array of the same
+            - If `new_data` is array-like and `inividual' is False: returns a NumPy array of the same
               length, or a list of expressions in the symbolic case.
 
         Raises
@@ -1536,6 +1536,10 @@ class MGFDerivative:
             a_vals = np.asarray(stats["a"]).ravel()
             b_vals = np.asarray(stats["b"]).ravel()
             log_c_vals = np.asarray(stats["log_c"]).ravel()
+            if abs(a_vals - round(a_vals)) < int_tol:
+                use_post_mgf = True
+            else:
+                use_post_mgf = False
         else:
             stats = self.ready_func(
                 new_data_arr, **self._likelihood_arguments(**kwargs)
@@ -1543,20 +1547,42 @@ class MGFDerivative:
             a_vals = np.array([stats["a"]])
             b_vals = np.array([stats["b"]])
             log_c_vals = np.array([stats["log_c"]])
-
-        a_comb = self.a + a_vals
-        b_comb = self.b + b_vals
-        log_abs_num, sign_num = mgfDerivative(
-            order=a_comb,
-            prior=self.prior,
-            method=self.method,
-            t=-b_comb,
-            simplify=self.simplify,
-            complete=True,
-            log=True,
-            **self._deriv_kwargs,
-        )
-        log_pred_vals = log_c_vals + log_abs_num - self.log_abs
+            if any(abs(a_vals[i] - round(a_vals[i])) < int_tol for i in range(len(a_vals))):
+                use_post_mgf = True
+            else:
+                use_post_mgf = False
+        
+        if use_post_mgf:
+            # this route simplifies the numeric computation by computing a lower differentiation order when it is an integer
+            # make posterior MGF using post_mgf()
+            # build the posterior MGF into a new nuisance new object
+            new_prior = MGFPrior()
+            # compute based on the posterior MGF
+            log_abs_num, sign_num = mgfDerivative(
+                        order=a_vals,
+                        prior=new_prior, # to be updated to the new object
+                        method=self.method,
+                        t=-b_vals,
+                        simplify=self.simplify,
+                        complete=True,
+                        log=True,
+                        **self._deriv_kwargs,
+                    )
+            log_pred_vals = log_c_vals + log_abs_num
+        else:
+            a_comb = self.a + a_vals
+            b_comb = self.b + b_vals
+            log_abs_num, sign_num = mgfDerivative(
+                order=a_comb,
+                prior=self.prior,
+                method=self.method,
+                t=-b_comb,
+                simplify=self.simplify,
+                complete=True,
+                log=True,
+                **self._deriv_kwargs,
+            )
+            log_pred_vals = log_c_vals + log_abs_num - self.log_abs
 
         if individual:
             if scalar_input:
@@ -2224,8 +2250,8 @@ class MGFDerivative:
 
         - **Do not set `lower` far into the lower tail.** The CDF is computed
           from the incomplete-MGF derivative, which is inaccurate below about
-          `u = 1e-2` and badly wrong below `1e-4` — against the exact Gamma(8, 6)
-          posterior its log is off by 17.8 nats at `u = 1e-4` and by 45 nats at
+          `u = 1e-2` and badly wrong below `1e-4`. As an example, against the exact Gamma(8, 6)
+          posterior, the log density output of this method is off by 17.8 at `u = 1e-4` and by 45 at
           `u = 1e-6`, with the sign flipped, which then trips the non-negativity
           guard in `post_cdf`. This bounds how far into the lower tail any
           CDF-based method here can be trusted.
