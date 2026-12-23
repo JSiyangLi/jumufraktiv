@@ -1,0 +1,10 @@
+# Background region information
+# Count: 633307
+# Area: 60568671.648600
+# Rate: 0.010456
+
+# Radius of background region:
+5036.18920027574
+
+# Max theta:
+10.83659919430621

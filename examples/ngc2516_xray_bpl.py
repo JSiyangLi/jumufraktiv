@@ -159,19 +159,16 @@ import numpy as np
 from scipy import stats
 from scipy.special import gammaln, logsumexp
 
+import jumufraktiv
 from jumufraktiv import registry
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFdictionary import brokenPowerLawMGF as bpl
 from jumufraktiv.MGFPrior_class import MGFPrior
 
-DATA_DIR = Path("/Users/jl1023/NGC2516/27/repro")
-BACKGROUND_FILE = Path("/Users/jl1023/NGC2516/27/cochran/cbind_bkgd.txt")
-PICTURE_DIR = Path(
-    "/Users/jl1023/Library/CloudStorage/OneDrive-ImperialCollegeLondon/"
-    "OneDrive-ImperialCollegeLondon (28-10-2026 14:50)/"
-    "OneDrive-ImperialCollegeLondon/PhD/WorkBuddywork/analytical/PhD/"
-    "pictures/CDFS"
-)
+DATA_ROOT = Path(jumufraktiv.__file__).resolve().parent / "data" / "ngc2516"
+DATA_DIR = DATA_ROOT
+BACKGROUND_FILE = DATA_ROOT / "cbind_bkgd.txt"
+PICTURE_DIR = DATA_ROOT / "pictures"
 EXPOSURE_TIME = 5.0e4
 NLIVE = 150
 DLOGZ = 1.0
