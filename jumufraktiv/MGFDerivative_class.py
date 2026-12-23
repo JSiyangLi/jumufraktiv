@@ -1533,45 +1533,46 @@ class MGFDerivative:
 
         if individual:
             stats = self.each_func(new_data_arr, **self._likelihood_arguments(**kwargs))
-            a_vals = np.asarray(stats["a"]).ravel()
-            b_vals = np.asarray(stats["b"]).ravel()
-            log_c_vals = np.asarray(stats["log_c"]).ravel()
-            if abs(a_vals - round(a_vals)) < int_tol:
-                use_post_mgf = True
-            else:
-                use_post_mgf = False
         else:
             stats = self.ready_func(
                 new_data_arr, **self._likelihood_arguments(**kwargs)
             )
-            a_vals = np.array([stats["a"]])
-            b_vals = np.array([stats["b"]])
-            log_c_vals = np.array([stats["log_c"]])
-            if any(abs(a_vals[i] - round(a_vals[i])) < int_tol for i in range(len(a_vals))):
-                use_post_mgf = True
-            else:
-                use_post_mgf = False
-        
-        if use_post_mgf:
-            # this route simplifies the numeric computation by computing a lower differentiation order when it is an integer
-            # make posterior MGF using post_mgf()
-            # build the posterior MGF into a new nuisance new object
-            new_prior = MGFPrior()
-            # compute based on the posterior MGF
+
+        a_vals = np.atleast_1d(np.asarray(stats["a"], dtype=float)).ravel()
+        b_vals = np.atleast_1d(np.asarray(stats["b"], dtype=float)).ravel()
+        log_c_vals = np.atleast_1d(np.asarray(stats["log_c"], dtype=float)).ravel()
+
+        log_pred_vals = np.full(a_vals.shape, -np.inf, dtype=float)
+        sign_pred_vals = np.ones(a_vals.shape, dtype=float)
+
+        # An integer order is taken from the posterior MGF itself: it is
+        # already normalised, so the derivative is a lower-order integer
+        # derivative of `M_post` rather than a combined-order derivative of
+        # the prior MGF.
+        integer_order = np.abs(a_vals - np.round(a_vals)) < int_tol
+        resolved = np.zeros(a_vals.shape, dtype=bool)
+
+        if np.any(integer_order) and self._deriv_is_symbolic:
+            post_prior = self.to_prior_object()
+            idx = np.flatnonzero(integer_order)
             log_abs_num, sign_num = mgfDerivative(
-                        order=a_vals,
-                        prior=new_prior, # to be updated to the new object
-                        method=self.method,
-                        t=-b_vals,
-                        simplify=self.simplify,
-                        complete=True,
-                        log=True,
-                        **self._deriv_kwargs,
-                    )
-            log_pred_vals = log_c_vals + log_abs_num
-        else:
-            a_comb = self.a + a_vals
-            b_comb = self.b + b_vals
+                order=np.round(a_vals[idx]).astype(int),
+                prior=post_prior,
+                method=self.method,
+                t=-b_vals[idx],
+                simplify=self.simplify,
+                complete=True,
+                log=True,
+                **self._deriv_kwargs,
+            )
+            log_pred_vals[idx] = log_c_vals[idx] + np.atleast_1d(log_abs_num)
+            sign_pred_vals[idx] = np.atleast_1d(sign_num)
+            resolved[idx] = True
+
+        remaining = ~resolved
+        if np.any(remaining):
+            a_comb = self.a + a_vals[remaining]
+            b_comb = self.b + b_vals[remaining]
             log_abs_num, sign_num = mgfDerivative(
                 order=a_comb,
                 prior=self.prior,
@@ -1582,27 +1583,29 @@ class MGFDerivative:
                 log=True,
                 **self._deriv_kwargs,
             )
-            log_pred_vals = log_c_vals + log_abs_num - self.log_abs
+            log_denom = self.log_abs if self.log else float(np.log(abs(self.value)))
+            log_pred_vals[remaining] = (
+                log_c_vals[remaining] + np.atleast_1d(log_abs_num) - log_denom
+            )
+            sign_pred_vals[remaining] = np.atleast_1d(sign_num) * (
+                self._sign if self._sign is not None else 1
+            )
 
         if individual:
             if scalar_input:
                 if log:
                     return float(log_pred_vals[0])
                 else:
-                    sign_pred = sign_num[0] * (
-                        self._sign if self._sign is not None else 1
-                    )
                     return (
                         0.0
                         if log_pred_vals[0] == -np.inf
-                        else sign_pred * np.exp(log_pred_vals[0])
+                        else sign_pred_vals[0] * np.exp(log_pred_vals[0])
                     )
             else:
                 if log:
                     return log_pred_vals
                 else:
-                    sign_pred = sign_num * (self._sign if self._sign is not None else 1)
-                    result = sign_pred * np.exp(log_pred_vals)
+                    result = sign_pred_vals * np.exp(log_pred_vals)
                     result[log_pred_vals == -np.inf] = 0.0
                     return result
         else:
@@ -1610,8 +1613,7 @@ class MGFDerivative:
             if log:
                 return log_pred_joint
             else:
-                sign_prod = np.prod(sign_num) if not scalar_input else sign_num[0]
-                sign_prod *= self._sign if self._sign is not None else 1
+                sign_prod = np.prod(sign_pred_vals)
                 return (
                     0.0
                     if log_pred_joint == -np.inf
