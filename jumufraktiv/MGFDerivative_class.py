@@ -323,6 +323,8 @@ class _PosteriorPrior(MGFPrior):
                 float("inf") if rate > 0 else base.max_finite_moment - order
             ),
             mgf_finite_below=base.mgf_finite_below + rate,
+            support=base.support,
+            breakpoints=base.breakpoints,
             mgf=lambda t_val: posterior.post_mgf(t_val, log=False),
             cgf=lambda t_val: posterior.post_mgf(t_val, log=True),
             pdf_func=lambda theta_val: np.exp(self._logpdf(theta_val)),
@@ -2790,6 +2792,8 @@ class MGFDerivative:
                 float("inf") if self.b > 0 else self.prior.max_finite_moment - self.a
             ),
             mgf_finite_below=self.prior.mgf_finite_below + self.b,
+            support=self.prior.support,
+            breakpoints=self.prior.breakpoints,
         ).as_MGFPrior()
 
     def update(self, new_data, **kwargs):

@@ -276,6 +276,7 @@ def uniform_factory(params):
         # Bounded support, so every moment is finite and no order is
         # inadmissible at t = 0.
         max_finite_moment=float("inf"),
+        support=(a_val, b_val),
         # Bounded support, so M(t) = E[e^{t theta}] <= e^{t b} is finite for
         # every real t: the MGF is entire.
         mgf_finite_below=float("inf"),

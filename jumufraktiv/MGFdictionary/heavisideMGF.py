@@ -303,6 +303,7 @@ def heaviside_factory(params):
         # including a = 0. Its MGF exists only for t < 0, so no order is
         # admissible at t = 0.
         max_finite_moment=0.0,
+        support=(k_val, float("inf")),
         # Improper: int_k^inf e^{t x} dx converges only for t < 0, and the
         # endpoint is not attained.
         mgf_finite_below=0.0,

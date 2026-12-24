@@ -430,6 +430,9 @@ def broken_power_law_factory(params):
         imgf=lambda t_val, u_val: broken_power_law_imgf(t_val, u_val, *values),
         logimgf=lambda t_val, u_val: broken_power_law_logimgf(t_val, u_val, *values),
         max_finite_moment=gamma2_val,
+        support=(g1_val, float("inf")),
+        # The density jumps here unless the two slopes are equal.
+        breakpoints=(g2_val,),
         imgf_jax=lambda t_val, u_val: broken_power_law_imgf_jax(t_val, u_val, *values),
         logimgf_jax=lambda t_val, u_val: broken_power_law_logimgf_jax(
             t_val, u_val, *values
