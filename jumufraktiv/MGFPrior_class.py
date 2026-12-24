@@ -207,8 +207,11 @@ class MGFPrior:
     `support` the route scans ``theta`` from 1e-290 to 1e290 for the mass, and
     raises if a density confined to a narrow interval escapes the scan. Without
     `breakpoints` it can miss a mode or a gap that is narrower than about a quarter
-    of its own position, with no sign that it did. Such a mode needs a breakpoint
-    on it, or one on either side, and a gap one at either end.
+    of its own position. It compares the density with the MGF given for the prior, to
+    about 1e-7 and at the points in use, and raises if a part is missing there. A
+    part that is negligible at those points and matters at a high order can still be
+    missed. A narrow mode needs a breakpoint on it, or one on either side, and a gap
+    one at either end.
 
     The incomplete MGF is a fourth group. `imgf`, `logimgf`, their `_jax`
     counterparts and `imgf_sym`, `logimgf_sym` are not fields: the registry
@@ -261,10 +264,9 @@ class MGFPrior:
     #: Symbolic expression for the density, in `jumufraktiv.symbols.theta`.
     #: Required together with `mgf_sym`. A density is needed in one form or
     #: the other because the default `auto` route computes `E[θ^a e^{tθ}]`
-    #: directly and never reads the MGF. A density that is zero below or above
-    #: some point has to say so, as a `sympy.Piecewise`: without the condition
-    #: its formula is integrated over every positive `theta`, and the result is
-    #: wrong with no sign of it.
+    #: from the density. A density that is zero below or above some point has to
+    #: say so, as a `sympy.Piecewise`: without the condition its formula is
+    #: integrated over every positive `theta`.
     pdf_sym: sp.Expr | None = None
 
     #: Numeric MGF with signature ``(x, xp, **params)``, where `xp` is the
@@ -353,6 +355,10 @@ class MGFPrior:
         "logpdf_func",
     )
     _INCOMPLETE: ClassVar = ("imgf", "logimgf", "imgf_jax", "logimgf_jax")
+
+    #: The comparisons of the density with the MGF made so far; see
+    #: `numeric_expectation._check_against_mgf`.
+    _compared: ClassVar = None
 
     def __post_init__(self):
         """Convert `support` and `breakpoints` to floats and check them."""
@@ -510,6 +516,10 @@ class MGFPrior:
         raise ValueError(
             "Must provide either (mgf_sym, pdf_sym) or (mgf_backend, pdf_backend)."
         )
+
+    def _mgf_source(self, t_val):
+        """The prior whose density and MGF the caller gave, and `t` on its scale."""
+        return self, t_val
 
     # ============================================================
     # REGISTRY ROUTE: automatic construction

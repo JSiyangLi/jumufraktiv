@@ -24,6 +24,11 @@ without a deprecation period.
 - `MGFPrior` has two optional fields, `support` and `breakpoints`, which tell `method="auto"` where
   the density is positive and where it jumps or has separate modes. Declare them on a prior you build
   yourself. The built-in priors do.
+- `method="auto"` compares the density of a prior you build yourself with the MGF you give for it,
+  and raises a `ValueError` when they disagree by more than about 1e-7. It could leave out a narrow
+  mode or a gap without a sign. Declare such a mode in `breakpoints`. An MGF that is less accurate
+  than 1e-7 at the `t` in use is refused too, and can return `nan` there. The comparison takes a few
+  milliseconds for each new point. No result of a built-in prior changes.
 - `mgf` and `cgf` of every built-in prior accept arrays.
 - `jumufraktiv.special` gains `log_upper_gamma_scaled`, `log_gammainc` and the SymPy function
   `Expint`.

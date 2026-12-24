@@ -58,7 +58,9 @@ backend can build, so ``auto`` is not diverted then.
 callers can decide rather than fail.
 """
 
+import contextlib
 import math
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 
@@ -233,6 +235,12 @@ _PANEL_TOL = 1e-11
 #: halving no longer reduces it.
 _PANEL_NOISE = 1e-6
 _NEGLIGIBLE_PANEL = 1e-44
+
+#: Difference in ``log M(t)`` beyond which a density and the MGF given with it are
+#: compared more closely.
+_MGF_MISMATCH = 1e-7
+#: Points remembered for a prior as compared.
+_MAX_COMPARED = 1000
 
 #: Scan nodes held at once. Bounds the memory of a large request by splitting it.
 _MAX_SCANNED = 2**20
@@ -1464,6 +1472,125 @@ def check_integral_exists(order, t, u, prior):
         )
 
 
+def _stated_log_mgf(cgf, points):
+    """Return the caller's ``log M`` at each point, ``nan`` where it has no value.
+
+    The default method needs no MGF, so one that cannot be evaluated is not a reason
+    to refuse. It is the caller's own function and may raise or warn anything.
+    """
+    values = np.full(len(points), np.nan)
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        for k, point in enumerate(points):
+            with contextlib.suppress(Exception):
+                values[k] = float(np.ravel(cgf(float(point)))[0])
+    # Below this the log of an underflowing M(t) has lost its digits.
+    return np.where(np.abs(values) < _LOG_OVERFLOW, values, np.nan)
+
+
+def _integrals_of_density(prior, points, tol):
+    """Return ``log E[exp(t Theta)]`` at each point, ``nan`` where it is refused."""
+    t = np.array(points)
+    try:
+        check_integral_exists(0.0, t, np.inf, prior)
+        order, u = np.zeros(t.shape), np.full(t.shape, np.inf)
+        name = getattr(prior, "name", "?")
+        return _log_expectation(*_scan_support(prior), order, t, u, tol, name)
+    except (RuntimeError, ValueError):
+        if t.size == 1:
+            return np.array([np.nan])
+        return np.concatenate([_integrals_of_density(prior, [p], tol) for p in points])
+
+
+def _rounding_of_log_mgf(cgf, point):
+    """Return how far the caller's ``log M`` scatters about a smooth curve at `point`.
+
+    A closed form such as ``(e^{bt} - e^{at}) / ((b - a) t)`` can lose digits. The
+    points span 2%, so that a formula with only a few distinct values left shows more
+    than one of them.
+    """
+    offset = 2.0 * np.mod(np.arange(1, 25) * 0.618033988749895, 1.0) - 1.0
+    values = _stated_log_mgf(cgf, point * (1.0 + 1e-2 * offset))
+    if not np.all(np.isfinite(values)):
+        return np.inf
+    curve = np.polynomial.Polynomial.fit(offset, values, 5)
+    return np.max(np.abs(values - curve(offset)))
+
+
+def _check_against_mgf(prior, t, tol):
+    """Refuse a hand-built density that leaves out part of the MGF given with it.
+
+    The scan of the density can step over a mode or a gap much narrower than its
+    spacing. The prior states ``M(t)`` as well, so a missing part shows there. The
+    two are compared at ``t = 0`` and at both ends of the points requested, once
+    each for a prior. A registry prior declares its support and breakpoints and is
+    not compared.
+
+    The check sees nothing where the MGF has no usable value, and it cannot see a
+    part that is negligible at the points compared and matters at a high order. It
+    also refuses an MGF with a smooth error, such as a quadrature with an absolute
+    tolerance where ``M(t)`` is small. A caller can return ``nan`` there.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+    t : numpy.ndarray, shape (n,)
+        The evaluation points requested.
+    tol : float
+        Relative tolerance of the integrals.
+
+    Raises
+    ------
+    ValueError
+        If the two disagree by more than their rounding can explain.
+    """
+    source = getattr(prior, "_mgf_source", None)
+    if source is None or not t.size:
+        return
+    prior, t = source(t)
+    if prior.mgf_sym_out is not None or prior.cgf is None:
+        return
+    # What a comparison rests on. After a change of any of it, compare again.
+    limit = max(_MGF_MISMATCH, tol)
+    subject = (limit, prior.cgf, prior.pdf_func, prior.logpdf_func)
+    subject += (*np.ravel(prior.support), "", *np.ravel(prior.breakpoints))
+    if prior._compared is None or prior._compared[0] != subject:
+        prior._compared = (subject, {})
+    # Replaced below and never changed in place, since threads can share a prior.
+    compared = prior._compared[1]
+    points = sorted({0.0, np.min(t), np.max(t)} - compared.keys(), key=abs)
+    if not points:
+        return
+
+    stated = _stated_log_mgf(prior.cgf, points)
+    found = _integrals_of_density(prior, points, tol)
+    allowed = limit + 1e3 * _EPS * np.abs(stated)
+    results = dict(zip(points, found, strict=True))
+    at_zero = results.get(0.0, compared.get(0.0))
+    for k in np.flatnonzero(np.abs(found - stated) > allowed):
+        point = points[k]
+        # So close to 0 that the density says no more than it does there.
+        near_zero = abs(found[k] - at_zero) < allowed[k]
+        rounding = 0.0
+        with contextlib.suppress(RuntimeError, ValueError):
+            rounding = np.max(resolve_panels(prior, 0.0, point, _WINDOW_DROP)[2])
+        if point != 0.0:
+            rounding = max(rounding, _rounding_of_log_mgf(prior.cgf, point))
+        if (point != 0.0 and near_zero) or abs(found[k] - stated[k]) < 10.0 * rounding:
+            continue
+        raise ValueError(
+            f"The density and the MGF of prior '{prior.name}' disagree at "
+            f"t = {point:g}: the density integrates to exp({found[k]:.10g}) and "
+            f"the MGF is exp({stated[k]:.10g}). If the density has a narrow mode, "
+            "a gap or a jump, declare it with `breakpoints` on the prior. "
+            "Otherwise the two describe different priors, or the MGF is not accurate "
+            "to 1e-7 at this t."
+        )
+    if len(compared) > _MAX_COMPARED:
+        compared = {0.0: at_zero}
+    prior._compared = (subject, {**compared, **results})
+
+
 def expectationDeriv(
     order,
     prior,
@@ -1528,9 +1655,9 @@ def expectationDeriv(
     steps of 0.25 in ``log(theta)`` where ``theta`` is within 1e-20 to 1e20, and
     more finely if nothing is seen. A density confined to an interval narrower
     than about 0.1% is refused. A density with several modes, gaps or bins can
-    lose a part narrower than a step without a sign of it: declare its
-    ``support``, and ``breakpoints`` at the ends of every gap and bin and at or
-    on either side of a narrow mode.
+    hide a part narrower than a step: declare its ``support``, and
+    ``breakpoints`` at the ends of every gap and bin and at or on either side of a
+    narrow mode. :func:`_check_against_mgf` reports most of the parts missed.
     """
     if not (tol > 0):
         raise ValueError(f"tol must be positive, got {tol!r}.")
@@ -1556,6 +1683,9 @@ def expectationDeriv(
     if np.any(orders < 0):
         raise ValueError("Derivative order must be non-negative.")
     check_integral_exists(orders, t_values, u_values, prior)
+
+    if complete:
+        _check_against_mgf(prior, t_values, tol)
 
     results = np.full(orders.shape, -np.inf)
     # Nothing lies below the support, so those points need no quadrature.
