@@ -29,6 +29,7 @@ from mpmath import exp, gamma, log, mp, mpf, pi, quad, tan
 from jumufraktiv.derivativeDispatch import mgfDerivative_integer
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbolic_cache import cached_diff, widen_floats
+from jumufraktiv.symbols import substitute_params
 from jumufraktiv.symbols import t as _t_sym
 from jumufraktiv.symbols import u as _u_sym
 
@@ -287,13 +288,7 @@ def _mp_integer_derivative(prior, n_plus_1, complete, dps):
     # Not a per-node `mgfDerivative_integer` call: that route returns
     # `(log_abs, sign)` as float64 and takes `t` as a Python float, so it would
     # cap this backend at double precision however high `dps` goes.
-    expr = getattr(prior, attr)
-    params = getattr(prior, "params", None) or {}
-    substitutions = {
-        sym: params[sym.name] for sym in expr.free_symbols if sym.name in params
-    }
-    if substitutions:
-        expr = expr.subs(substitutions)
+    expr = substitute_params(getattr(prior, attr), getattr(prior, "params", None))
     digits = max(2 * dps, 100)
     expr = cached_diff(widen_floats(expr, digits), _t_sym, n_plus_1)
 

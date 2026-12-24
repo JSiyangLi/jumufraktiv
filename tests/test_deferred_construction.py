@@ -313,19 +313,19 @@ class TestDeferral:
         assert np.isfinite(post.evidence())
 
     def test_deferred_thunk_respects_the_log_argument(self):
-        """`_build_derivative` hardcoded `log=False`, which `_store_result` rejects.
+        """`log` decides what `evidence` returns, and nothing about storage.
 
-        With `self.log` set, `_store_result` requires a `(log_abs, sign)` tuple
-        and raises `TypeError` otherwise, so a thunk built with a fixed
-        `log=False` fails for every construction in the default configuration.
+        The normalising constant is held on the log scale either way, because it
+        overflows and underflows long before the evidence does.
         """
         logged = _build("halfnormal", log=True)
         assert logged.log_abs is not None and logged.value is None
         assert np.isfinite(float(logged.evidence()))
 
         plain = _build("halfnormal", log=False)
-        assert plain.value is not None and plain.log_abs is None
-        assert np.isfinite(float(plain.evidence()))
+        assert plain.log_abs == logged.log_abs
+        assert plain.value == pytest.approx(np.exp(logged.log_abs), rel=1e-15)
+        assert plain.evidence() == pytest.approx(np.exp(logged.evidence()), rel=1e-14)
 
     @pytest.mark.parametrize("spelling", ["symbolic", "SYMBOLIC", "Symbolic"])
     def test_casing_does_not_change_the_representation(self, spelling):

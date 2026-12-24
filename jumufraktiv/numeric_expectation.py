@@ -212,7 +212,7 @@ def _lobatto_rule(count):
 #: Rule applied to every panel. It has nodes on both ends of the panel, so a
 #: narrow peak or a jump close to an end still shows up as a disagreement
 #: between a panel and its halves.
-_RULE_NODES, _RULE_WEIGHTS = _lobatto_rule(11)
+RULE_NODES, RULE_WEIGHTS = _lobatto_rule(11)
 
 #: Factor on the difference between a panel and its halves in the error estimate.
 #: Around a jump the two can agree by chance far better than either is right.
@@ -227,6 +227,14 @@ _MAX_PANELS = 4096
 
 #: Largest relative error from rounding in the density that is accepted.
 _MAX_ROUNDING = 1e-2
+
+#: Relative tolerance on a panel of its own, and the size relative to the largest
+#: panel below which it is left as it is.
+_PANEL_TOL = 1e-11
+#: Disagreement between a panel and its halves that is taken for rounding once
+#: halving no longer reduces it.
+_PANEL_NOISE = 1e-6
+_NEGLIGIBLE_PANEL = 1e-44
 
 #: Scan nodes held at once. Bounds the memory of a large request by splitting it.
 _MAX_SCANNED = 2**20
@@ -690,7 +698,7 @@ def _enclosing_nodes(nodes, values, peak, threshold):
     return outside, inside
 
 
-def _locate_window(pieces, nodes, values, peak, height):
+def _locate_window(pieces, nodes, values, peak, height, drop=_WINDOW_DROP):
     """Find where each row's integrand has fallen far enough to be ignored.
 
     Parameters
@@ -701,6 +709,8 @@ def _locate_window(pieces, nodes, values, peak, height):
         Scan points and the log integrand there.
     peak, height : numpy.ndarray, shape (n_rows,)
         Position of the peak and the log integrand there.
+    drop : float, optional
+        How far below its peak the log integrand is at the ends of the window.
 
     Returns
     -------
@@ -712,7 +722,7 @@ def _locate_window(pieces, nodes, values, peak, height):
         interval, and is ``nan`` where the integrand died out before that.
     """
     n_rows = peak.size
-    threshold = height - _WINDOW_DROP
+    threshold = height - drop
     low = _enclosing_nodes(nodes, values, peak, threshold)
     high = _enclosing_nodes(nodes[::-1], values[::-1], peak, threshold)
     outside = np.concatenate([low[0], high[0]])
@@ -736,7 +746,7 @@ def _locate_window(pieces, nodes, values, peak, height):
         inside[active] = trial[index, column]
 
         height_outside = heights[index - 1, column]
-        close_enough = height_outside > threshold[active] - _WINDOW_DROP
+        close_enough = height_outside > threshold[active] - drop
         exhausted = np.abs(_log_ratio(outside[active], inside[active])) <= 4.0 * _EPS
         settled[active] = close_enough | exhausted
         stopped[active] = exhausted & np.isneginf(height_outside)
@@ -992,10 +1002,10 @@ class _ScaledIntegrand:
         -------
         numpy.ndarray, shape (n,)
         """
-        exponent = self.exponent(left + width * _RULE_NODES[:, None], rows)
+        exponent = self.exponent(left + width * RULE_NODES[:, None], rows)
         # `inf` and `nan` are kept: the caller refuses them.
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            return width * (_RULE_WEIGHTS @ np.exp(exponent))
+            return width * (RULE_WEIGHTS @ np.exp(exponent))
 
     def share(self):
         """Height of each row's peak relative to the highest of its element."""
@@ -1206,6 +1216,131 @@ def _check_rounding(rounding, describe):
         )
 
 
+def _first_panels(
+    pieces, nodes, values, largest, n_elements, tol, describe, drop=_WINDOW_DROP
+):
+    """Find the mass of every row and divide its window at the peak.
+
+    Parameters
+    ----------
+    pieces, nodes, values
+        From `_split_into_pieces`, ``n_rows`` integrals.
+    largest : float
+        From `_largest_density`.
+    n_elements : int
+        Number of requested integrals the rows belong to.
+    tol : float
+        Relative tolerance.
+    describe : callable
+        Maps an element's index to the text naming it in an error message.
+    drop : float, optional
+        How far below its peak the log integrand is at the ends of the window.
+
+    Returns
+    -------
+    panels : _Subdivision
+        Two panels per row, which meet at its peak.
+    peak_width : numpy.ndarray, shape (n_rows,)
+        Scale of each row's peak in ``z``.
+    tail, tail_error : numpy.ndarray, shape (2, n_rows)
+        Mass beyond either end of the window and its uncertainty, on the
+        integrand's scale.
+    """
+    peak, height, bracket = _locate_peak(pieces, nodes, values)
+    ends, beyond = _locate_window(pieces, nodes, values, peak, height, drop)
+    ends, log_tail, log_error = _add_tails(
+        pieces, peak, height, ends, beyond, tol, describe, largest
+    )
+    # Rounding in `peak * exp(z)` must not carry a node out of the window: just
+    # beyond its end the density can be zero.
+    pieces.first = np.maximum(pieces.first, ends[0])
+    pieces.last = np.minimum(pieces.last, ends[1])
+
+    integrand = _ScaledIntegrand(pieces, peak, height, n_elements)
+    scale = integrand.offset[pieces.element]
+    with np.errstate(under="ignore", over="ignore"):
+        tail, tail_error = np.exp(log_tail - scale), np.exp(log_error - scale)
+    peak_width = np.max(np.abs(_log_ratio(bracket, peak)), axis=0)
+    panels = _Subdivision(integrand, _log_ratio(ends, peak))
+    return panels, peak_width, tail, tail_error
+
+
+def resolve_panels(prior, order, t, drop):
+    """Divide one ``D^a M(t)`` into panels that are each accurate on their own.
+
+    :func:`expectationDeriv` stops when the total is accurate, which leaves the
+    panels far from the peak unresolved. A tail probability needs them.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        Prior supplying a density, with its ``support`` and ``breakpoints``.
+    order, t : float
+        Derivative order and evaluation point.
+    drop : float
+        How far below its peak the log integrand is followed.
+
+    Returns
+    -------
+    panels : _Subdivision
+        The panels. Their integrals are relative to the peak of the integrand.
+    tail : numpy.ndarray, shape (2, n_rows)
+        Mass beyond the panels at either end of each piece of the support.
+    rounding : numpy.ndarray, shape (n_rows,)
+        Relative rounding error of the integrand on each piece.
+
+    Raises
+    ------
+    ValueError
+        If no mass is found, or the integral diverges.
+    RuntimeError
+        If the density is too irregular to integrate.
+    """
+
+    def describe(element):
+        return f"prior '{prior.name}' at order {order:g}, t = {t:g}"
+
+    log_density, edges, scan = _scan_support(prior)
+    request = (np.array([value], dtype=float) for value in (order, t, np.inf))
+    pieces, nodes, values = _split_into_pieces(log_density, edges, scan, *request)
+    if not pieces.element.size:
+        raise _no_mass_error(prior.name)
+    panels, peak_width, tail, _ = _first_panels(
+        pieces, nodes, values, _largest_density(scan), 1, DEFAULT_TOL, describe, drop
+    )
+    rounding = panels.integrand.rounding(peak_width)
+    _check_rounding(panels.integrand.share() * rounding, describe)
+
+    for _ in range(_MAX_ROUNDS):
+        size = panels.integrals()
+        if not np.all(np.isfinite(size)):
+            _refuse_undefined(0, describe)
+        # `theta` rounds too, which shifts a steep integrand by its slope in
+        # log(theta) times the rounding. The halves give the slope.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            steps = np.abs(np.log(panels.halves[0] / panels.halves[1]))
+        slope = 2.0 * np.where(np.isfinite(steps), steps, 0.0) / panels.width
+        tolerance = np.maximum(_PANEL_TOL, rounding[panels.rows])
+        tolerance = np.maximum(tolerance, 16.0 * _EPS * slope)
+        rough = np.abs(panels.whole - size) > tolerance * size
+        rough &= size > np.max(size) * _NEGLIGIBLE_PANEL
+        if not np.any(rough):
+            break
+        if np.sum(rough) > _MAX_PANELS:
+            # Far from the peak the density can round by more than it does there.
+            if np.all(np.abs(panels.whole - size)[rough] < _PANEL_NOISE * size[rough]):
+                break
+            raise RuntimeError(
+                f"The integrand for {describe(0)} is too irregular to integrate: it "
+                "keeps changing as the steps get smaller."
+            )
+        panels.refine(rough)
+    # The rounding is overestimated. One more halving makes the error of the rule
+    # negligible next to it.
+    panels.refine(np.ones(panels.left.size, dtype=bool))
+    return panels, tail, rounding
+
+
 def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
     """Compute the log of each requested integral.
 
@@ -1244,38 +1379,19 @@ def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
     if not pieces.element.size:
         return results
 
-    peak, height, bracket = _locate_peak(pieces, nodes, values)
-    ends, beyond = _locate_window(pieces, nodes, values, peak, height)
-    ends, log_tail, log_error = _add_tails(
-        pieces, peak, height, ends, beyond, tol, describe, _largest_density(scan)
+    panels, peak_width, tail, tail_error = _first_panels(
+        pieces, nodes, values, _largest_density(scan), order.size, tol, describe
     )
-    # Rounding in `peak * exp(z)` must not carry a node out of the window: just
-    # beyond its end the density can be zero.
-    pieces.first = np.maximum(pieces.first, ends[0])
-    pieces.last = np.minimum(pieces.last, ends[1])
-
-    integrand = _ScaledIntegrand(pieces, peak, height, order.size)
-    scale = integrand.offset[pieces.element]
-
-    def by_element(log_mass):
-        with np.errstate(under="ignore", over="ignore"):
-            mass = np.exp(log_mass - scale).sum(axis=0)
-        return np.bincount(pieces.element, mass, order.size)
-
-    panels = _Subdivision(integrand, _log_ratio(ends, peak))
-    total = _integrate(
-        panels,
-        np.max(np.abs(_log_ratio(bracket, peak)), axis=0),
-        by_element(log_tail),
-        by_element(log_error),
-        tol,
-        describe,
+    tail, tail_error = (
+        np.bincount(pieces.element, mass.sum(axis=0), order.size)
+        for mass in (tail, tail_error)
     )
+    total = _integrate(panels, peak_width, tail, tail_error, tol, describe)
     # A density that is positive at one float64 only has a window of no width.
     held = total > 0.0
     if np.any(~held & has_mass):
         raise _no_mass_error(name)
-    results[held] = integrand.offset[held] + np.log(total[held])
+    results[held] = panels.integrand.offset[held] + np.log(total[held])
     return results
 
 

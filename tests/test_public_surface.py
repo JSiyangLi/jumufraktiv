@@ -11,13 +11,14 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import gamma_expressions
 from scipy.stats import gamma
 from sympy.functions.special.error_functions import expint
 
 from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
-from jumufraktiv.symbols import param, t, theta, u
+from jumufraktiv.symbols import t, theta, u
 
 #: Known parameters, one entry per likelihood. Eleven of the fourteen take at
 #: least one; the three with an empty entry need none. That split is not
@@ -450,20 +451,9 @@ def test_a_module_docstring_names_its_own_file():
 # --------------------------------------------------------------------------
 # Priors built by hand
 # --------------------------------------------------------------------------
-def _gamma_expressions():
-    alpha, beta = param("alpha"), param("beta")
-    return {
-        "mgf_sym": (beta / (beta - t)) ** alpha,
-        "pdf_sym": beta**alpha
-        / sp.gamma(alpha)
-        * theta ** (alpha - 1)
-        * sp.exp(-beta * theta),
-    }
-
-
 def test_params_reach_every_compiled_form():
     params = {"alpha": 2.5, "beta": 1.4}
-    prior = MGFPrior(**_gamma_expressions(), params=params).as_MGFPrior()
+    prior = MGFPrior(**gamma_expressions(), params=params).as_MGFPrior()
 
     assert prior.mgf_sym.free_symbols == {t}
     assert prior.pdf_sym.free_symbols == {theta}
@@ -485,7 +475,7 @@ def test_params_reach_every_compiled_form():
 def test_editing_the_callers_params_does_not_change_a_prior():
     params = {"alpha": sp.Integer(3), "beta": 1.4}
     registered = MGFPrior.from_registry("gamma", params)
-    by_hand = MGFPrior(**_gamma_expressions(), params=params).as_MGFPrior()
+    by_hand = MGFPrior(**gamma_expressions(), params=params).as_MGFPrior()
     rate = {"rate": 1.4}
     backend = MGFPrior(
         mgf_backend=lambda x, xp, rate: rate / (rate - x),
@@ -506,7 +496,7 @@ def test_editing_the_callers_params_does_not_change_a_prior():
 @pytest.mark.parametrize("shape", [2, 3.5, 400])
 def test_a_symbolic_density_is_evaluated_in_log_space(shape):
     prior = MGFPrior(
-        **_gamma_expressions(), params={"alpha": shape, "beta": 1.4}
+        **gamma_expressions(), params={"alpha": shape, "beta": 1.4}
     ).as_MGFPrior()
     points = np.array([1e-200, 0.3, 40.0, 1e4])
 

@@ -79,14 +79,16 @@ from jumufraktiv.numeric_expectation import (
     check_integral_exists,
     expectation_is_available,
 )
+from jumufraktiv.posterior_table import PosteriorTable
 from jumufraktiv.root_finding import solve_root
+from jumufraktiv.special import Expint
 
 # `q` is deliberately absent. The moment methods take a parameter named `q`
 # that may itself be the canonical symbol -- the caller imports it and passes
 # it in -- so every `q` in this file is that parameter, and importing the
 # symbol here would only bind a module-level name that each of those
 # signatures shadows.
-from jumufraktiv.symbols import r, t, theta, u
+from jumufraktiv.symbols import r, substitute_params, t, theta, u
 
 #: Exception types the symbolic paths let through unchanged rather than
 #: re-raise as a generic RuntimeError.
@@ -283,6 +285,29 @@ def _unknown_kwargs_message(
 # ============================================================
 # A posterior in the form of a prior
 # ============================================================
+def _posterior_log_density(prior, order, rate, log_norm, theta_val):
+    """``log p(theta) + order*log(theta) - rate*theta - log_norm``, elementwise.
+
+    `theta` is strictly positive and finite, so the result is ``-inf`` elsewhere,
+    and ``nan`` stays ``nan``.
+    """
+    theta_val = np.asarray(theta_val, dtype=float)
+    inside = ~((theta_val <= 0.0) | (theta_val == np.inf))
+    safe = np.where(inside, theta_val, 1.0)
+    if prior.logpdf_func is not None:
+        log_prior = prior.logpdf_func(safe)
+    elif prior.pdf_func is not None:
+        density = prior.pdf_func(safe)
+        if np.any(density < 0):
+            raise ValueError("Prior PDF must not be negative.")
+        with np.errstate(divide="ignore"):
+            log_prior = np.log(density)
+    else:
+        raise ValueError("No numeric PDF function available for this prior.")
+    log_density = log_prior + order * np.log(safe) - rate * safe - log_norm
+    return np.where(inside, log_density, -np.inf)
+
+
 class _PosteriorPrior(MGFPrior):
     """The posterior of a numeric `MGFDerivative`, usable as a prior.
 
@@ -303,15 +328,16 @@ class _PosteriorPrior(MGFPrior):
     def __init__(self, posterior):
         base, order, rate = posterior.prior, posterior.a, posterior.b
         log_norm = posterior.log_abs
-        if log_norm is None:
-            log_norm = float(np.log(posterior.value))
         if isinstance(base, _PosteriorPrior):
             order = order + base._order
             rate = rate + base._rate
             log_norm = log_norm + base._log_norm
             base = base._base
 
-        self._posterior = posterior
+        # Not the posterior itself, which would keep every earlier one alive.
+        self._has_expression = posterior._deriv_is_symbolic
+        self._simplify = posterior.simplify
+        self._int_tol = posterior._deriv_kwargs.get("int_tol", 1e-12)
         self._base = base
         self._order = order
         self._rate = rate
@@ -327,8 +353,8 @@ class _PosteriorPrior(MGFPrior):
             mgf_finite_below=base.mgf_finite_below + rate,
             support=base.support,
             breakpoints=base.breakpoints,
-            mgf=lambda t_val: posterior.post_mgf(t_val, log=False),
-            cgf=lambda t_val: posterior.post_mgf(t_val, log=True),
+            mgf=lambda t_val: np.exp(self._log_mgf(t_val)),
+            cgf=self._log_mgf,
             pdf_func=lambda theta_val: np.exp(self._logpdf(theta_val)),
             logpdf_func=self._logpdf,
         )
@@ -337,59 +363,61 @@ class _PosteriorPrior(MGFPrior):
             del self.__dict__[field]
 
         if base.has_iMGF():
-            self.logimgf = self._logimgf
-            self.imgf = lambda t_val, u_val: np.exp(self._logimgf(t_val, u_val))
-            self.imgf_jax = self.logimgf_jax = self._no_jax_imgf
+            self.logimgf = self._log_mgf
+            self.imgf = lambda t_val, u_val: np.exp(self._log_mgf(t_val, u_val))
+            self.imgf_jax = self.logimgf_jax = self._no_jax
+
+    def __repr__(self):
+        # The one a dataclass writes would read, and so build, every field.
+        return (
+            f"_PosteriorPrior(prior={self._base.name!r}, params={self.params!r}, "
+            f"order={self._order!r}, rate={self._rate!r})"
+        )
+
+    def as_MGFPrior(self):
+        """Return this prior, which is compiled when it is built."""
+        return self
 
     def _logpdf(self, theta_val):
         """``log p(theta | y)``, elementwise."""
-        theta_val = np.asarray(theta_val, dtype=float)
-        inside = ~((theta_val <= 0.0) | (theta_val == np.inf))  # nan stays nan
-        safe = np.where(inside, theta_val, 1.0)
-        if self._base.logpdf_func is not None:
-            log_prior = self._base.logpdf_func(safe)
-        else:
-            with np.errstate(divide="ignore"):
-                log_prior = np.log(self._base.pdf_func(safe))
-        log_density = (
-            log_prior + self._order * np.log(safe) - self._rate * safe - self._log_norm
-        )
-        return np.where(inside, log_density, -np.inf)[()]
+        return _posterior_log_density(
+            self._base, self._order, self._rate, self._log_norm, theta_val
+        )[()]
 
-    def _logimgf(self, t_val, u_val):
+    def _log_mgf(self, t_val, u_val=None):
         """``log E[exp(t * theta); theta <= u]`` under the posterior."""
         log_abs, _ = mgfDerivative(
             order=self._order,
             prior=self._base,
             t=np.asarray(t_val, dtype=float)[()] - self._rate,
             u=u_val,
-            complete=False,
+            complete=u_val is None,
         )
         return log_abs - self._log_norm
 
     @staticmethod
-    def _no_jax_imgf(t_val, u_val):
+    def _no_jax(*_):
         raise NotImplementedError(
-            "The incomplete MGF of a posterior used as a prior has no JAX "
-            "implementation. Use method='auto' or method='expectation'."
+            "The MGF of this posterior has no JAX implementation. Use method='auto' "
+            "or method='expectation'."
         )
 
     def _mgf_symbols(self):
-        return {t} if self._posterior._deriv_is_symbolic else None
+        return {t} if self._has_expression else None
 
     def _normalised_derivative(self, complete):
         """The symbolic (incomplete) MGF, or `None` if the base prior has none."""
-        if not self._posterior._deriv_is_symbolic:
+        if not self._has_expression:
             return None
         derivative = mgfDerivative(
             order=self._order,
             prior=self._base,
             method="symbolic",
             t=None,
-            simplify=self._posterior.simplify,
+            simplify=self._simplify,
             complete=complete,
             log=False,
-            int_tol=self._posterior._deriv_kwargs.get("int_tol", 1e-12),
+            int_tol=self._int_tol,
         )
         return derivative.subs(t, t - self._rate) * sp.exp(-self._log_norm)
 
@@ -399,7 +427,7 @@ class _PosteriorPrior(MGFPrior):
 
     @functools.cached_property
     def pdf_sym(self):
-        if not self._posterior._deriv_is_symbolic:
+        if not self._has_expression:
             return None
         return (
             self._base.pdf_sym
@@ -412,17 +440,19 @@ class _PosteriorPrior(MGFPrior):
     def cgf_sym(self):
         return None if self.mgf_sym is None else sp.log(self.mgf_sym)
 
+    def _compiled_for_jax(self, expression):
+        # JAX has no generalised exponential integral.
+        if expression is None or expression.has(sp.expint, Expint):
+            return self._no_jax
+        return sp.lambdify(t, expression, modules="jax")
+
     @functools.cached_property
     def mgf_jax(self):
-        if self.mgf_sym is None:
-            return None
-        return sp.lambdify(t, self.mgf_sym, modules="jax")
+        return self._compiled_for_jax(self.mgf_sym)
 
     @functools.cached_property
     def cgf_jax(self):
-        if self.cgf_sym is None:
-            return None
-        return sp.lambdify(t, self.cgf_sym, modules="jax")
+        return self._compiled_for_jax(self.cgf_sym)
 
     @functools.cached_property
     def imgf_sym(self):
@@ -457,9 +487,29 @@ class MGFDerivative:
     and predictive inference.
 
     The core computation is based on fractional derivatives of the prior
-    moment-generating function (MGF), evaluated at the posterior location
-    `t = -b`. The class stores either a symbolic expression or a numeric
-    value for the normalising constant, depending on the chosen backend.
+    moment-generating function (MGF), evaluated at `t = -b`. The class stores
+    the normalising constant as a number, on the log scale, or as a symbolic
+    expression when the prior has free hyperparameters.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        The prior on `theta`.
+    data : array-like
+        Observations, one-dimensional.
+    likelihood : str, optional
+        Name of the likelihood, a key of `LIKELIHOOD_REGISTRY`.
+    method : str, optional
+        Derivative backend, passed to
+        :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+    simplify : bool, optional
+        Whether to simplify symbolic expressions.
+    log : bool, optional
+        Whether `evidence` returns `log p(y)` (the default) or `p(y)`. The other
+        methods have a `log` argument of their own.
+    **kwargs
+        Known parameters of the likelihood, such as `scale` for Poisson, and
+        options of the derivative backend, such as `tol`.
 
     Attributes
     ----------
@@ -472,7 +522,9 @@ class MGFDerivative:
     log_c : float
         Log-normalising constant from the likelihood.
     log : bool
-        Whether the normalising constant is stored in log-scale.
+        Whether `evidence` returns a logarithm.
+    log_abs : float or None
+        `log D^a M(-b)`, or `None` if it is symbolic.
     prior : MGFPrior
         The prior object used.
     method : str
@@ -694,16 +746,12 @@ class MGFDerivative:
         """Return a thunk evaluating ``D^a M`` at a `t` supplied later.
 
         The thunk closes over the backend options, so callers pass only the
-        evaluation point.
-
-        It is built with ``log=self.log`` rather than a fixed ``log=False``:
-        `_store_result` requires a ``(log_abs, sign)`` tuple whenever
-        ``self.log`` is set, and the log principle makes that choice the
-        caller's alone.
+        evaluation point. It returns ``(log_abs, sign)``, which is what
+        `_store_result` and `_log_ratio` take.
         """
         options = dict(self._deriv_kwargs)
 
-        def deferred(t_value, u=None, complete=True, log=None):
+        def deferred(t_value, u=None, complete=True):
             return mgfDerivative(
                 order=self.a,
                 prior=self.prior,
@@ -712,7 +760,7 @@ class MGFDerivative:
                 u=u,
                 simplify=self.simplify,
                 complete=complete,
-                log=self.log if log is None else log,
+                log=True,
                 **options,
             )
 
@@ -743,15 +791,14 @@ class MGFDerivative:
         if isinstance(self._deriv, sp.Basic):
             val = self._deriv.subs(t, t_value)
             if not val.free_symbols:
-                numeric_val = float(val.evalf())
-                if self.log:
-                    # Return (log_abs, sign)
-                    if abs(numeric_val) < 1e-300:
-                        return (-float("inf"), 1)
-                    return (np.log(abs(numeric_val)), 1 if numeric_val > 0 else -1)
-                else:
-                    # Return scalar
-                    return numeric_val
+                val = val.evalf()
+                if val == 0:
+                    return -float("inf"), 1
+                if not val.is_finite:
+                    return float("nan"), 1
+                # SymPy's exponent range is far wider than float64's, so the
+                # logarithm is taken before the conversion.
+                return float(sp.log(abs(val))), 1 if val > 0 else -1
             return val
         else:
             # Deferred numeric backend. The thunk already holds the backend
@@ -759,6 +806,35 @@ class MGFDerivative:
             # re-forwarding `**self._deriv_kwargs` here raises TypeError for
             # every option the closure already carries.
             return self._deriv(t_value)
+
+    def _mgf_over_first_prior(self):
+        """The posterior MGF as a derivative of a prior's MGF.
+
+        Returns
+        -------
+        tuple
+            ``(order, prior, rate, log_norm)``: the MGF at `r` is the derivative
+            of that order at ``r - rate``, over ``exp(log_norm)`` and the
+            evidence.
+
+        Notes
+        -----
+        After an update the default route goes back to the first prior. The two
+        agree, except at the end of the domain of a heavy-tailed prior, where
+        the MGF exists if a moment of the first prior does.
+        """
+        prior = self.prior
+        if isinstance(prior, _PosteriorPrior) and self.method.lower() in {
+            "auto",
+            "expectation",
+        }:
+            return (
+                self.a + prior._order,
+                prior._base,
+                self.b + prior._rate,
+                prior._log_norm,
+            )
+        return self.a, prior, self.b, 0.0
 
     def _check_mgf_converges(self, r_values) -> None:
         """Refuse an `r` at which the posterior MGF does not exist.
@@ -770,7 +846,8 @@ class MGFDerivative:
         Raises
         ------
         ValueError
-            If any `r` puts the evaluation point above `prior.mgf_finite_below`.
+            If any `r` puts the evaluation point above the prior's
+            `mgf_finite_below`.
 
         Notes
         -----
@@ -781,11 +858,12 @@ class MGFDerivative:
         `25.63` at `r = 10`, `2.76e-10` at `r = 100`, where the answer is
         infinite in both cases.
         """
-        bound = float(getattr(self.prior, "mgf_finite_below", np.inf))
+        order, prior, rate, _ = self._mgf_over_first_prior()
+        bound = float(getattr(prior, "mgf_finite_below", np.inf))
         if np.isinf(bound):
             return
 
-        points = np.asarray(r_values, dtype=float) - float(self.b)
+        points = np.asarray(r_values, dtype=float) - float(rate)
 
         # Strictly past the bound is always divergent. The bound itself is
         # divergent too, except at the origin, which has its own guard: there
@@ -794,27 +872,21 @@ class MGFDerivative:
         # `t = 0` here would pre-empt that and reject orders it admits.
         outside = points > bound if bound == 0.0 else points >= bound
         if not np.any(outside):
-            self._check_mgf_moment_at_origin(points)
+            self._check_mgf_moment_at_origin(points, order, prior, rate)
             return
 
         offending = np.asarray(r_values, dtype=float)[outside]
-        largest_r = float(bound) + float(self.b)
+        largest_r = float(bound) + float(rate)
         raise ValueError(
             f"the posterior MGF does not exist at r = "
             f"{', '.join(f'{value:g}' for value in np.atleast_1d(offending)[:4])}"
             f"{' ...' if offending.size > 4 else ''}. It evaluates the prior's "
-            f"MGF at t = r - b with b = {float(self.b):g}, and this prior's MGF "
+            f"MGF at t = r - b with b = {float(rate):g}, and this prior's MGF "
             f"is finite only for t < {bound:g}, so E[exp(r*theta)] diverges "
             f"for r above {largest_r:g}."
         )
 
-    def _is_origin(self, r_values) -> bool:
-        """Whether any numeric evaluation point puts `t = r - b` at zero."""
-        if r_values is None or isinstance(r_values, sp.Basic):
-            return False
-        return bool(np.any(np.asarray(r_values, dtype=float) - float(self.b) == 0.0))
-
-    def _check_mgf_moment_at_origin(self, points) -> None:
+    def _check_mgf_moment_at_origin(self, points, order, prior, rate) -> None:
         """Refuse `r = b`, the origin, when the raw moment there diverges.
 
         At `t = r - b = 0` the exponential is 1 and the numerator reduces to
@@ -828,18 +900,17 @@ class MGFDerivative:
         ValueError
             If any point is the origin and `a >= prior.max_finite_moment`.
         """
-        limit = float(getattr(self.prior, "max_finite_moment", np.inf))
+        limit = float(getattr(prior, "max_finite_moment", np.inf))
         if np.isinf(limit):
             return
         if not np.any(np.asarray(points, dtype=float) == 0.0):
             return
 
-        order = float(self.a)
         if order < limit:
             return
 
         raise ValueError(
-            f"the posterior MGF does not exist at r = b = {float(self.b):g}. "
+            f"the posterior MGF does not exist at r = b = {float(rate):g}. "
             f"There t = r - b = 0, the exponential is 1, and the value reduces "
             f"to the raw moment E[Theta^{order:g}] -- which diverges, because "
             f"this prior has finite moments only below order {limit:g}."
@@ -871,9 +942,16 @@ class MGFDerivative:
         """
         Store the result of evaluating the derivative at t = -b.
 
-        The derivative at -b is the normalising constant of the posterior.
-        It must be positive (since it represents the marginal likelihood).
-        If the sign is negative, an error is raised.
+        The derivative at -b is the normalising constant of the posterior. A
+        numeric one is held on the log scale whatever `self.log` says, because
+        it leaves the range of float64 long before the evidence does: `log`
+        decides only what `evidence` returns.
+
+        Raises
+        ------
+        ValueError
+            If the constant is negative, zero, infinite or undefined. It is
+            `E[Theta^a exp(-b Theta)]`, so none of these is an answer.
         """
         # ----------------------------------------------------
         # Symbolic state
@@ -892,38 +970,24 @@ class MGFDerivative:
         self._result_expr = None
         self._is_symbolic = False
 
-        if self.log:
-            # Expect (log_abs, sign)
-            if not isinstance(result, tuple):
-                raise TypeError("Expected (log_abs, sign) tuple when log=True.")
-            log_abs, sign = result
-            # Sign must be positive for the normalising constant
-            if sign == -1:
-                raise ValueError(
-                    "Derivative at t=-b is negative. "
-                    "This suggests a numerical issue or invalid likelihood/prior. "
-                    "Posterior density cannot be negative."
-                )
-            self.log_abs = log_abs
-            self._sign = sign
-            self.value = None
-        else:
-            # Expect ordinary numeric value
-            if isinstance(result, tuple):
-                raise TypeError(
-                    "Expected numeric value when log=False, "
-                    "but received (log_abs, sign)."
-                )
-            value = float(result)
-            if value < 0:
-                raise ValueError(
-                    "Derivative at t=-b is negative. "
-                    "This suggests a numerical issue or invalid likelihood/prior. "
-                    "Posterior density cannot be negative."
-                )
-            self.value = value
-            self.log_abs = None
-            self._sign = None
+        log_abs, sign = result
+        if sign == -1:
+            raise ValueError(
+                "Derivative at t=-b is negative. "
+                "This suggests a numerical issue or invalid likelihood/prior. "
+                "Posterior density cannot be negative."
+            )
+        if not np.isfinite(log_abs):
+            raise ValueError(
+                f"The normalising constant D^a M(t) at t = {-float(self.b):g} came "
+                f"out with logarithm {float(log_abs)}, but it is positive and "
+                "finite for a proper posterior. Check the prior's "
+                "hyperparameters, or use method='auto'."
+            )
+        self.log_abs = float(log_abs)
+        self._sign = 1
+        with np.errstate(over="ignore", under="ignore"):
+            self.value = None if self.log else float(np.exp(self.log_abs))
 
     @property
     def is_symbolic(self) -> bool:
@@ -940,13 +1004,13 @@ class MGFDerivative:
     @property
     def value_numeric(self) -> float:
         """
-        The normalising constant as an ordinary (non-log) number.
+        The normalising constant `D^a M(-b)` as an ordinary (non-log) number.
 
         Returns
         -------
         float
-            The evidence on the linear scale, undoing the log storage if the
-            constant was stored in log-scale.
+            `exp(log_abs)`, which overflows to `inf` or underflows to 0 for large
+            data. This is the evidence without the factor `c(y)`.
 
         Raises
         ------
@@ -957,10 +1021,8 @@ class MGFDerivative:
         if self._is_symbolic:
             raise ValueError("Result is symbolic")
 
-        if self.log:
-            return self._sign * np.exp(self.log_abs)
-
-        return self.value
+        with np.errstate(over="ignore", under="ignore"):
+            return float(np.exp(self.log_abs))
 
     @property
     def prior_has_iMGF(self) -> bool:
@@ -987,13 +1049,15 @@ class MGFDerivative:
         Returns
         -------
         sympy.Expr or float
-            A SymPy expression if the posterior is symbolic; otherwise
-            `log p(y)` when `self.log` is True and `p(y)` when it is False.
+            `log p(y)` when `self.log` is True and `p(y)` when it is False. A
+            symbolic posterior returns a SymPy expression for `p(y)` itself,
+            whatever `self.log` is.
 
         Raises
         ------
         ValueError
-            At construction, if the derivative at `t = -b` came out negative.
+            At construction, if the derivative at `t = -b` came out negative or
+            not finite.
 
         Notes
         -----
@@ -1001,13 +1065,12 @@ class MGFDerivative:
 
             evidence = c_func() * D^a M(t) |_{t=-b}
 
-        where `c_func` is the sampling distribution's normalising constant and the
-        derivative is evaluated at the posterior mode location `t = -b`.
+        where `c_func` is the sampling distribution's normalising constant.
 
         No sign accompanies the logarithm, because the evidence cannot be
         negative: `p(y) = c(y) D^a M(-b)`, `c(y) > 0`, and
-        `D^a M(t) = E[Theta^a e^{t Theta}] > 0` for positive `Theta` (see
-        Bernstein's Theorem). A negative value therefore means the computation
+        `D^a M(t) = E[Theta^a e^{t Theta}] > 0` because `Theta` is positive.
+        A negative value therefore means the computation
         failed rather than that the quantity is signed, and the constructor
         rejects it outright rather than returning a flag for the caller to
         notice.
@@ -1046,10 +1109,44 @@ class MGFDerivative:
             # branches take the constant from the same place.
             return sp.exp(self.log_c) * self._result_expr
 
-        if self.log:
-            return self.log_c + self.log_abs
+        # The two factors can leave the range of float64 while their product
+        # does not, so they are combined before exponentiating.
+        log_evidence = self.log_c + self.log_abs
+        return log_evidence if self.log else float(np.exp(log_evidence))
 
-        return np.exp(self.log_c) * self.value
+    # ========================================================
+    # SHARED BY THE POSTERIOR QUANTITIES
+    # ========================================================
+    def _log_normaliser(self):
+        """``log D^a M(-b)`` as an expression, for the symbolic results."""
+        if self._is_symbolic:
+            return sp.log(self._result_expr)
+        return sp.Float(self.log_abs)
+
+    def _with_known_parameters(self, expr):
+        """Substitute the hyperparameters whose values the prior holds."""
+        return substitute_params(expr, self.params)
+
+    def _log_ratio(self, derivative, quantity):
+        """Log of a derivative ``(log_abs, sign)`` over the normalising constant."""
+        # A backend may return JAX arrays, which cannot be assigned into.
+        log_abs, sign = (np.asarray(part, dtype=float) for part in derivative)
+        if np.any(sign < 0) or np.any(np.isnan(log_abs)):
+            raise RuntimeError(
+                f"Posterior {quantity} became negative or undefined -- numerical "
+                "issue. Use method='auto'."
+            )
+        return log_abs - self.log_abs
+
+    def _require_iMGF(self):
+        """Refuse a prior without an incomplete MGF, on which the CDF is built."""
+        if not hasattr(self.prior, "has_iMGF") or not self.prior.has_iMGF():
+            raise RuntimeError("Prior does not support incomplete MGF (iMGF).")
+
+    @functools.cached_property
+    def _posterior_table(self):
+        """The posterior density tabulated over its mass, for a numeric posterior."""
+        return PosteriorTable(self.prior, self.a, -self.b)
 
     # ========================================================
     # POSTERIOR DENSITY
@@ -1063,8 +1160,9 @@ class MGFDerivative:
         depends only on whether unresolved symbols remain, not on the path taken.
 
         - If `theta_val` is a SymPy symbol (canonically
-          :data:`jumufraktiv.symbols.theta`), or if the derivative expression
-          still contains free symbols, a symbolic expression is returned.
+          :data:`jumufraktiv.symbols.theta`) or an expression containing one, or
+          if the prior has free hyperparameters, a symbolic expression is
+          returned.
 
         - If `theta_val` is numeric (scalar or array), the expression is evaluated
           numerically, respecting vectorisation.
@@ -1073,6 +1171,7 @@ class MGFDerivative:
         ----------
         theta_val : scalar, array-like, or sympy Symbol, optional
             Evaluation point(s). If array-like, must be convertible to a NumPy array.
+            The density is 0 outside `(0, inf)`. NaN is refused.
             If a SymPy Symbol, the canonical symbol :data:`jumufraktiv.symbols.theta`
             is typically used.
         log : bool, optional
@@ -1094,9 +1193,8 @@ class MGFDerivative:
 
         where `D^a M` is the fractional derivative of the prior MGF.
 
-        For vectorised symbolic input, all elements must evaluate to a pure numeric
-        result; if any free symbols remain, a `ValueError` is raised. For scalar
-        symbolic input, the expression is returned directly.
+        With free hyperparameters, a scalar `theta_val` gives an expression and
+        an array raises.
 
         Examples
         --------
@@ -1120,17 +1218,21 @@ class MGFDerivative:
         0.826062
         """
         # ---- Symbolic path ----
-        if self._deriv_is_symbolic and (
-            theta_val is None or isinstance(theta_val, sp.Symbol)
+        symbolic_theta = isinstance(theta_val, sp.Basic) and bool(
+            theta_val.free_symbols
+        )
+        if (
+            self._is_symbolic
+            or symbolic_theta
+            or (self._deriv_is_symbolic and theta_val is None)
         ):
+            if np.ndim(theta_val) > 0:
+                raise RuntimeError(
+                    "Cannot evaluate the density for an array `theta_val` because "
+                    "hyperparameters are symbolic. Use numeric hyperparameters, or "
+                    "a scalar `theta_val`."
+                )
             try:
-                denom_expr = self._deriv.subs(t, -self.b)
-
-                if theta_val is None or isinstance(theta_val, sp.Symbol):
-                    theta_sym = theta if theta_val is None else theta_val
-                else:
-                    theta_sym = theta
-
                 pdf_sym = self.prior.pdf_sym
                 if pdf_sym is None:
                     raise ValueError("No symbolic PDF available for this prior.")
@@ -1139,72 +1241,20 @@ class MGFDerivative:
                 if not isinstance(pdf_sym, sp.Expr):
                     raise TypeError("pdf_sym must be a SymPy expression.")
 
-                log_prior = sp.log(pdf_sym)
-                log_num = log_prior + self.a * sp.log(theta_sym) - self.b * theta_sym
-                log_post = log_num - sp.log(denom_expr)
-
-                # Substitute the known hyperparameters into the ASSEMBLED
-                # expression, not into `pdf_sym` alone. The normalising
-                # constant `denom_expr` -- the derivative of the prior MGF --
-                # carries the same hyperparameters, so one substitution here
-                # reaches both halves of the ratio. `post_cdf` does the same.
-                if self.params is not None:
-                    subs_dict = {
-                        sym: self.params[sym.name]
-                        for sym in log_post.free_symbols
-                        if sym.name in self.params
-                    }
-                    if subs_dict:
-                        log_post = log_post.subs(subs_dict)
-
-                # Handle numeric theta_val (scalar or array)
-                if theta_val is not None and not isinstance(theta_val, sp.Symbol):
-                    # Convert to array if not already
-                    theta_arr = np.asarray(theta_val)
-                    scalar_input = theta_arr.ndim == 0
-                    if scalar_input:
-                        theta_arr = np.array([theta_val])
-                    batch = len(theta_arr)
-
-                    # Pre-allocate results
-                    results_log = np.zeros(batch)
-                    # store expressions if any remain symbolic
-                    results_sym = [None] * batch
-
-                    for idx, t_val in enumerate(theta_arr):
-                        evaluated = log_post.subs(theta_sym, t_val).evalf()
-                        if evaluated.free_symbols:
-                            # If any free symbols remain, we cannot fully numericize.
-                            # For scalar, return expression; for array, raise error.
-                            if batch == 1:
-                                return evaluated if log else sp.exp(evaluated)
-                            else:
-                                # Store expression and continue; later we may
-                                # raise or return mixed.
-                                results_sym[idx] = evaluated
-                        else:
-                            results_log[idx] = float(evaluated)
-                            results_sym[idx] = None  # numeric
-
-                    # Check if any symbolic results remain
-                    if any(r is not None for r in results_sym):
-                        # For array input with mixed symbolic/numeric, we
-                        # cannot return a uniform array. We'll raise an error
-                        # to avoid confusion.
-                        raise ValueError(
-                            "Vectorized symbolic evaluation failed: some theta values "
-                            "still have free symbols. Use scalar symbolic input."
-                        )
-                    else:
-                        # All numeric
-                        if log:
-                            return results_log[0] if scalar_input else results_log
-                        else:
-                            dens = np.exp(results_log)
-                            return float(dens[0]) if scalar_input else dens
-                else:
-                    # theta_val is None or Symbol: return expression
-                    return log_post if log else sp.exp(log_post)
+                log_post = self._with_known_parameters(
+                    sp.log(pdf_sym)
+                    + self.a * sp.log(theta)
+                    - self.b * theta
+                    - self._log_normaliser()
+                )
+                # The prior's density is written in the canonical symbol, so the
+                # caller's point goes in once the expression is complete.
+                if theta_val is not None:
+                    log_post = log_post.subs(theta, theta_val)
+                if not log_post.free_symbols:
+                    log_post = float(log_post)
+                    return log_post if log else float(np.exp(log_post))
+                return log_post if log else sp.exp(log_post)
 
             except _DELIBERATE_REFUSALS:
                 raise
@@ -1217,44 +1267,15 @@ class MGFDerivative:
         if theta_val is None:
             raise ValueError("For numeric evaluation, theta must be provided.")
 
-        # Ensure theta_val is a numpy array
-        if not isinstance(theta_val, np.ndarray):
-            theta_arr = np.asarray(theta_val)
-            scalar_input = theta_arr.ndim == 0
-            if scalar_input:
-                theta_arr = np.array([theta_val])
-        else:
-            theta_arr = theta_val
-            scalar_input = theta_arr.ndim == 0
-            if scalar_input:
-                theta_arr = np.array([theta_val])
+        theta_arr = np.asarray(theta_val, dtype=float)
+        scalar_input = theta_arr.ndim == 0
+        theta_arr = np.atleast_1d(theta_arr)
+        if np.any(np.isnan(theta_arr)):
+            raise ValueError("theta_val contains NaN.")
 
-        theta_arr = np.asarray(theta_arr, dtype=float)
-
-        # ---- Domain guard ----------------------------------------------
-        # `theta` is strictly positive, so the density is exactly 0 outside
-        # the support. Answering that is better than computing `log(theta)`
-        # at a non-positive `theta`, which warns and returns NaN. The guard is
-        # reachable in ordinary use: `post_quantile` evaluates this as the
-        # derivative for its Newton step and can propose a non-positive point.
-        in_support = theta_arr > 0.0
-        theta_safe = np.where(in_support, theta_arr, 1.0)
-
-        # Get log prior density (vectorized)
-        if self.prior.logpdf_func is not None:
-            log_prior = self.prior.logpdf_func(theta_safe)
-        elif self.prior.pdf_func is not None:
-            prior_pdf = self.prior.pdf_func(theta_safe)
-            if np.any(prior_pdf <= 0):
-                raise ValueError("Prior PDF must be positive for all theta values.")
-            log_prior = np.log(prior_pdf)
-        else:
-            raise ValueError("No numeric PDF function available for this prior.")
-
-        log_num = log_prior + self.a * np.log(theta_safe) - self.b * theta_safe
-        log_num = np.where(in_support, log_num, -np.inf)
-        log_denom = self.log_abs if self.log else np.log(self.value)
-        log_post = log_num - log_denom
+        log_post = _posterior_log_density(
+            self.prior, self.a, self.b, self.log_abs, theta_arr
+        )
 
         # Check numerical validity of log-posterior
         if np.any(np.isnan(log_post)):
@@ -1278,9 +1299,10 @@ class MGFDerivative:
         This method respects the **symbol-numeric principle**: the return type
         depends only on whether unresolved symbols remain.
 
-        - If `u_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.u`),
-          or if the expression still contains free symbols, a symbolic expression
-          is returned.
+        - If `u_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.u`)
+          or an expression containing one, a symbolic expression is returned.
+          This needs a closed form of the incomplete-MGF derivative, so some
+          priors refuse a fractional order.
 
         - If `u_val` is numeric (scalar or array), the CDF is evaluated numerically,
           supporting tuple-vectorisation: the evaluation point is the pair `(t, u)`,
@@ -1290,6 +1312,7 @@ class MGFDerivative:
         ----------
         u_val : scalar, array-like, or sympy Symbol, optional
             Upper limit(s) for the CDF. If array-like, returns an array of CDFs.
+            The CDF is 0 at and below 0. NaN is refused.
             If a SymPy symbol, the canonical symbol :data:`jumufraktiv.symbols.u`
             is typically used.
         log : bool, optional
@@ -1307,7 +1330,9 @@ class MGFDerivative:
         ------
         RuntimeError
             If the prior does not support the incomplete MGF (iMGF) or if the
-            CDF becomes negative (indicating a numerical issue).
+            CDF comes out negative or above 1 (indicating a numerical issue).
+        ValueError
+            If `u_val` contains NaN, or if hyperparameters are still free.
 
         Notes
         -----
@@ -1316,6 +1341,13 @@ class MGFDerivative:
             F(u | y) = D^a M_inc(t; u) / D^a M(t) |_{t=-b}
 
         where `M_inc` is the incomplete MGF of the prior.
+
+        With `method='auto'` the numerator is an integral of a positive function,
+        and the log-CDF is accurate far into the lower tail. An explicit
+        `'symbolic'`, `'bell'` or `'jax'` differentiates `M_inc`, whose terms
+        cancel there. For the Gamma(8, 6) posterior of the examples the log-CDF
+        from `'symbolic'` is off by 1e-8 at `u = 0.05`, by 8e-5 at `u = 0.01` and
+        by 19 at `u = 1e-4`. Use `'auto'` for the lower tail.
 
         Examples
         --------
@@ -1336,15 +1368,15 @@ class MGFDerivative:
         -20.5026
         """
         # ---- Ensure iMGF support ----
-        if not hasattr(self.prior, "has_iMGF") or not self.prior.has_iMGF():
-            raise RuntimeError("Prior does not support incomplete MGF (iMGF).")
+        self._require_iMGF()
 
         # ---- Symbolic path ----
         #
         # Deliberately not wrapped in `except Exception`: a failure inside
         # SymPy must reach the caller with its own message and traceback,
         # rather than as a generic "symbolic CDF computation failed".
-        if self._is_symbolic:
+        symbolic_u = isinstance(u_val, sp.Basic) and bool(u_val.free_symbols)
+        if self._is_symbolic or symbolic_u:
             # Build symbolic derivative of incomplete MGF once
             num_expr = mgfDerivative(
                 order=self.a,
@@ -1358,21 +1390,14 @@ class MGFDerivative:
             )
             # Evaluate at t = -b (fixed)
             num_expr = num_expr.subs(t, -self.b)
-            denom_expr = self._deriv.subs(t, -self.b)
-            log_cdf_expr = sp.log(num_expr) - sp.log(denom_expr)
-
-            # Substitute known hyperparameters
-            if self.params is not None:
-                subs_dict = {
-                    sym: self.params[sym.name]
-                    for sym in log_cdf_expr.free_symbols
-                    if sym.name in self.params
-                }
-                if subs_dict:
-                    log_cdf_expr = log_cdf_expr.subs(subs_dict)
+            log_cdf_expr = self._with_known_parameters(
+                sp.log(num_expr) - self._log_normaliser()
+            )
 
             # Determine if u_val is symbolic or numeric
-            if isinstance(u_val, sp.Symbol) or u_val is None:
+            if symbolic_u:
+                log_cdf_expr = log_cdf_expr.subs(u, u_val)
+            if symbolic_u or u_val is None:
                 return log_cdf_expr if log else sp.exp(log_cdf_expr)
 
             # Numeric u: vectorise evaluation
@@ -1405,6 +1430,8 @@ class MGFDerivative:
         scalar_input = u_arr.ndim == 0
         if scalar_input:
             u_arr = np.array([float(u_val)])
+        if np.any(np.isnan(u_arr)):
+            raise ValueError("u_val contains NaN.")
 
         # ---- Domain guard ----------------------------------------------
         # `theta` is strictly positive, so F(u) = P(Theta <= u) is exactly 0
@@ -1415,7 +1442,14 @@ class MGFDerivative:
         # nothing downstream knows where the support starts, so a non-positive
         # u passed into the incomplete-MGF derivative below can recurse without
         # terminating, or return a log-CDF above zero.
-        in_support = u_arr > 0.0
+        #
+        # An explicit method differentiates the prior's incomplete MGF, whose
+        # formula may continue below a support that starts above 0, where it is
+        # negative. The CDF there is 0 for the same reason.
+        lower = self.prior.support[0] if self.prior.support else 0.0
+        if self.method.lower() not in {"auto", "expectation"}:
+            lower *= 1.0 + 1e-13
+        in_support = u_arr > lower
         if not np.any(in_support):
             log_ratio = np.full(u_arr.shape, -np.inf).reshape(orig_shape)
             if scalar_input:
@@ -1430,56 +1464,29 @@ class MGFDerivative:
         # Numerator: derivative of the incomplete MGF at t = -b for all u
         # values. `mgfDerivative` broadcasts t = -self.b against the u array,
         # so this is one batched call (tuple-vectorisation).
-        log_abs_num, sign_num = mgfDerivative(
-            order=self.a,
-            prior=self.prior,
-            method=self.method,
-            t=-self.b,
-            simplify=self.simplify,
-            complete=False,
-            log=True,
-            u=u_eval,
-            **self._deriv_kwargs,
-        )
-
-        # Denominator (already stored)
-        if self.log:
-            log_denom = self.log_abs
-        else:
-            log_denom = np.log(abs(self.value)) if self.value != 0 else -np.inf
-
-        # Combine
-        log_ratio = log_abs_num - log_denom
-        sign_ratio = sign_num * (self._sign if self._sign is not None else 1.0)
+        log_abs_num, sign_num = self._deriv_numeric(-self.b, u=u_eval, complete=False)
 
         # Replace the stand-in results with the exact answer below the support.
         # This happens before the sign check so that check sees only points
         # that were genuinely evaluated.
-        log_ratio = np.where(in_support, log_ratio, -np.inf)
-        sign_ratio = np.where(in_support, sign_ratio, 1.0)
+        log_ratio = self._log_ratio(
+            (
+                np.where(in_support, log_abs_num, -np.inf),
+                np.where(in_support, sign_num, 1.0),
+            ),
+            "CDF",
+        )
+        # The slack covers the tolerance of the backends.
+        if np.any(log_ratio > 1e-6):
+            raise RuntimeError(
+                f"Posterior CDF came out above 1 at u = "
+                f"{u_arr[np.argmax(log_ratio)]:g} with method='{self.method}' -- "
+                "numerical issue. Use method='auto'."
+            )
 
-        # Reshape to original shape
         log_ratio = log_ratio.reshape(orig_shape)
-        sign_ratio = sign_ratio.reshape(orig_shape)
-
-        # Consistency check: CDF must be non-negative
-        if np.any(sign_ratio < 0):
-            raise RuntimeError("Posterior CDF became negative -- numerical issue.")
-
-        if scalar_input:
-            if log:
-                return float(log_ratio.item())
-            else:
-                if log_ratio.item() == -float("inf"):
-                    return 0.0
-                return float(sign_ratio.item() * np.exp(log_ratio.item()))
-        else:
-            if log:
-                return log_ratio
-            else:
-                result = sign_ratio * np.exp(log_ratio)
-                result[log_ratio == -float("inf")] = 0.0
-                return result
+        result = log_ratio if log else np.exp(log_ratio)
+        return float(result) if scalar_input else result
 
     # ========================================================
     # POSTERIOR PREDICTIVE
@@ -1538,18 +1545,9 @@ class MGFDerivative:
                     "Symbolic predictive unexpectedly received numeric derivative."
                 )
 
-            denom = self._evaluate_derivative(-self.b)
-
-            log_pred = log_c_new + sp.log(num) - sp.log(denom)
-
-            if self.params is not None:
-                log_pred = log_pred.subs(
-                    {
-                        sym: self.params[sym.name]
-                        for sym in log_pred.free_symbols
-                        if sym.name in self.params
-                    }
-                )
+            log_pred = self._with_known_parameters(
+                log_c_new + sp.log(num) - self._log_normaliser()
+            )
 
             if log_pred.free_symbols:
                 return log_pred if log else sp.exp(log_pred)
@@ -1728,20 +1726,10 @@ class MGFDerivative:
         b_vals = np.atleast_1d(np.asarray(stats["b"], dtype=float)).ravel()
         log_c_vals = np.atleast_1d(np.asarray(stats["log_c"], dtype=float)).ravel()
 
-        log_abs_num, sign_num = self._combined_derivative(
-            self.a + a_vals, -(self.b + b_vals)
+        log_pred_vals = log_c_vals + self._log_ratio(
+            self._combined_derivative(self.a + a_vals, -(self.b + b_vals)),
+            "predictive density",
         )
-        if np.any(sign_num < 0) or np.any(np.isnan(log_abs_num)):
-            raise RuntimeError(
-                "The posterior predictive density became negative or undefined "
-                f"with method='{self.method}' -- numerical issue. Use "
-                "method='auto'."
-            )
-
-        log_denom = self.log_abs
-        if log_denom is None:
-            log_denom = float(np.log(self.value))
-        log_pred_vals = log_c_vals + log_abs_num - log_denom
         result = log_pred_vals if log else np.exp(log_pred_vals)
 
         return float(result[0]) if scalar_input or not individual else result
@@ -1785,9 +1773,11 @@ class MGFDerivative:
         This method respects the **symbol-numeric principle**: the return type
         depends only on whether unresolved symbols remain.
 
-        - If `r_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.r`),
-          or if the expression still contains free symbols, a symbolic expression
-          is returned.
+        - If `r_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.r`)
+          or an expression containing one, or if the prior has free
+          hyperparameters, a symbolic expression is returned. The first needs a
+          posterior whose derivative was built symbolically, which means an
+          integer order `a` or `method='symbolic'`.
 
         - If `r_val` is numeric (scalar or array), the MGF is evaluated numerically,
           supporting vectorisation. The evaluation point is `r` (complete MGF only).
@@ -1808,6 +1798,15 @@ class MGFDerivative:
             - NumPy array for array-like input.
             - SymPy expression if symbolic evaluation is requested or free
               symbols remain.
+
+        Raises
+        ------
+        ValueError
+            If the MGF does not exist at some `r_val`, or `r_val` contains NaN.
+        NotImplementedError
+            If `r_val` is symbolic and the posterior has no symbolic derivative.
+        RuntimeError
+            If `r_val` is an array and hyperparameters are still free.
 
         Notes
         -----
@@ -1840,163 +1839,89 @@ class MGFDerivative:
         >>> print(f"{float(expr.subs(r, 0.2)):.6f}")  # agrees with the numeric call
         1.311554
         """
+        symbolic_r = isinstance(r_val, sp.Basic) and bool(r_val.free_symbols)
+
         # Whether the posterior MGF exists at `r` is a property of the prior and
         # of `r`, not of the backend, so the check precedes the branch. Putting
         # it inside one of the two arms is how a guard comes to hold on the
         # numeric route and not on the symbolic one.
-        if r_val is not None and not isinstance(r_val, sp.Basic):
-            self._check_mgf_converges(np.atleast_1d(np.asarray(r_val, dtype=float)))
+        if r_val is not None and not symbolic_r:
+            r_arr = np.asarray(r_val, dtype=float)
+            if np.any(np.isnan(r_arr)):
+                raise ValueError("r_val contains NaN.")
+            self._check_mgf_converges(np.atleast_1d(r_arr))
 
-        # ---- Symbolic path (if derivative is symbolic) ----
-        #
-        # Except at `r = b`. There `t = r - b = 0`, and any prior whose MGF
-        # carries `t` in a denominator -- uniform's is
-        # `(e^{t b} - e^{t a}) / (t (b - a))`, and differentiating it keeps that
-        # factor -- gives `0/0` under substitution. `sp.limit` does not rescue
-        # it: for that same uniform prior at order 6 it returns `oo` where the
-        # value is `E[Theta^6] = 12.19`, which is a wrong number rather than a
-        # failure. The expectation backend computes `E[Theta^a e^{0}]` as an
-        # ordinary integral and gets it right, so the origin goes there.
-        if self._deriv_is_symbolic and not self._is_origin(r_val):
-            try:
-                # Build symbolic expression using the canonical `r`
-                num_expr = self._deriv.subs(t, r - self.b)
-                denom_expr = self._deriv.subs(t, -self.b)
-                log_ratio = sp.log(num_expr) - sp.log(denom_expr)
+        # ---- Symbolic path ----
+        if (
+            self._is_symbolic
+            or symbolic_r
+            or (self._deriv_is_symbolic and r_val is None)
+        ):
+            if not self._deriv_is_symbolic:
+                raise NotImplementedError(
+                    "This posterior has no symbolic MGF, because its derivative is "
+                    f"evaluated numerically (order a = {float(self.a):g}, "
+                    f"method='{self.method}'). Pass a numeric `r_val`, or build the "
+                    "posterior with method='symbolic'."
+                )
+            log_ratio = self._with_known_parameters(
+                sp.log(self._deriv.subs(t, r - self.b)) - self._log_normaliser()
+            )
+            if r_val is None:
+                return log_ratio if log else sp.exp(log_ratio)
+            if np.ndim(r_val) == 0:
+                return self._mgf_at(log_ratio, r_val, log)
 
-                # Substitute known numeric parameters
-                if self.params is not None:
-                    log_ratio = log_ratio.subs(
-                        {
-                            sym: self.params[sym.name]
-                            for sym in log_ratio.free_symbols
-                            if sym.name in self.params
-                        }
-                    )
-
-                # ---- Handle different input types for r_val ----
-
-                # Case 1: r_val is a SymPy symbol
-                if isinstance(r_val, sp.Symbol):
-                    if log_ratio.free_symbols:
-                        return log_ratio if log else sp.exp(log_ratio)
-                    val = float(log_ratio.evalf())
-                    return val if log else np.exp(val)
-
-                # Case 2: r_val is array-like (numeric)
-                if hasattr(r_val, "__len__") and not isinstance(r_val, (str, bytes)):
-                    free_after_params = log_ratio.free_symbols - {r}
-                    if free_after_params:
-                        raise RuntimeError(
-                            "Cannot evaluate MGF numerically for array `r` because "
-                            "hyperparameters are symbolic. Use numeric hyperparameters."
-                        )
-
-                    # Convert to flat array
-                    r_arr = np.asarray(r_val).ravel()
-                    scalar_input = len(r_arr) == 1
-                    orig_shape = np.shape(r_val)
-
-                    # Pre-allocate results (as objects to allow mixed types)
-                    results = [None] * len(r_arr)
-
-                    # ---- Loop over each r value (scalar evaluation) ----
-                    for idx, ri in enumerate(r_arr):
-                        expr_i = log_ratio.subs(r, ri)
-                        if expr_i.free_symbols:
-                            # If still symbolic, keep the expression
-                            results[idx] = expr_i
-                        else:
-                            results[idx] = float(expr_i.evalf())
-
-                    # ---- Determine return type ----
-                    # If all results are numeric, convert to array
-                    if all(isinstance(v, (float, int, np.floating)) for v in results):
-                        val = np.array(results, dtype=float).reshape(orig_shape)
-                        if scalar_input:
-                            return (
-                                float(val.item()) if log else np.exp(float(val.item()))
-                            )
-                        else:
-                            return val if log else np.exp(val)
-                    else:
-                        # Mixed or all symbolic: return object array or list
-                        # For scalar input, return the expression itself
-                        if scalar_input:
-                            return results[0] if log else sp.exp(results[0])
-                        else:
-                            # If log=False, exponentiate symbolic expressions
-                            if log:
-                                out = np.array(results, dtype=object).reshape(
-                                    orig_shape
-                                )
-                                return out
-                            else:
-                                out = [
-                                    sp.exp(res)
-                                    if isinstance(res, sp.Expr)
-                                    else np.exp(res)
-                                    for res in results
-                                ]
-                                return np.array(out, dtype=object).reshape(orig_shape)
-
-                # Case 3: r_val is scalar numeric (int, float, or None)
-                if r_val is not None:
-                    log_ratio = log_ratio.subs(r, r_val)
-
-                if log_ratio.free_symbols:
-                    return log_ratio if log else sp.exp(log_ratio)
-
-                val = float(log_ratio.evalf())
-                return val if log else np.exp(val)
-
-            except _DELIBERATE_REFUSALS:
-                raise
-            except Exception as e:
+            values = [self._mgf_at(log_ratio, ri, log) for ri in r_arr.ravel()]
+            if any(isinstance(value, sp.Basic) for value in values):
                 raise RuntimeError(
-                    f"Symbolic posterior MGF computation failed: {e}"
-                ) from e
+                    "Cannot evaluate MGF numerically for array `r` because "
+                    "hyperparameters are symbolic. Use numeric hyperparameters."
+                )
+            if len(values) == 1:
+                return values[0]
+            return np.array(values).reshape(r_arr.shape)
 
-        # ---- Numeric path (if derivative is not symbolic) ----
+        # ---- Numeric path ----
+        #
+        # Taken for every number `r`, also when the derivative is held as an
+        # expression. Substituting into that expression cancels for a prior whose
+        # CGF alternates in sign, and gives 0/0 at `r = b` for one whose MGF has
+        # `t` in a denominator.
         if r_val is None:
             raise ValueError("For numeric evaluation, r must be provided.")
 
-        r_arr = np.asarray(r_val)
-        scalar_input = r_arr.ndim == 0
-        if scalar_input:
-            r_arr = np.array([r_val])
-
-        self._check_mgf_converges(r_arr)
-
-        log_abs_num, sign_num = mgfDerivative(
-            order=self.a,
-            prior=self.prior,
+        order, prior, rate, log_norm = self._mgf_over_first_prior()
+        derivative = mgfDerivative(
+            order=order,
+            prior=prior,
             method=self.method,
-            t=r_arr - self.b,
-            u=None,
+            t=np.atleast_1d(r_arr) - rate,
             simplify=self.simplify,
-            complete=True,
-            log=True,
             **self._deriv_kwargs,
         )
+        log_ratio = self._log_ratio(derivative, "MGF") - log_norm
+        result = log_ratio if log else np.exp(log_ratio)
 
-        log_ratio = log_abs_num - self.log_abs
-        sign_ratio = sign_num * (self._sign if self._sign is not None else 1)
+        # A posterior with a symbolic derivative returns a float for one value of
+        # `r`, however it is wrapped.
+        if r_arr.ndim == 0 or (self._deriv_is_symbolic and r_arr.size == 1):
+            return float(result.item())
+        return result
 
-        if scalar_input:
-            if log:
-                return float(log_ratio[0])
-            else:
-                if log_ratio[0] == -np.inf:
-                    return 0.0
-                return float(sign_ratio[0] * np.exp(log_ratio[0]))
-        else:
-            if log:
-                return log_ratio
-            else:
-                result = sign_ratio * np.exp(log_ratio)
-                result[log_ratio == -np.inf] = 0.0
-                return result
+    def _mgf_at(self, log_ratio, r_value, log):
+        """Substitute one value of `r` into the symbolic log-MGF."""
+        value = log_ratio.subs(r, r_value)
+        if value.has(sp.nan, sp.zoo, sp.oo):
+            raise ValueError(
+                f"The symbolic posterior MGF is undefined at r = {r_value}, where "
+                "t = r - b = 0 and the prior's MGF expression divides by t. Use "
+                "numeric hyperparameters."
+            )
+        if value.free_symbols:
+            return value if log else sp.exp(value)
+        value = float(value.evalf())
+        return value if log else float(np.exp(value))
 
     # ========================================================
     # POSTERIOR RAW MOMENT
@@ -2006,22 +1931,18 @@ class MGFDerivative:
         Compute the posterior raw moment of order q.
 
         This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain.
+        depends only on whether unresolved symbols remain. A prior with free
+        hyperparameters gives a symbolic expression, or a list of expressions for
+        an array `q`. The order itself must be numeric.
 
-        - If `q` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.q`),
-          or if the expression still contains free symbols, a symbolic expression
-          (or list of expressions for array `q`) is returned.
-
-        - If `q` is numeric (scalar or array), the moment is evaluated numerically,
-          supporting vectorisation.
-
-        For integer orders 1--4, the computation is typically fast; for higher
-        orders, a warning is emitted as the calculation may be slow.
+        A warning is emitted for orders above 4, which can be slow when the
+        prior's MGF is differentiated.
 
         Parameters
         ----------
-        q : scalar, array-like, or sympy.Symbol
-            Moment order(s). If array-like, returns an array of results.
+        q : scalar or array-like
+            Moment order(s), integer or fractional, with `a + q >= 0`. If
+            array-like, returns an array of results.
         numerator_method : str, optional
             Method for derivative computation (passed to `mgfDerivative`).
         log : bool, optional
@@ -2032,8 +1953,14 @@ class MGFDerivative:
         scalar, np.ndarray, or sympy.Expr
             - Scalar float for scalar numeric input.
             - NumPy array for array-like input.
-            - SymPy expression if symbolic evaluation is requested or free
-              symbols remain.
+            - SymPy expression, or a list of them, if hyperparameters are free.
+
+        Raises
+        ------
+        NotImplementedError
+            If `q` contains free symbols.
+        ValueError
+            If `q` contains NaN, or the moment does not exist.
 
         Notes
         -----
@@ -2061,20 +1988,21 @@ class MGFDerivative:
         >>> print(f"{float(log_moments[1]):.6f}")  # log of the order-2 moment
         0.693147
         """
-        # ---- Determine if q is array-like ----
-        if hasattr(q, "__len__") and not isinstance(q, (str, bytes, sp.Basic)):
-            q_arr = np.asarray(q)
-            is_array = True
-        else:
-            is_array = False
+        if any(
+            isinstance(qi, sp.Basic) and qi.free_symbols
+            for qi in np.asarray(q, dtype=object).flat
+        ):
+            raise NotImplementedError(
+                "A moment order must be a number: the derivative of order a + q "
+                "has no general formula in q. Pass the orders you need, as a "
+                "number or an array."
+            )
+        q_arr = np.asarray(q, dtype=float)
+        if np.any(np.isnan(q_arr)):
+            raise ValueError("q contains NaN.")
 
-        # ---- Warn if any high-order (not in {1,2,3,4}) ----
-        high_order = (
-            any(qi not in (1, 2, 3, 4) for qi in q_arr)
-            if is_array
-            else q not in (1, 2, 3, 4)
-        )
-        if high_order:
+        # ---- Warn about high orders ----
+        if np.any(q_arr > 4):
             # stacklevel=2 so the warning names the caller's line rather than
             # this one, which is the only location a user can act on.
             warnings.warn(
@@ -2086,109 +2014,58 @@ class MGFDerivative:
         # ---- Symbolic path ----
         if self._is_symbolic:
             try:
-                if is_array:
-                    # Compute symbolic derivatives for all orders at once
-                    deriv_exprs = mgfDerivative(
-                        order=q_arr,
-                        prior=self.prior,
-                        method=numerator_method,
-                        t=None,
-                        simplify=self.simplify,
-                        log=False,
-                        complete=True,
-                    )
-                    # deriv_exprs is a list of sympy.Expr (one per order)
-                    log_ratios = []
-                    for deriv_expr in deriv_exprs:
-                        num_expr = deriv_expr.subs(t, -self.b)
-                        denom_expr = self._evaluate_derivative(-self.b)
-                        log_ratio = sp.log(num_expr) - sp.log(denom_expr)
-                        if self.params is not None:
-                            log_ratio = log_ratio.subs(
-                                {
-                                    sym: self.params[sym.name]
-                                    for sym in log_ratio.free_symbols
-                                    if sym.name in self.params
-                                }
-                            )
-                        log_ratios.append(log_ratio)
-
-                    # Check if any free symbols remain
-                    if any(r.free_symbols for r in log_ratios):
-                        # Return list of expressions
-                        return log_ratios if log else [sp.exp(r) for r in log_ratios]
-                    else:
-                        # All numeric
-                        vals = [float(r.evalf()) for r in log_ratios]
-                        return np.array(vals) if log else np.exp(vals)
-                else:
-                    # Scalar q
-                    order = self.a + q
+                log_ratios = []
+                for qi in q_arr.flat:
                     deriv_expr = mgfDerivative(
-                        order=order,
+                        order=self.a + float(qi),
                         prior=self.prior,
                         method=numerator_method,
                         t=None,
                         simplify=self.simplify,
                         log=False,
                         complete=True,
+                        **self._deriv_kwargs,
                     )
-                    num_expr = deriv_expr.subs(t, -self.b)
-                    denom_expr = self._evaluate_derivative(-self.b)
-                    log_ratio = sp.log(num_expr) - sp.log(denom_expr)
-                    if self.params is not None:
-                        log_ratio = log_ratio.subs(
-                            {
-                                sym: self.params[sym.name]
-                                for sym in log_ratio.free_symbols
-                                if sym.name in self.params
-                            }
+                    log_ratios.append(
+                        self._with_known_parameters(
+                            sp.log(deriv_expr.subs(t, -self.b)) - self._log_normaliser()
                         )
-                    if log_ratio.free_symbols:
-                        return log_ratio if log else sp.exp(log_ratio)
-                    val = float(log_ratio.evalf())
-                    return val if log else np.exp(val)
+                    )
+
+                if any(ratio.free_symbols for ratio in log_ratios):
+                    values = log_ratios if log else [sp.exp(v) for v in log_ratios]
+                    return np.array(values, dtype=object).reshape(q_arr.shape).tolist()
+
+                values = np.array([float(ratio.evalf()) for ratio in log_ratios])
+                log_ratio = values.reshape(q_arr.shape)
 
             except _DELIBERATE_REFUSALS:
                 raise
             except Exception as e:
-                # No fallback happens here, whatever an earlier version of this
-                # message said: the symbolic path is what the caller asked for.
+                # No fallback happens here: the symbolic path is what the caller
+                # asked for.
                 raise RuntimeError(
                     f"Symbolic posterior moment computation failed: {e}"
                 ) from e
 
         # ---- Numeric path (vectorized) ----
-        orders = self.a + q_arr if is_array else self.a + q
-
-        log_abs_num, sign_num = mgfDerivative(
-            order=orders,
-            prior=self.prior,
-            method=numerator_method,
-            t=-self.b,
-            simplify=self.simplify,
-            log=True,
-            complete=True,
-            **self._deriv_kwargs,
-        )
-
-        log_ratio = log_abs_num - self.log_abs
-        sign_ratio = sign_num * (self._sign if self._sign is not None else 1)
-
-        if log:
-            if is_array:
-                return log_ratio
-            else:
-                return float(log_ratio)
         else:
-            result = sign_ratio * np.exp(log_ratio)
-            if is_array:
-                result[log_ratio == -np.inf] = 0.0
-                return result
-            else:
-                if log_ratio == -np.inf:
-                    return 0.0
-                return float(result)
+            log_ratio = self._log_ratio(
+                mgfDerivative(
+                    order=self.a + q_arr if q_arr.ndim else self.a + float(q_arr),
+                    prior=self.prior,
+                    method=numerator_method,
+                    t=-self.b,
+                    simplify=self.simplify,
+                    log=True,
+                    complete=True,
+                    **self._deriv_kwargs,
+                ),
+                "raw moment",
+            )
+
+        result = log_ratio if log else np.exp(log_ratio)
+        return result if q_arr.ndim else float(result)
 
     # ========================================================
     # POSTERIOR CENTRAL MOMENT
@@ -2212,13 +2089,16 @@ class MGFDerivative:
             Central moment order(s). If `None` (default), computes all four
             moments (1, 2, 3, 4). If an integer, returns a single result.
             If a list, returns a dictionary mapping each order to its result.
+            Whole numbers of any numeric type are accepted.
         log : bool, optional
             If True, return `(log_abs, sign)` for each central moment, where
             `log_abs` is `log(|central moment|)` and `sign` is ±1.
             If False, return the ordinary central moment (float or sympy.Expr).
         numerator_method : str, optional
-            Method for computing the numerator derivative in raw moments.
-            Passed to `post_raw_moment`.
+            `'auto'` (default) or `'expectation'` integrates the central moment
+            against the posterior density. Any other method is passed to
+            `post_raw_moment`, and the central moment is formed from the raw
+            moments.
 
         Returns
         -------
@@ -2228,14 +2108,27 @@ class MGFDerivative:
         If `order` is `None` or a list:
             - A dictionary `{order: result}` where each result is as above.
 
+        Raises
+        ------
+        ValueError
+            If an order is not supported, or if rounding or the cancellation
+            leaves too few digits to report.
+
         Notes
         -----
-        The central moment of order `k` is computed using the binomial expansion::
+        The central moment of order `k` is the integral::
+
+            μ_k = ∫ (θ - μ_1)^k p(θ | y) dθ
+
+        With an explicit `numerator_method`, with free hyperparameters, or at
+        `b = 0` with a heavy-tailed prior, it is computed using the binomial
+        expansion::
 
             μ_k = Σ_{j=0}^k C(k, j) * μ'_j * (-μ_1)^{k-j}
 
-        where `μ'_j` are the raw moments. This method currently only supports
-        orders 1, 2, 3, and 4.
+        where `μ'_j` are the raw moments. The terms of that sum cancel when the
+        posterior is narrow compared with its mean, by a factor of about `a` for
+        the variance and `a^2` for orders 3 and 4.
 
         Examples
         --------
@@ -2262,72 +2155,47 @@ class MGFDerivative:
         -3.821959, sign = -1
         """
         # Determine which orders to compute
+        single_order = order is not None and np.ndim(order) == 0
         if order is None:
             orders = [1, 2, 3, 4]
-            single_order = False
-        elif isinstance(order, int):
-            orders = [order]
-            single_order = True
         else:
-            # Assume iterable of ints
-            orders = list(order)
-            single_order = False
+            orders = [np.asarray(order).item()] if single_order else list(order)
 
         # Validate orders
         for o in orders:
             if o not in {1, 2, 3, 4}:
                 raise ValueError(f"Order {o} is not supported. Must be 1, 2, 3, or 4.")
-
-        # ---- Fetch all needed raw moments in one vectorized call ----
+        orders = [int(o) for o in orders]
+        if not orders:
+            return {}
         max_order = max(orders)
-        # We need raw moments up to max_order (including 0)
-        q_all = list(range(0, max_order + 1))  # e.g., [0,1,2,3,4]
-        raw_all = self.post_raw_moment(
-            q_all, log=False, numerator_method=numerator_method
-        )
-        # raw_all is an array or list of raw moments for orders 0..max_order.
-        # Ensure it's a list for indexing.
-        if not isinstance(raw_all, (list, np.ndarray)):
-            # If scalar? But q_all is array, so raw_all should be array.
-            raw_all = [raw_all]
-        raw = {i: raw_all[i] for i in range(max_order + 1)}
+
+        central_all = None
+        if not self._is_symbolic and numerator_method.lower() in {
+            "auto",
+            "expectation",
+        }:
+            central_all = self._posterior_table.moments_about_mean(max_order)
+        # At b = 0 a heavy-tailed prior leaves the posterior with a power-law
+        # tail, which `post_raw_moment` completes analytically, or refuses.
+        if central_all is None:
+            central_all = self._central_from_raw(max_order, numerator_method)
 
         # ---- Compute central moments for the requested orders ----
         results = {}
         for o in orders:
-            # μ_o = Σ_{j=0}^o C(o, j) * μ'_j * (-μ_1)^{o-j}
-            central = 0
-            for j in range(0, o + 1):
-                coeff = math.comb(o, j)
-                term = coeff * raw[j] * ((-raw[1]) ** (o - j))
-                central += term
-
-            # For order 1, central moment is always 0
-            if o == 1:
-                central = 0
+            central = central_all[o]
 
             # ---- Handle log vs ordinary for this order ----
-            if log:
-                if isinstance(central, (int, float)):
-                    if central == 0:
-                        result = (-float("inf"), 1)
-                    else:
-                        result = (np.log(abs(central)), 1 if central > 0 else -1)
-                elif isinstance(central, sp.Expr):
-                    if not central.free_symbols:
-                        val = float(central.evalf())
-                        if val == 0:
-                            result = (-float("inf"), 1)
-                        else:
-                            result = (np.log(abs(val)), 1 if val > 0 else -1)
-                    else:
-                        result = (sp.log(sp.Abs(central)), sp.sign(central))
-                else:
-                    raise TypeError(
-                        f"Unexpected type for central moment: {type(central)}"
-                    )
-            else:
+            if not log:
                 result = central
+            elif isinstance(central, sp.Expr) and central.free_symbols:
+                result = (sp.log(sp.Abs(central)), sp.sign(central))
+            elif float(central) == 0.0:
+                result = (-float("inf"), 1)
+            else:
+                value = float(central)
+                result = (np.log(abs(value)), 1 if value > 0 else -1)
 
             results[o] = result
 
@@ -2337,10 +2205,39 @@ class MGFDerivative:
         else:
             return results
 
+    def _central_from_raw(self, max_order, numerator_method):
+        """Central moments of order 0 to `max_order` from the raw moments."""
+        # We need raw moments up to max_order (including 0), at least order 1
+        q_all = list(range(0, max_order + 1))  # e.g., [0,1,2,3,4]
+        raw = self.post_raw_moment(q_all, log=False, numerator_method=numerator_method)
+
+        # For order 1, central moment is always 0
+        central_all = [1, 0]
+        for o in range(2, max_order + 1):
+            # μ_o = Σ_{j=0}^o C(o, j) * μ'_j * (-μ_1)^{o-j}
+            terms = [
+                math.comb(o, j) * raw[j] * ((-raw[1]) ** (o - j)) for j in range(o + 1)
+            ]
+            central = sum(terms)
+            if isinstance(central, float):
+                # Each raw moment is the exponential of a difference of logs as
+                # large as `log_abs`, and carries the rounding error of those.
+                size = 1.0 if self._is_symbolic else max(1.0, abs(self.log_abs))
+                lost = np.finfo(float).eps * size * sum(abs(term) for term in terms)
+                if lost > 1e-5 * abs(central):
+                    raise ValueError(
+                        f"The central moment of order {o} cannot be formed from raw "
+                        f"moments here: they cancel, and the result {central:.3g} "
+                        f"has a rounding error of up to {lost:.1g}. With numeric "
+                        "hyperparameters and b > 0, numerator_method='auto' "
+                        "integrates it directly."
+                    )
+            central_all.append(central)
+        return central_all
+
     # ========================================================
     # POSTERIOR QUANTILE
     # ========================================================
-    # Inside the MGFDerivative class
     def post_quantile(
         self,
         p: float | np.ndarray,
@@ -2348,7 +2245,7 @@ class MGFDerivative:
         lower: np.ndarray | None = None,
         upper: np.ndarray | None = None,
         x0: np.ndarray | None = None,
-        maxiter: int = 50,
+        maxiter: int = 100,
         tol: float = 1e-8,
         rel_tol: float = 1e-8,
         **kwargs,
@@ -2357,8 +2254,9 @@ class MGFDerivative:
         Compute quantiles (inverse CDF) for given probabilities.
 
         This method numerically inverts the posterior CDF `F(u) = p` using
-        vectorised root-finding. It supports both scalar and array inputs for `p`,
-        and automatically finds a valid bracketing interval if not supplied.
+        vectorised root-finding on the log scale. It supports both scalar and array
+        inputs for `p`, and automatically finds a bracketing interval if not
+        supplied.
 
         Parameters
         ----------
@@ -2366,26 +2264,28 @@ class MGFDerivative:
             Probabilities (must be strictly between 0 and 1). If array-like,
             returns quantiles of the same shape.
         root_method : str, optional
-            Root-finding method passed to `solve_root`. Options include:
+            Root-finding method passed to `solve_root`:
 
-            - `"auto"` (default): tries JAX methods first, then NumPy fallbacks.
-            - `"bisectioned-newton-np"`, `"newton-np"`, `"bisection-np"` (NumPy).
-            - `"bisectioned-newton-jax"`, `"newton-jax"`, `"bisection-jax"` (JAX).
-              See `jumufraktiv.root_finding.solve_root` for full list.
+            - `"auto"` (default) and `"bisectioned-newton-np"`: Newton steps kept
+              inside a bracket.
+            - `"bisection-np"`: bisection.
+            - `"newton-np"`: Newton steps without a bracket.
+
+            The JAX methods of `solve_root` are refused, because they cannot trace
+            the posterior CDF, which is NumPy code.
         lower, upper : array-like, optional
-            Search interval bounds. If not provided, the bracket starts at half
-            and twice the posterior's own scale `(a + 1) / b` — or at 0.5 and
-            2.0 when `b` is not positive — then halves the lower end and
-            doubles the upper end for at most ten rounds, until
-            `CDF(lower) < p < CDF(upper)`. `RuntimeError` if that fails.
-            See the Notes before supplying a small `lower` by hand.
+            Search interval bounds. Either may be given alone. By default the
+            bracket is a narrow one around the quantile of a table of the
+            posterior density.
         x0 : array-like, optional
-            Initial guess for Newton-based methods. If `None`, uses the midpoint
-            of the bracket.
+            Initial guess for Newton-based methods. If `None`, uses the quantile
+            of that table.
         maxiter : int, optional
             Maximum number of root-finding iterations.
         tol : float, optional
-            Absolute tolerance for `|CDF(x) - p|`.
+            Tolerance on the logarithm of the tail probability, which is `p` up to
+            the median and `1 - p` above it. The default asks for the
+            smaller of `p` and `1 - p` to a relative accuracy of 1e-8.
         rel_tol : float, optional
             Relative tolerance for change in `x` (Newton methods only).
         **kwargs : additional keyword arguments passed to `solve_root`.
@@ -2395,6 +2295,19 @@ class MGFDerivative:
         scalar or np.ndarray
             Quantiles such that `CDF(quantile) = p`. The shape matches `p`.
 
+        Raises
+        ------
+        ValueError
+            If a probability is not strictly between 0 and 1, if hyperparameters are
+            still free, if `root_method` is a JAX method, or if a bracket does not
+            contain the quantile. With the default bracket the last of these means
+            that the CDF from the posterior's `method` disagrees with the
+            posterior density, or that the quantile is outside the range of
+            float64.
+        RuntimeError
+            If the iteration does not converge within `maxiter`, or the prior has
+            no incomplete MGF.
+
         Notes
         -----
 
@@ -2402,17 +2315,13 @@ class MGFDerivative:
         - The CDF and density functions are called on arrays, so the computation
           is fully vectorised over the elements of `p`.
 
-        - If the automatic bracket expansion fails, you can provide explicit
-          `lower` and `upper` bounds to improve robustness.
+        - Below the median it solves `log F(x) = log p`, and above it
+          `log(1 - F(x)) = log(1 - p)`, so both tails keep their accuracy. Where
+          `1 - F(x)` is below 1e-4 it is integrated from the density, because the
+          subtraction loses digits.
 
-        - **Do not set `lower` far into the lower tail.** The CDF is computed
-          from the incomplete-MGF derivative, which is inaccurate below about
-          `u = 1e-2` and badly wrong below `1e-4`. As an example, against the
-          exact Gamma(8, 6) posterior, the log density output of this method
-          is off by 17.8 at `u = 1e-4` and by 45 at `u = 1e-6`, with the
-          sign flipped, which then trips the non-negativity guard in
-          `post_cdf`. This bounds how far into the lower tail any
-          CDF-based method here can be trusted.
+        - The CDF is `post_cdf`, computed by the posterior's `method`. See the
+          Notes there on the lower tail with an explicit method.
 
         Examples
         --------
@@ -2437,103 +2346,100 @@ class MGFDerivative:
         1.2782
         """
 
-        p_arr = np.asarray(p)
-        scalar_input = p_arr.ndim == 0
-        if scalar_input:
-            p_arr = np.array([p])
+        self._require_iMGF()
+        if self._is_symbolic:
+            raise ValueError("Quantiles need numeric hyperparameters.")
 
-        if np.any((p_arr <= 0) | (p_arr >= 1)):
+        p_arr = np.asarray(p, dtype=float)
+        if not np.all((p_arr > 0) & (p_arr < 1)):
             raise ValueError("Probabilities must be strictly between 0 and 1.")
+        if root_method.endswith("-jax"):
+            raise ValueError(
+                f"root_method='{root_method}' cannot be used here: a JAX method "
+                "traces the function it solves, and the posterior CDF is NumPy "
+                "code. Use 'auto', 'bisectioned-newton-np', 'bisection-np' or "
+                "'newton-np'."
+            )
+        p_flat = p_arr.ravel()
+        if p_flat.size == 0:
+            return np.empty(p_arr.shape)
+
+        # Solve for the smaller tail, on the log scale. `1 - p` is exact above
+        # the median.
+        in_upper = p_flat > 0.5
+        log_target = np.log(np.where(in_upper, 1.0 - p_flat, p_flat))
+
+        table = self._posterior_table
+        start, low, high = np.empty((3, p_flat.size))
+        for side in (True, False):
+            chosen = in_upper == side
+            start[chosen], low[chosen], high[chosen] = table.locate(
+                log_target[chosen], upper=side
+            )
+
+        # `exp` in the table can put the first cell a rounding above the support.
+        support_start = self.prior.support[0] if self.prior.support else 0.0
+        low[low <= support_start * (1.0 + 1e-13)] = support_start
+
+        def flat(given):
+            return np.broadcast_to(np.asarray(given, dtype=float), p_arr.shape).ravel()
+
+        if x0 is not None:
+            start = flat(x0)
+            low, high = np.minimum(low, start), np.maximum(high, start)
+        if lower is not None:
+            low = np.maximum(flat(lower), 0.0)
+        if upper is not None:
+            high = flat(upper)
+        if not np.all(low < high):
+            raise ValueError(
+                "The bracket is empty or does not contain the quantile. An end "
+                "that is not given is taken next to the quantile."
+            )
+        if x0 is None:
+            start = np.clip(start, low, high)
+
+        # The last point evaluated and the log tail probability there. Newton's
+        # method needs the CDF twice at each point, for the function and for its
+        # derivative, and roots that have converged stay where they are.
+        at = np.full(p_flat.shape, np.nan)
+        tail = np.empty(p_flat.shape)
+
+        def log_tail(x):
+            new = np.flatnonzero(x != at)
+            if new.size == 0:
+                return tail
+            at[new] = x[new]
+            tail[new] = self.post_cdf(x[new])
+            above = new[in_upper[new]]
+            with np.errstate(divide="ignore"):
+                # The CDF may round to just above 1.
+                tail[above] = np.log(-np.expm1(np.minimum(tail[above], 0.0)))
+            deep = above[tail[above] < np.log(1e-4)]
+            if deep.size:
+                tail[deep] = table.log_upper_tail(x[deep])
+            return tail
 
         def f(x):
-            return self.post_cdf(x, log=False) - p_arr
+            return np.where(in_upper, -1.0, 1.0) * (log_tail(x) - log_target)
 
         def df(x):
-            return self.post_density(x, log=False)
-
-        if lower is None or upper is None:
-            # Start from the posterior's own scale. A fixed small lower bound
-            # must not be substituted here: the CDF comes from the
-            # incomplete-MGF derivative, which is unusable below u ~ 1e-2 (see
-            # Notes), so the bracket has to begin inside the accurate region
-            # and grow outwards rather than start wide.
-            #
-            # `theta**a * exp(-b*theta)` times the prior peaks at `a/b` and has
-            # mean `(a+1)/b`, which is the right order of magnitude for the
-            # quantiles of interest.
-            scale = (self.a + 1.0) / self.b if self.b > 0 else 1.0
-            lower_init = np.full_like(p_arr, scale * 0.5, dtype=float)
-            upper_init = np.full_like(p_arr, scale * 2.0, dtype=float)
-            lower, upper = self._expand_bracket(p_arr, f, lower_init, upper_init)
-
-        if x0 is None:
-            x0 = (lower + upper) / 2.0
+            return np.exp(self.post_density(x) - log_tail(x))
 
         roots = solve_root(
             f=f,
             df=df,
-            x0=x0,
-            lower=lower,
-            upper=upper,
+            x0=start,
+            lower=low,
+            upper=high,
             root_method=root_method,
             maxiter=maxiter,
             tol=tol,
             rel_tol=rel_tol,
             **kwargs,
         )
-
-        # ---- Verify the root, and fall back to bisection if it is not one --
-        #
-        # `solve_root`'s "auto" mode tries methods in order and accepts the
-        # first that does not raise -- but a non-finite or out-of-bracket
-        # result is not an exception, so a diverged Newton step counts as
-        # success and can return a value nowhere near the root.
-        #
-        # A bracket is already in hand and the CDF is monotone, so bisection
-        # cannot fail here. Verifying and falling back costs one cheap check on
-        # the common path and removes the failure mode entirely.
-        roots = np.asarray(roots, dtype=float)
-        acceptable = np.isfinite(roots) & (roots >= lower) & (roots <= upper)
-        if not np.all(acceptable):
-            roots = np.asarray(
-                solve_root(
-                    f=f,
-                    df=None,
-                    x0=None,
-                    lower=lower,
-                    upper=upper,
-                    root_method="bisection-np",
-                    maxiter=maxiter,
-                    tol=tol,
-                    rel_tol=rel_tol,
-                    **kwargs,
-                ),
-                dtype=float,
-            )
-
-        return float(roots[0]) if scalar_input else roots
-
-    def _expand_bracket(self, p, f, lower, upper, max_expand=10):
-        """
-        Expand lower/upper arrays until f(lower) < 0 and f(upper) > 0 for all elements.
-        Returns valid lower, upper arrays.
-        """
-        lower = np.asarray(lower, dtype=float)
-        upper = np.asarray(upper, dtype=float)
-        for _ in range(max_expand):
-            f_low = f(lower)
-            f_up = f(upper)
-            need_lower = f_low >= 0
-            need_upper = f_up <= 0
-            lower = np.where(need_lower, lower * 0.5, lower)
-            upper = np.where(need_upper, upper * 2.0, upper)
-            if not np.any(need_lower | need_upper):
-                break
-        if np.any(f(lower) >= 0) or np.any(f(upper) <= 0):
-            raise RuntimeError(
-                "Could not find valid brackets; provide explicit lower/upper."
-            )
-        return lower, upper
+        roots = np.reshape(roots, p_arr.shape)
+        return float(roots) if p_arr.ndim == 0 else roots
 
     # ========================================================
     # POSTERIOR SAMPLE
@@ -2551,7 +2457,7 @@ class MGFDerivative:
 
         This method draws samples from the posterior distribution by applying
         the inverse CDF (`post_quantile`) to uniform random numbers. It is
-        fully vectorised and can generate large samples efficiently.
+        vectorised, and its cost is one or two evaluations of `post_cdf` per draw.
 
         Parameters
         ----------
@@ -2561,8 +2467,8 @@ class MGFDerivative:
             Uniform random numbers in (0, 1). If provided, `n` is ignored.
             These are used as the probabilities for `post_quantile`.
         root_method : str, optional
-            Root-finding method passed to `post_quantile`. See
-            `post_quantile` and `solve_root` for options.
+            Root-finding method passed to `post_quantile`, which lists the
+            options.
         rng : numpy.random.Generator, int, or None, optional
             Source of the uniform variates when `u` is not supplied. Pass a
             `Generator` or an integer seed for a reproducible draw; `None`
@@ -2623,7 +2529,7 @@ class MGFDerivative:
             u = np.where(u == 0.0, np.finfo(float).tiny, u)
         else:
             u = np.asarray(u)
-            if np.any((u <= 0) | (u >= 1)):
+            if not np.all((u > 0) & (u < 1)):
                 raise ValueError("All uniform variates must be in (0, 1).")
 
         result = self.post_quantile(u, root_method=root_method, **kwargs)
@@ -2648,11 +2554,11 @@ class MGFDerivative:
         Parameters
         ----------
         level : float or array-like, optional (default 0.95)
-            Credible level(s). Must be in (0, 1). If array-like, returns
-            intervals for each level.
+            Credible level(s). Must be in (0, 1). If array-like, must be
+            one-dimensional, and returns intervals for each level.
         root_method : str, optional
-            Root-finding method passed to `post_quantile`. See `post_quantile`
-            and `solve_root` for options.
+            Root-finding method passed to `post_quantile`, which lists the
+            options.
         **kwargs : additional keyword arguments passed to `post_quantile`
             (e.g., `maxiter`, `tol`, `lower`, `upper`).
 
@@ -2701,7 +2607,9 @@ class MGFDerivative:
         if scalar_input:
             levels = np.array([level])
 
-        if np.any((levels <= 0) | (levels >= 1)):
+        if levels.ndim != 1:
+            raise ValueError("level must be a scalar or one-dimensional.")
+        if not np.all((levels > 0) & (levels < 1)):
             raise ValueError("Credible levels must be in (0, 1).")
 
         # Lower and upper probabilities for each level
@@ -2893,7 +2801,7 @@ class MGFDerivative:
         # symbolic prior out, which every backend can consume; numeric in,
         # density-only prior out, which only the expectation route can. Testing
         # it here avoids constructing the prior twice.
-        requested = str(kwargs.get("method", method)).lower()
+        requested = method.lower()
         differentiating = {"symbolic", "bell", "jax", "scipy", "mpmath"}
         if not self._deriv_is_symbolic and requested in differentiating:
             raise ValueError(

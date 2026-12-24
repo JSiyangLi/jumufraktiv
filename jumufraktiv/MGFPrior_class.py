@@ -53,7 +53,7 @@ import sympy as sp
 
 from jumufraktiv.registry import PRIOR_REGISTRY, get_prior
 from jumufraktiv.special import LAMBDIFY_NAMESPACE
-from jumufraktiv.symbols import t, theta
+from jumufraktiv.symbols import substitute_params, t, theta
 
 
 def _log_density_expression(pdf_sym):
@@ -127,16 +127,16 @@ class MGFPrior:
     the density, and are worth declaring on a hand-built prior. Without a
     `support` the route scans ``theta`` from 1e-290 to 1e290 for the mass, and
     raises if a density confined to a narrow interval escapes the scan. Without
-    `breakpoints` it can miss a mode that is narrower than about a tenth of its
-    own position, with no sign that it did. Such a mode needs a breakpoint on it,
-    or one on either side.
+    `breakpoints` it can miss a mode or a gap that is narrower than about a tenth
+    of its own position, with no sign that it did. Such a mode needs a breakpoint
+    on it, or one on either side, and a gap one at either end.
 
     The incomplete MGF is a fourth group and behaves differently again.
     `imgf`, `logimgf`, their `_jax` counterparts and `imgf_sym`, `logimgf_sym`
     are *attached* by the registry route only for a prior that has one, rather
     than declared as fields and left `None`. They are therefore absent rather
     than empty, so test with `has_iMGF()` instead of reading an attribute that
-    may not exist. All four registry priors have one; a hand-built prior has
+    may not exist. Every registry prior has one; a hand-built prior has
     none, and loses `post_cdf`, `post_quantile`, `post_interval` and
     `post_sample` with it.
 
@@ -360,17 +360,8 @@ class MGFPrior:
         # CASE 1: symbolic input (both must be provided)
         # ----------------------------------------------------
         if self.mgf_sym is not None and self.pdf_sym is not None:
-            if self.params:
-                self.mgf_sym, self.pdf_sym = (
-                    expr.subs(
-                        {
-                            sym: self.params[sym.name]
-                            for sym in expr.free_symbols
-                            if sym.name in self.params
-                        }
-                    )
-                    for expr in (self.mgf_sym, self.pdf_sym)
-                )
+            self.mgf_sym = substitute_params(self.mgf_sym, self.params)
+            self.pdf_sym = substitute_params(self.pdf_sym, self.params)
             self.cgf_sym = sp.log(self.mgf_sym)
 
             modules = [LAMBDIFY_NAMESPACE, "scipy", "numpy"]
