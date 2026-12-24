@@ -37,8 +37,11 @@ include pyproject.toml
 # The example notebooks, which the suite checks statically.
 recursive-include notebooks *.ipynb
 
-# Example datasets shipped inside the package.
-recursive-include jumufraktiv/data *.txt *.png
+# The example scripts, one of which the suite loads.
+recursive-include examples *.py
+
+# Example datasets shipped inside the package, with their descriptions.
+recursive-include jumufraktiv/data *.md *.txt *.png
 
 # The benchmark, which is not collected by pytest but is referenced by
 # CLAUDE.md as the way to measure cost per evaluation point.
