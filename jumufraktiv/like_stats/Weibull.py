@@ -31,9 +31,21 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+def _inputs(data, rho):
+    """Read the inputs and check them; each result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    rho_vals = _known_parameter(rho, len(data_vals), "rho")
+    if np.any(rho_vals <= 0):
+        raise ValueError("rho values must be positive.")
+    if np.any(data_vals <= 0):
+        raise ValueError("data values must be positive for Weibull likelihood.")
+    return data_vals, rho_vals
+
+
+@_finite_statistics("Weibull")
 def readyWeibull(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     rho: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -69,31 +81,10 @@ def readyWeibull(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals, rho_vals = _inputs(data, rho)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
-    # ---- 2. Handle rho ----
-    if _is_1d_dataframe(rho):
-        rho_vals = _extract_1d(rho, "rho")
-        if len(rho_vals) != n:
-            raise ValueError("rho must have same length as data or be scalar")
-    elif isinstance(rho, (int, float)):
-        rho_vals = _extract_1d(np.full(n, float(rho)), "rho")
-    else:
-        rho_vals = _extract_1d(rho, "rho")
-        if len(rho_vals) != n:
-            raise ValueError("rho must have same length as data or be scalar")
-
-    # ---- 3. Check positivity ----
-    if np.any(rho_vals <= 0):
-        raise ValueError("rho values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Weibull likelihood.")
-
-    # ---- 4. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = float(n)
     b = np.sum(data_vals**rho_vals)
     # log_c = Σ ( log(ρ_i) + (ρ_i-1) log(y_i) )
@@ -102,6 +93,7 @@ def readyWeibull(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Weibull")
 def eachWeibull(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     rho: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -128,28 +120,8 @@ def eachWeibull(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals, rho_vals = _inputs(data, rho)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle rho ----
-    if _is_1d_dataframe(rho):
-        rho_vals = _extract_1d(rho, "rho")
-        if len(rho_vals) != n:
-            raise ValueError("rho must have same length as data or be scalar")
-    elif isinstance(rho, (int, float)):
-        rho_vals = _extract_1d(np.full(n, float(rho)), "rho")
-    else:
-        rho_vals = _extract_1d(rho, "rho")
-        if len(rho_vals) != n:
-            raise ValueError("rho must have same length as data or be scalar")
-
-    # ---- Check positivity ----
-    if np.any(rho_vals <= 0):
-        raise ValueError("rho values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Weibull likelihood.")
 
     # ---- Per-element statistics ----
     a_vals = np.ones(n, dtype=float)

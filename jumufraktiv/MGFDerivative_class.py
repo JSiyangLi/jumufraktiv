@@ -1519,7 +1519,7 @@ class MGFDerivative:
             # and wrapping that in a list makes it 2-D, which `_extract_1d`
             # rejects. A scalar still becomes the one-element array
             # `ready_func` expects.
-            observations = np.atleast_1d(np.asarray(x)).ravel()
+            observations = np.ravel(x)
             stats_new = self.ready_func(
                 observations, **self._likelihood_arguments(**kwargs)
             )
@@ -1692,7 +1692,7 @@ class MGFDerivative:
         # ---- Symbolic posterior with numeric new_data ----
         if self._is_symbolic:
             # Flatten input
-            new_data_arr = np.asarray(new_data).ravel()
+            new_data_arr = np.ravel(new_data)
             scalar_input = len(new_data_arr) == 1
 
             if individual:
@@ -1712,7 +1712,7 @@ class MGFDerivative:
                 return self._post_predictive_symbolic(new_data_arr, log=log, **kwargs)
 
         # ---- Numeric path (non-symbolic posterior, vectorised) ----
-        new_data_arr = np.asarray(new_data).ravel()
+        new_data_arr = np.ravel(new_data)
         scalar_input = len(new_data_arr) == 1
 
         if individual:

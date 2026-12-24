@@ -38,9 +38,23 @@ import pandas as pd
 import sympy as sp
 from scipy.special import gammaln
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+def _inputs(data, shape):
+    """Read the inputs and check them; each result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    shape_vals = _known_parameter(shape, len(data_vals), "shape")
+    if np.any(shape_vals <= 0):
+        raise ValueError("shape values must be positive")
+    if np.any(data_vals <= 0):
+        raise ValueError(
+            "data values must be positive (Gamma likelihood requires y > 0)"
+        )
+    return data_vals, shape_vals
+
+
+@_finite_statistics("Gamma")
 def readyGamma(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -71,30 +85,7 @@ def readyGamma(
     dict
         Keys: 'a', 'b', 'log_c'.
     """
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle shape ----
-    if _is_1d_dataframe(shape):
-        shape_vals = _extract_1d(shape, "shape")
-        if len(shape_vals) != n:
-            raise ValueError("shape must have same length as data or be scalar")
-    elif isinstance(shape, (int, float)):
-        shape_vals = _extract_1d(np.full(n, float(shape)), "shape")
-    else:
-        shape_vals = _extract_1d(shape, "shape")
-        if len(shape_vals) != n:
-            raise ValueError("shape must have same length as data or be scalar")
-
-    # ---- Positivity checks ----
-    if np.any(shape_vals <= 0):
-        raise ValueError("shape values must be positive")
-    if np.any(data_vals <= 0):
-        raise ValueError(
-            "data values must be positive (Gamma likelihood requires y > 0)"
-        )
+    data_vals, shape_vals = _inputs(data, shape)
 
     # ---- Vectorized sums ----
     a = np.sum(shape_vals)
@@ -104,6 +95,7 @@ def readyGamma(
     return {"a": float(a), "b": float(b), "log_c": float(log_c)}
 
 
+@_finite_statistics("Gamma")
 def eachGamma(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -130,30 +122,7 @@ def eachGamma(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle shape ----
-    if _is_1d_dataframe(shape):
-        shape_vals = _extract_1d(shape, "shape")
-        if len(shape_vals) != n:
-            raise ValueError("shape must have same length as data or be scalar")
-    elif isinstance(shape, (int, float)):
-        shape_vals = _extract_1d(np.full(n, float(shape)), "shape")
-    else:
-        shape_vals = _extract_1d(shape, "shape")
-        if len(shape_vals) != n:
-            raise ValueError("shape must have same length as data or be scalar")
-
-    # ---- Positivity checks ----
-    if np.any(shape_vals <= 0):
-        raise ValueError("shape values must be positive")
-    if np.any(data_vals <= 0):
-        raise ValueError(
-            "data values must be positive (Gamma likelihood requires y > 0)"
-        )
+    data_vals, shape_vals = _inputs(data, shape)
 
     # ---- Per-element statistics ----
     a_vals = shape_vals

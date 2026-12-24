@@ -43,9 +43,21 @@ import pandas as pd
 import sympy as sp
 from scipy.special import gammaln
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+def _inputs(data, scale):
+    """Read the inputs and check them; each result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    scale_vals = _known_parameter(scale, len(data_vals), "scale")
+    if np.any(scale_vals <= 0):
+        raise ValueError("scale values must be positive")
+    if np.any(data_vals < 0):
+        raise ValueError("data values must be non-negative")
+    return data_vals, scale_vals
+
+
+@_finite_statistics("Poisson")
 def readyPoisson(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray = 1.0,
@@ -80,28 +92,7 @@ def readyPoisson(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle scale ----
-    if _is_1d_dataframe(scale):
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-    elif isinstance(scale, (int, float)):
-        scale_vals = _extract_1d(np.full(n, float(scale)), "scale")
-    else:
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-
-    # ---- Check validity ----
-    if np.any(scale_vals <= 0):
-        raise ValueError("scale values must be positive")
-    if np.any(data_vals < 0):
-        raise ValueError("data values must be non-negative")
+    data_vals, scale_vals = _inputs(data, scale)
 
     # ---- Vectorized sums ----
     a = np.sum(data_vals)
@@ -111,6 +102,7 @@ def readyPoisson(
     return {"a": float(a), "b": float(b), "log_c": float(log_c)}
 
 
+@_finite_statistics("Poisson")
 def eachPoisson(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray = 1.0,
@@ -137,31 +129,10 @@ def eachPoisson(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle scale ----
-    if _is_1d_dataframe(scale):
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-    elif isinstance(scale, (int, float)):
-        scale_vals = _extract_1d(np.full(n, float(scale)), "scale")
-    else:
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-
-    # ---- Check validity ----
-    if np.any(scale_vals <= 0):
-        raise ValueError("scale values must be positive")
-    if np.any(data_vals < 0):
-        raise ValueError("data values must be non-negative")
+    data_vals, scale_vals = _inputs(data, scale)
 
     # ---- Per-element statistics ----
-    a_vals = data_vals.astype(float)
+    a_vals = data_vals
     b_vals = scale_vals
     # log(y!) = log Γ(y+1)
     log_c_vals = data_vals * np.log(scale_vals) - gammaln(data_vals + 1.0)

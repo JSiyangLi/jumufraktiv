@@ -3,8 +3,8 @@ Gompertz.py
 
 Functions for preparing Gompertz likelihood statistics for MGF marginalisation.
 
-For a Gompertz distribution with known scale parameter β (scalar or vector)
-and unknown shape θ, the density for y > 0 is:
+For a Gompertz distribution with known rate β (scalar or vector) and unknown
+shape θ, the density for y > 0 is:
 
     f(y; θ, β) = β * exp(β*y) * θ * exp(-θ * (exp(β*y) - 1))
 
@@ -19,15 +19,30 @@ For a sample of size n:
     log_c = Σ log(β_i) + Σ β_i * y_i
 
 If β is a scalar, it is recycled. If β is a vector, it must have length n.
+
+The user-facing argument is named `scale`, and it is the rate β, in units of
+1/y. `scipy.stats.gompertz` takes the reciprocal, ``scale=1/β``.
 """
 
 import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+def _inputs(data, scale):
+    """Read the inputs and check them; each result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    scale_vals = _known_parameter(scale, len(data_vals), "scale")
+    if np.any(scale_vals <= 0):
+        raise ValueError("scale values must be positive.")
+    if np.any(data_vals <= 0):
+        raise ValueError("data values must be positive for Gompertz likelihood.")
+    return data_vals, scale_vals
+
+
+@_finite_statistics("Gompertz")
 def readyGompertz(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -63,40 +78,19 @@ def readyGompertz(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals, scale_vals = _inputs(data, scale)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
-    # ---- 2. Handle scale ----
-    if _is_1d_dataframe(scale):
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-    elif isinstance(scale, (int, float)):
-        scale_vals = _extract_1d(np.full(n, float(scale)), "scale")
-    else:
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-
-    # ---- 3. Check positivity ----
-    if np.any(scale_vals <= 0):
-        raise ValueError("scale values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Gompertz likelihood.")
-
-    # ---- 4. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = float(n)
-    exp_term = np.exp(scale_vals * data_vals)
-    b = np.sum(exp_term - 1.0)
+    b = np.sum(np.expm1(scale_vals * data_vals))
     # log_c = Σ log(β_i) + Σ β_i * y_i
     log_c = np.sum(np.log(scale_vals)) + np.sum(scale_vals * data_vals)
 
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Gompertz")
 def eachGompertz(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -123,33 +117,12 @@ def eachGompertz(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals, scale_vals = _inputs(data, scale)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle scale ----
-    if _is_1d_dataframe(scale):
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-    elif isinstance(scale, (int, float)):
-        scale_vals = _extract_1d(np.full(n, float(scale)), "scale")
-    else:
-        scale_vals = _extract_1d(scale, "scale")
-        if len(scale_vals) != n:
-            raise ValueError("scale must have same length as data or be scalar")
-
-    # ---- Positivity checks ----
-    if np.any(scale_vals <= 0):
-        raise ValueError("scale values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Gompertz likelihood.")
 
     # ---- Per-element statistics ----
     a_vals = np.ones(n, dtype=float)
-    exp_term = np.exp(scale_vals * data_vals)
-    b_vals = exp_term - 1.0
+    b_vals = np.expm1(scale_vals * data_vals)
     log_c_vals = np.log(scale_vals) + scale_vals * data_vals
 
     return {"a": a_vals, "b": b_vals, "log_c": log_c_vals}

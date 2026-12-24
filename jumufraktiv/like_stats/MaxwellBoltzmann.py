@@ -4,7 +4,7 @@ MaxwellBoltzmann.py
 Functions for preparing Maxwell-Boltzmann likelihood statistics for MGF marginalisation.
 
 For a Maxwell-Boltzmann distribution with scale parameter a (or rate θ = 1/(2a²)),
-the density for a speed y ≥ 0 is:
+the density for a speed y > 0 is:
 
     f(y; θ) = (4 / √π) * y² * θ^{3/2} * exp(-θ y²)
 
@@ -32,9 +32,10 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d
+from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+@_finite_statistics("Maxwell-Boltzmann")
 def readyMaxwellBoltzmann(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
@@ -66,10 +67,8 @@ def readyMaxwellBoltzmann(
         If inputs are incompatible or contain invalid values.
     """
     # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     # ---- 2. Check positivity ----
     if np.any(data_vals <= 0):
@@ -77,7 +76,7 @@ def readyMaxwellBoltzmann(
             "data values must be positive for Maxwell-Boltzmann likelihood."
         )
 
-    # ---- 3. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = 1.5 * n
     b = np.sum(data_vals**2)
     # log_c = n * (log(4) - 0.5 * log(π)) + 2 * Σ log(y_i)
@@ -88,6 +87,7 @@ def readyMaxwellBoltzmann(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Maxwell-Boltzmann")
 def eachMaxwellBoltzmann(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
@@ -110,10 +110,8 @@ def eachMaxwellBoltzmann(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     if np.any(data_vals <= 0):
         raise ValueError(

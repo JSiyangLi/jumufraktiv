@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import sympy as sp
 from canonical import gamma_expressions
+from likelihood_reference import KNOWN, PRIORS, log_marginal
 from scipy.stats import gamma
 from sympy.functions.special.error_functions import expint
 
@@ -20,34 +21,13 @@ from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbols import t, theta, u
 
-#: Known parameters, one entry per likelihood. Eleven of the fourteen take at
-#: least one; the three with an empty entry need none. That split is not
-#: incidental -- those three, plus Poisson, whose `scale` has a default, are
-#: exactly the four for which the posterior predictive did not raise.
-KNOWN = {
-    "poisson": {"scale": 1.0},
-    "gamma": {"shape": 2.0},
-    "inverse gamma": {"shape": 2.0},
-    "laplace": {"mean": 0.0},
-    "normal": {"mean": 0.0},
-    "levy": {"location": 0.0},
-    "weibull": {"rho": 2.0},
-    "burrxii": {"known_shape": 1.5},
-    "pareto": {"scale": 0.1},
-    "dagum": {"r": 1.5, "s": 1.0},
-    "gompertz": {"scale": 1.0},
-    "rayleigh": {},
-    "maxwell-boltzmann": {},
-    "halfnormal": {},
-}
-
 
 def _data(name):
     return [1, 2, 3] if name == "poisson" else [1.0, 2.0, 3.0]
 
 
 def _new(name):
-    return [1] if name == "poisson" else [1.0]
+    return [2, 4] if name == "poisson" else [1.2, 2.4]
 
 
 def _posterior(gamma_prior, name, **extra):
@@ -59,8 +39,9 @@ def _posterior(gamma_prior, name, **extra):
 # ==========================================================================
 # The posterior predictive must work for every likelihood
 # ==========================================================================
+@pytest.mark.parametrize("prior_name", sorted(PRIORS))
 @pytest.mark.parametrize("name", sorted(KNOWN))
-def test_posterior_predictive_works_for_every_likelihood(gamma_prior, name):
+def test_posterior_predictive_works_for_every_likelihood(prior_name, name):
     """A parameter supplied at construction must not have to be supplied again.
 
     `post_predictive` forwarded only the caller's keyword arguments to the
@@ -75,16 +56,25 @@ def test_posterior_predictive_works_for_every_likelihood(gamma_prior, name):
     every predictive test in the suite uses Poisson or the Gamma-conjugate
     reference. Poisson did not raise, but it did not work either; see
     `test_poisson_predictive_uses_the_scale_it_was_constructed_with`.
+
+    The reference is the ratio of two marginal likelihoods, each integrated
+    from the likelihood's own density.
     """
-    post = _posterior(gamma_prior, name)
+    prior = MGFPrior.from_registry(prior_name, params=PRIORS[prior_name]["params"])
+    post = _posterior(prior, name)
+    log_evidence = log_marginal(prior_name, name, _data(name))
+    expected = [
+        log_marginal(prior_name, name, [*_data(name), y]) - log_evidence
+        for y in _new(name)
+    ]
 
-    result = post.post_predictive(_new(name))
+    assert float(post.evidence()) == pytest.approx(log_evidence, abs=1e-10)
+    assert post.post_predictive(_new(name)) == pytest.approx(expected, abs=1e-10)
 
-    assert np.all(np.isfinite(np.asarray(result, dtype=float)))
 
-
+@pytest.mark.parametrize("prior_name", sorted(PRIORS))
 @pytest.mark.parametrize("name", sorted(KNOWN))
-def test_the_joint_predictive_works_for_every_likelihood(gamma_prior, name):
+def test_the_joint_predictive_works_for_every_likelihood(prior_name, name):
     """The `individual=False` route goes through a different function.
 
     `individual=True`, the default, aggregates per observation and calls
@@ -94,11 +84,15 @@ def test_the_joint_predictive_works_for_every_likelihood(gamma_prior, name):
     had to be fixed -- and the two are separate functions whose signatures
     could in principle disagree about what they accept.
     """
-    post = _posterior(gamma_prior, name)
+    prior = MGFPrior.from_registry(prior_name, params=PRIORS[prior_name]["params"])
+    post = _posterior(prior, name)
+    expected = log_marginal(prior_name, name, _data(name) + _new(name)) - log_marginal(
+        prior_name, name, _data(name)
+    )
 
-    result = post.post_predictive(_data(name), individual=False)
+    result = post.post_predictive(_new(name), individual=False)
 
-    assert np.all(np.isfinite(np.asarray(result, dtype=float)))
+    assert float(result) == pytest.approx(expected, abs=1e-10)
 
 
 @pytest.mark.parametrize("name", sorted(KNOWN))
@@ -227,16 +221,37 @@ def test_no_module_imports_torch():
     assert offenders == [], f"torch is still imported by {offenders}"
 
 
-@pytest.mark.parametrize("name", sorted(KNOWN))
-def test_every_likelihood_still_reaches_the_jax_slots(gamma_prior, name):
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("poisson", {"method": "jax"}),
+        ("halfnormal", {"method": "scipy", "integer_method": "jax"}),
+    ],
+    ids=["integer order", "fractional order"],
+)
+def test_the_jax_backend_differentiates_the_jax_mgf(
+    gamma_prior, monkeypatch, name, options
+):
     """Removing the torch surface must not disturb the JAX one.
 
-    The Pareto prior fills `mgf_jax`, `cgf_jax`, `imgf_jax` and `logimgf_jax`,
-    and those are what the differentiable paths actually use.
+    `mgf_jax` is the slot the differentiable path reads, so the test counts the
+    calls to it as well as checking the evidence.
     """
-    post = _posterior(gamma_prior, name)
+    calls = []
+    mgf_jax = gamma_prior.mgf_jax
 
-    assert np.isfinite(post.evidence())
+    def counted(t):
+        calls.append(t)
+        return mgf_jax(t)
+
+    monkeypatch.setattr(gamma_prior, "mgf_jax", counted)
+
+    post = _posterior(gamma_prior, name, **options)
+
+    assert calls
+    assert float(post.evidence()) == pytest.approx(
+        log_marginal("gamma", name, _data(name)), abs=1e-10
+    )
 
 
 # ==========================================================================
@@ -618,3 +633,30 @@ def test_the_pareto_median_does_not_depend_on_the_backend(method):
         return mp.quad(lambda x: x**-2.5 * mp.exp(-1.4 * x), [0.8, 1, upper])
 
     assert float(mass(median) / mass(mp.inf)) == pytest.approx(0.5, abs=1e-6)
+
+
+@pytest.mark.parametrize("individual", [True, False])
+@pytest.mark.parametrize("free", [False, True])
+def test_a_masked_new_observation_is_refused(individual, free):
+    """`numpy.asarray` drops the mask and would use the hidden value."""
+    if free:
+        prior = MGFPrior(**gamma_expressions())
+    else:
+        prior = MGFPrior.from_registry("gamma", params={"alpha": 2.5, "beta": 1.5})
+    deriv = MGFDerivative(prior, data=[1, 3], likelihood="poisson", scale=2.0)
+    new = np.ma.masked_array([1.0, 999.0], mask=[False, True])
+
+    with pytest.raises((ValueError, RuntimeError), match="mask"):
+        deriv.post_predictive(new, individual=individual)
+
+
+@pytest.mark.filterwarnings("ignore:the matrix subclass")
+def test_a_matrix_of_new_observations_is_read_as_a_list():
+    """SciPy's sparse arrays return `numpy.matrix` from their sums."""
+    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.5, "beta": 1.5})
+    deriv = MGFDerivative(prior, data=[1, 3], likelihood="poisson", scale=2.0)
+
+    np.testing.assert_array_equal(
+        deriv.post_predictive(np.asmatrix([1.0, 2.0, 3.0])),
+        deriv.post_predictive([1.0, 2.0, 3.0]),
+    )

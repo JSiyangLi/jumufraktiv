@@ -28,9 +28,29 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import (
+    _finite_statistics,
+    _known_parameter,
+    _log1p_power,
+    _sample,
+)
 
 
+def _inputs(data, r, s):
+    """Read the inputs and check them; each result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    r_vals = _known_parameter(r, len(data_vals), "r")
+    s_vals = _known_parameter(s, len(data_vals), "s")
+    if np.any(r_vals <= 0):
+        raise ValueError("r values must be positive.")
+    if np.any(s_vals <= 0):
+        raise ValueError("s values must be positive.")
+    if np.any(data_vals <= 0):
+        raise ValueError("data values must be positive for Dagum likelihood.")
+    return data_vals, r_vals, s_vals
+
+
+@_finite_statistics("Dagum")
 def readyDagum(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     r: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -74,45 +94,15 @@ def readyDagum(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    data_vals = _extract_1d(data)
+    data_vals, r_vals, s_vals = _inputs(data, r, s)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle r and s (vectorization) ----
-    def _handle_param(param, name):
-        if _is_1d_dataframe(param):
-            vals = _extract_1d(param, name)
-            if len(vals) != n:
-                raise ValueError(f"{name} must have same length as data or be scalar")
-            return vals
-        elif isinstance(param, (int, float)):
-            return _extract_1d(np.full(n, float(param)), name)
-        else:
-            vals = _extract_1d(param, name)
-            if len(vals) != n:
-                raise ValueError(f"{name} must have same length as data or be scalar")
-            return vals
-
-    r_vals = _handle_param(r, "r")
-    s_vals = _handle_param(s, "s")
-
-    # ---- Positivity checks ----
-    if np.any(r_vals <= 0):
-        raise ValueError("r values must be positive.")
-    if np.any(s_vals <= 0):
-        raise ValueError("s values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Dagum likelihood.")
 
     # ---- Compute log-stable statistics ----
     # log(1 + (y/s)^r)  -- needed for log_c
-    ratio = data_vals / s_vals
-    log_term = np.log1p(ratio**r_vals)  # log(1 + (y/s)^r)
+    log_term = _log1p_power(data_vals, s_vals, r_vals)
 
     # log(1 + (s/y)^r)  -- needed for b (stable version)
-    inv_ratio = s_vals / data_vals
-    log_term_inv = np.log1p(inv_ratio**r_vals)  # log(1 + (s/y)^r)
+    log_term_inv = _log1p_power(s_vals, data_vals, r_vals)
 
     a_stat = float(n)
     b_stat = np.sum(log_term_inv)
@@ -121,6 +111,7 @@ def readyDagum(
     return {"a": a_stat, "b": b_stat, "log_c": log_c}
 
 
+@_finite_statistics("Dagum")
 def eachDagum(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     r: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -150,43 +141,12 @@ def eachDagum(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals, r_vals, s_vals = _inputs(data, r, s)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Reuse parameter handling ----
-    def _handle_param(param, name):
-        if _is_1d_dataframe(param):
-            vals = _extract_1d(param, name)
-            if len(vals) != n:
-                raise ValueError(f"{name} must have same length as data or be scalar")
-            return vals
-        elif isinstance(param, (int, float)):
-            return _extract_1d(np.full(n, float(param)), name)
-        else:
-            vals = _extract_1d(param, name)
-            if len(vals) != n:
-                raise ValueError(f"{name} must have same length as data or be scalar")
-            return vals
-
-    r_vals = _handle_param(r, "r")
-    s_vals = _handle_param(s, "s")
-
-    # ---- Positivity checks ----
-    if np.any(r_vals <= 0):
-        raise ValueError("r values must be positive.")
-    if np.any(s_vals <= 0):
-        raise ValueError("s values must be positive.")
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Dagum likelihood.")
 
     # ---- Per-element computations ----
-    ratio = data_vals / s_vals
-    log_term = np.log1p(ratio**r_vals)  # log(1 + (y/s)^r)
-
-    inv_ratio = s_vals / data_vals
-    log_term_inv = np.log1p(inv_ratio**r_vals)  # log(1 + (s/y)^r)
+    log_term = _log1p_power(data_vals, s_vals, r_vals)  # log(1 + (y/s)^r)
+    log_term_inv = _log1p_power(s_vals, data_vals, r_vals)  # log(1 + (s/y)^r)
 
     a_vals = np.ones(n, dtype=float)
     b_vals = log_term_inv

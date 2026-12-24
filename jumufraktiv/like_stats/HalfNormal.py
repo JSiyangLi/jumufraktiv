@@ -24,9 +24,10 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d
+from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+@_finite_statistics("Half-Normal")
 def readyHalfNormal(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
@@ -58,16 +59,14 @@ def readyHalfNormal(
         If data contains negative values.
     """
     # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     # ---- 2. Check non-negativity ----
     if np.any(data_vals < 0):
         raise ValueError("data values must be non-negative for Half-Normal likelihood.")
 
-    # ---- 3. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = n / 2.0
     b = np.sum(data_vals**2) / 2.0
     log_c = n / 2.0 * (math.log(2.0) - math.log(math.pi))
@@ -75,6 +74,7 @@ def readyHalfNormal(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Half-Normal")
 def eachHalfNormal(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
@@ -97,10 +97,8 @@ def eachHalfNormal(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     if np.any(data_vals < 0):
         raise ValueError("data values must be non-negative for Half-Normal likelihood.")
