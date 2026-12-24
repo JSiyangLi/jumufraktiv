@@ -55,6 +55,7 @@ class TestRegistry:
         contents and a warning.
         """
         assert set(registry.list_priors()) >= {
+            "broken power law",
             "gamma",
             "heaviside",
             "pareto",

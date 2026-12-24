@@ -7,9 +7,7 @@ lines of code a new user runs -- raised ``TypeError`` for a release, because
 ``evidence()`` changed shape and the README did not. `twine check` renders the
 README but never executes it, so CI was green throughout.
 
-The lesson is the one the audit keeps relearning in different subsystems: a
-claim nobody runs is indistinguishable from a claim that is false. These tests
-run them.
+A claim nobody runs is indistinguishable from a claim that is false.
 """
 
 import ast
@@ -203,12 +201,7 @@ def test_the_docstring_examples_run():
             "-m",
             "pytest",
             "--doctest-modules",
-            "jumufraktiv/MGFDerivative_class.py",
-            "jumufraktiv/MGFPrior_class.py",
-            "jumufraktiv/derivativeDispatch.py",
-            "jumufraktiv/registry.py",
-            "jumufraktiv/symbols.py",
-            "jumufraktiv/like_stats/Poisson.py",
+            "jumufraktiv",
             "-q",
         ],
         capture_output=True,

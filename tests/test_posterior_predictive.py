@@ -8,6 +8,7 @@ density, which is written out here rather than read from the package.
 import mpmath as mp
 import numpy as np
 import pytest
+from canonical import PRIOR_PARAMS
 from scipy.stats import nbinom
 
 from jumufraktiv import MGFDerivative_class
@@ -75,7 +76,7 @@ def test_a_small_rate_is_handled(beta, scale, counts):
     assert posterior.post_predictive(new) == pytest.approx(expected, rel=1e-9)
 
 
-@pytest.mark.parametrize("name", PRIORS)
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_the_predictive_under_every_registry_prior(name):
     prior = MGFPrior.from_registry(name, PRIORS[name][0])
     posterior = MGFDerivative(prior, [1, 2, 1], "poisson", scale=1.3)
@@ -97,7 +98,7 @@ def test_the_predictive_under_every_registry_prior(name):
     assert total == pytest.approx(1.0, abs=1e-9)
 
 
-@pytest.mark.parametrize("name", PRIORS)
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 @pytest.mark.parametrize(
     ("first", "second"), [([0], [1, 0]), ([2, 5], [3]), ([9], [7])]
 )

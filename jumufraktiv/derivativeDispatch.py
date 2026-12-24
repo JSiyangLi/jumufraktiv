@@ -6,10 +6,11 @@ Unified interface for computing derivatives of moment-generating functions (MGFs
 This module provides the core derivative routines for the package, supporting
 both integer and fractional orders, and multiple computational backends.
 
-Main functions:
+Functions:
+    - mgfDerivative : dispatcher for both integer and fractional orders
     - mgfDerivative_integer : integer-order derivatives (symbolic, Bell, JAX)
     - mgfDerivative_fractional : fractional-order derivatives (scipy, mpmath, symbolic)
-    - mgfDerivative : unified dispatcher for both integer and fractional orders
+    - resolve_backend : which backend serves an order and a method
 
 Design principles:
     1. **Symbol-numeric principle**: the return type depends only on whether
@@ -22,6 +23,8 @@ Design principles:
        arrays of `t` and/or `u`.
 
 Backends:
+    - Expectation : the integral of `theta^a e^{t theta}` against the prior's
+      density (either order type; what `auto` uses at a numeric `t`).
     - Symbolic : SymPy, by `sp.diff` for integer orders and by integrating the
       Liouville--Caputo kernel for fractional ones.
 
@@ -35,18 +38,6 @@ Backends:
 
 Incomplete MGF (iMGF) derivatives are supported via the `complete=False` flag,
 which uses the prior's `imgf_sym` or `imgf_jax` functions.
-
-Imports:
-    - integerDeriv_symbolic from symbolic_integerDeriv.py
-    - integerDeriv_numeric_bell from numeric_integerDeriv_Bell.py
-    - integerDeriv_numeric_jax from numeric_integerDeriv_JAX.py
-    - fractionalDeriv_grid from numeric_fractionalDeriv_grid.py
-    - fractionalDeriv_numeric_mpmath from numeric_fractionalDeriv_mpmath.py
-
-Functions:
-    - mgfDerivative_integer(order, prior, method='symbolic', t=None, ...)
-    - mgfDerivative_fractional(order, prior, method='scipy', t=None, ...)
-    - mgfDerivative(order, prior, method='auto', t=None, ...)
 """
 
 import difflib
@@ -58,12 +49,19 @@ import numpy as np
 import sympy as sp
 
 from jumufraktiv.numeric_expectation import (
+    DEFAULT_TOL,
     check_integral_exists,
     expectation_is_available,
+    expectationDeriv,
 )
 from jumufraktiv.numeric_integerDeriv_Bell import integerDeriv_numeric_bell
 from jumufraktiv.numeric_integerDeriv_JAX import integerDeriv_numeric_jax
-from jumufraktiv.symbolic_cache import cached_lambdify
+from jumufraktiv.symbolic_cache import (
+    cached_diff,
+    cached_lambdify,
+    cached_term_values,
+)
+from jumufraktiv.symbolic_fractionalDeriv import fractionalDeriv_symbolic
 from jumufraktiv.symbolic_integerDeriv import integerDeriv_symbolic
 from jumufraktiv.symbols import t as t_sym
 from jumufraktiv.symbols import u as u_sym
@@ -277,6 +275,62 @@ def _log_abs_and_sign(evaluated):
     # Only the cast to float left the range: M^(301) of the Gamma MGF at t = -1
     # is a finite SymPy number, and taking the log first keeps it.
     return float(sp.log(sp.Abs(evaluated)).evalf()), 1 if evaluated > 0 else -1
+
+
+def _evaluate_expression(expr, args, points):
+    """Evaluate an expression at every point of a batch.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        The expression, typically a differentiated MGF.
+    args : tuple of sympy.Symbol
+        The symbols to substitute.
+    points : tuple of numpy.ndarray, each of shape (n_points,)
+        Their values.
+
+    Returns
+    -------
+    log_abs, sign : numpy.ndarray, shape (n_points,)
+        ``log |x|`` and the sign of the value at each point.
+    expressions : dict of int to sympy.Expr
+        What is left at the points where other free symbols remain. `log_abs`
+        and `sign` mean nothing there.
+
+    Notes
+    -----
+    The expression is compiled and evaluated on the whole batch at once, because
+    the fixed-grid kernel asks for thousands of points. That works in float64,
+    which cannot represent ``M^(301)``, so the points where it overflowed,
+    underflowed or gave nan are evaluated again in SymPy, at about 2 ms each.
+    """
+    n_points = points[0].size
+    log_abs = np.full(n_points, -np.inf)
+    sign = np.ones(n_points, dtype=int)
+    exact = np.ones(n_points, dtype=bool)
+
+    compiled = None
+    if n_points and expr.free_symbols <= set(args):
+        # Probe with the caller's own first point, which is in domain by
+        # construction. An expression may compile to something that raises,
+        # and the only way to find that out is to call it.
+        compiled = cached_lambdify(expr, args, probe=tuple(p[:1] for p in points))
+    if compiled is not None:
+        with np.errstate(all="ignore"):
+            values = np.asarray(compiled(*points), dtype=float).reshape(n_points)
+        exact = ~np.isfinite(values) | (np.abs(values) < 1e-300)
+        log_abs[~exact] = np.log(np.abs(values[~exact]))
+        sign[~exact] = np.where(values[~exact] >= 0, 1, -1)
+
+    expressions = {}
+    for idx in np.flatnonzero(exact):
+        at_point = {arg: p[idx] for arg, p in zip(args, points, strict=True)}
+        value = expr.subs(at_point)
+        if value.free_symbols:
+            expressions[int(idx)] = value
+        else:
+            log_abs[idx], sign[idx] = _log_abs_and_sign(value.evalf())
+    return log_abs, sign, expressions
 
 
 def _in_requested_scale(log_abs, sign, log):
@@ -597,105 +651,32 @@ def mgfDerivative_integer(
         if t is None:
             return expr
 
-        # ---- Broadcast t and u to a common shape ----
-        t_arr, u_flat = np.asarray(t, dtype=float), None
+        args, points = (t_sym,), (np.asarray(t, dtype=float),)
         if not complete:
-            t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u, dtype=float))
-            u_flat = u_arr.ravel()
-        batch_shape, t_flat = t_arr.shape, t_arr.ravel()
-        n_points = t_flat.size
-
-        # ---- Prepare result arrays ----
-        results_log_abs = np.full(n_points, -np.inf, dtype=float)
-        results_sign = np.ones(n_points, dtype=int)
-        # Also store symbolic results if any free symbols remain. The flag is
-        # tracked rather than rediscovered: `all(r is None for r in
-        # results_expr)` is a Python loop over the whole batch, which the
-        # fixed-grid kernel makes (n_nodes x n_points) long, to learn something
-        # the loop below already knows.
-        results_expr = [None] * n_points
-        any_symbolic = False
-
-        # ---- Build substitution dictionaries for each point ----
-        subs_list = []
-        for idx in range(n_points):
-            subs_local = {t_sym: t_flat[idx]}
-            if not complete:
-                subs_local[u_sym] = u_flat[idx]
-            subs_list.append(subs_local)
-
-        # ---- Fast path: compile once, evaluate the whole batch -----------
-        #
-        # The fixed-grid kernel hands this function an (n_nodes x n_points)
-        # array of shifted points, so `expr.subs(...).evalf()` taken one point
-        # at a time dominates the `scipy` fractional route. `lambdify` compiles
-        # the derivative to a NumPy function evaluated on the whole array at
-        # once instead.
-        #
-        # It works in float64, so it cannot represent `M^(301)`; the exact path
-        # below still runs, but only for the elements where float64 overflowed,
-        # underflowed, or produced a NaN. Each of those takes about 2 ms in SymPy,
-        # so a caller that asks for many of them pays for it. The fast path may
-        # only skip work, never change an answer.
-        pending = list(range(n_points))
-        symbols_left = expr.free_symbols - ({t_sym} if complete else {t_sym, u_sym})
+            args = (t_sym, u_sym)
+            points = np.broadcast_arrays(*points, np.asarray(u, dtype=float))
+        batch_shape = points[0].shape
+        points = tuple(p.ravel() for p in points)
 
         # Before evaluating, ask whether the evaluation can mean anything.
         # `_intermediate` calls come from the fractional kernels, which ask for
         # many nodes of a derivative whose individual values are not the
         # caller's answer.
-        if not symbols_left and n_points and not _intermediate:
-            _check_cancellation(expr, t_flat, order, prior, method, u_flat)
+        if expr.free_symbols <= set(args) and not _intermediate:
+            _check_cancellation(expr, points[0], order, prior, method, *points[1:])
 
-        if not symbols_left and n_points:
-            arg_symbols = (t_sym,) if complete else (t_sym, u_sym)
-            # Probe with the caller's own first point, which is in domain by
-            # construction. An expression may compile to something that raises,
-            # and the only way to find that out is to call it.
-            first = (t_flat[:1],) if complete else (t_flat[:1], u_flat[:1])
-            compiled = cached_lambdify(expr, arg_symbols, probe=first)
-            values = None
-            if compiled is not None:
-                with np.errstate(all="ignore"):
-                    raw = compiled(t_flat) if complete else compiled(t_flat, u_flat)
-                values = np.asarray(raw, dtype=float).reshape(n_points)
-
-            if values is not None:
-                exact = ~np.isfinite(values) | (np.abs(values) < 1e-300)
-                finite = ~exact
-                with np.errstate(divide="ignore"):
-                    results_log_abs[finite] = np.log(np.abs(values[finite]))
-                results_sign[finite] = np.where(values[finite] >= 0, 1, -1)
-                # A value that underflowed to zero is not necessarily zero, and
-                # one that overflowed to inf is not necessarily infinite. Only
-                # those go on to the exact path.
-                pending = list(np.flatnonzero(exact))
-
-        # ---- Exact path: whatever float64 could not represent -------------
-        for idx in pending:
-            val_expr = expr.subs(subs_list[idx])
-            if val_expr.free_symbols:
-                # If any free symbols remain, we keep the expression
-                results_expr[idx] = val_expr
-                any_symbolic = True
-            else:
-                results_log_abs[idx], results_sign[idx] = _log_abs_and_sign(
-                    val_expr.evalf()
-                )
-
-        if any_symbolic:
+        log_abs, sign, expressions = _evaluate_expression(expr, args, points)
+        if expressions:
             # The derivative itself, whatever `log` says: the log principle
             # governs numeric results.
             derivatives = [
-                results_sign[idx] * np.exp(results_log_abs[idx])
-                if results_expr[idx] is None
-                else results_expr[idx]
-                for idx in range(n_points)
+                expressions[idx]
+                if idx in expressions
+                else sign[idx] * np.exp(log_abs[idx])
+                for idx in range(points[0].size)
             ]
             return derivatives[0] if batch_shape == () else derivatives
-
-        log_abs = results_log_abs.reshape(batch_shape)
-        sign = results_sign.reshape(batch_shape)
+        log_abs, sign = log_abs.reshape(batch_shape), sign.reshape(batch_shape)
 
     elif method == "bell":
         # At order 0, and for a CGF differentiated by JAX, `bell` uses the
@@ -914,8 +895,6 @@ def mgfDerivative_fractional(
             UserWarning,
             stacklevel=2,
         )
-        from jumufraktiv.symbolic_fractionalDeriv import fractionalDeriv_symbolic
-
         expr = fractionalDeriv_symbolic(
             order=order, prior=prior, simplify=simplify, complete=complete, **kwargs
         )
@@ -1003,13 +982,10 @@ def mgfDerivative_fractional(
 #: cancellation ratio says how many were lost, so this is a floor on
 #: ``16 − log10(ratio)``.
 #:
-#: Set to match the 1e-8 line the package's own 240-case backend comparison
-#: used to define an unacceptable result. Measured against Uniform(0.5, 2) at
-#: ``t = −1`` with the exact value from mpmath at 80 digits, the predicted
-#: surviving digits track the observed error closely enough to place the
-#: threshold between two orders rather than inside the uncertainty of one:
-#: order 12 retains 9.0 digits and errs by 2.2e-10; order 16 retains 5.4 and
-#: errs by 2.0e-06; order 20 retains 1.5 and errs by 1.8e-02.
+#: The prediction follows the observed error. For Uniform(0.5, 2) at ``t = −1``,
+#: against mpmath at 80 digits, order 12 retains 9.0 digits and errs by 2.2e-10,
+#: order 16 retains 5.4 and errs by 2.0e-06, and order 20 retains 1.5 and errs by
+#: 1.8e-02.
 _MIN_SIGNIFICANT_DIGITS = 8.0
 
 #: What float64 starts with.
@@ -1036,8 +1012,6 @@ def _term_values(expr, t_values, u_values=None):
         and so nothing to cancel. Terms outside float64's range come back as
         ``inf``, ``nan`` or 0.
     """
-    from jumufraktiv.symbolic_cache import cached_term_values
-
     # Probe with the caller's own first point, which is in domain by
     # construction, for the same reason the evaluation path does.
     args = (t_sym,) if u_values is None else (t_sym, u_sym)
@@ -1226,8 +1200,6 @@ def _kernel_derivative_at_origin(order, prior):
     if expr is None:
         return None
 
-    from jumufraktiv.symbolic_cache import cached_diff
-
     try:
         value = complex(cached_diff(expr, t_sym, n_plus_1).subs({t_sym: 0.0}).evalf())
     except (TypeError, ValueError, ZeroDivisionError):
@@ -1336,12 +1308,9 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
     )
 
 
-# No `prior` argument, deliberately: which backend serves an order is a
-# property of the order and the requested method alone. A `prior` parameter was
-# accepted here and never read, left over from when the choice between
-# differentiating and taking the expectation was to be made at this point. That
-# choice is made in `mgfDerivative`, where the evaluation point is known — see
-# the comment on the `auto` branch below.
+# There is no `prior` argument: which backend serves an order is a property of the
+# order and the requested method alone. The choice between differentiating and
+# taking the expectation is made in `mgfDerivative`, where `t` is known.
 def resolve_backend(
     order,
     method: str = "auto",
@@ -1450,7 +1419,7 @@ def resolve_backend(
         if method not in valid_int_methods:
             raise ValueError(
                 f"Invalid method '{method}' for integer order. "
-                f"Choose from {valid_int_methods}."
+                f"Choose from {sorted(valid_int_methods)}."
             )
 
     else:
@@ -1469,14 +1438,14 @@ def resolve_backend(
         elif method not in valid_frac_methods:
             raise ValueError(
                 f"Invalid method '{method}' for fractional order. "
-                f"Choose from {valid_frac_methods}."
+                f"Choose from {sorted(valid_frac_methods)}."
             )
 
         valid_int_methods = {"symbolic", "jax", "bell"}
         if integer_method not in valid_int_methods:
             raise ValueError(
                 f"Invalid integer_method '{integer_method}'. "
-                f"Choose from {valid_int_methods}."
+                f"Choose from {sorted(valid_int_methods)}."
             )
 
     return order_type, method, integer_method
@@ -1490,8 +1459,7 @@ def _array_orders_can_batch(order_arr, t_arr, u_arr, *, complete, method, prior)
     order_arr, t_arr : numpy.ndarray
         The request, already broadcast to a common shape.
     u_arr : numpy.ndarray or None
-        Truncation points, or `None` when `complete` is True, in which case
-        the caller has none to give.
+        Truncation points. Not read when `complete` is True.
     complete : bool
         Whether the complete MGF is being differentiated.
     method : str
@@ -1506,21 +1474,9 @@ def _array_orders_can_batch(order_arr, t_arr, u_arr, *, complete, method, prior)
 
     Notes
     -----
-    A predicate rather than an inline condition because it is the part worth
-    testing on its own. The batch itself raises before it can be observed: the
-    call site passes ``np.asarray(t_arr, dtype=float)``, and an argument
-    expression is evaluated before the function it is being passed to, so a
-    symbolic ``t`` fails without the batched route ever being entered. A test
-    watching for that route could not tell a declined request from a request
-    that failed on its way in -- which is what the first attempt at one did,
-    passing equally with and without this guard.
-
-    Every element must be a *number*, and ``is not None`` is not that test. A
-    SymPy ``Symbol`` for ``t`` is not None, and admitting it here would make
-    this fast path a new way to reach a failure that already exists: a
-    symbolic ``t`` is unsupported package-wide, a scalar order raising
-    identically, since ``t=None`` rather than a free symbol is how a symbolic
-    result is requested.
+    Every element of `t` and `u` must be a number. A symbolic `t` is
+    unsupported at a scalar order as well, since ``t=None`` is how a symbolic
+    result is requested, and it raises there.
     """
 
     def is_number(value):
@@ -1728,22 +1684,13 @@ def mgfDerivative(
         # `order_arr.shape` is the shape of the whole request once broadcast,
         # so reassembling into it preserves the caller's shape instead of
         # flattening it.
-        order_arr = np.asarray(order)
-        if complete:
-            if u is not None:
-                raise ValueError("u must be None when complete=True")
-            order_arr, t_arr = np.broadcast_arrays(
-                order_arr, np.asarray(t, dtype=object)
-            )
-            u_flat = [None] * order_arr.size
-        else:
-            if u is None:
-                raise ValueError("u must be provided when complete=False")
-            order_arr, t_arr, u_arr = np.broadcast_arrays(
-                order_arr, np.asarray(t, dtype=object), np.asarray(u, dtype=object)
-            )
-            u_flat = list(u_arr.flat)
-
+        if complete and u is not None:
+            raise ValueError("u must be None when complete=True")
+        if not complete and u is None:
+            raise ValueError("u must be provided when complete=False")
+        order_arr, t_arr, u_arr = np.broadcast_arrays(
+            order, np.asarray(t, dtype=object), np.asarray(u, dtype=object)
+        )
         batch_shape = order_arr.shape
 
         # ---- One call for the whole array, where the route allows it -----
@@ -1754,26 +1701,16 @@ def mgfDerivative(
         # density and every later call to it: eight orders at one point make 11
         # calls and take 2 ms together, against 74 calls and 12 ms one at a time.
         #
-        # No grouping by backend is needed here, contrary to what the shape
-        # of the problem suggests. The condition below is the same one
-        # `mgfDerivative` applies to a scalar order, and it does not mention
-        # the order: with `auto` and a concrete `t`, *every* element takes
-        # this route whatever its order type. A mixed integer/fractional
-        # array is therefore not a mixed-backend array.
-        # `u_arr` exists only on the incomplete branch, so it is passed as
-        # `None` otherwise rather than referenced. The inline form this
-        # replaced short-circuited on `complete` and never touched it; an
-        # argument is always evaluated, which is the difference.
+        # With `auto` and a numeric `t` every element takes this route, integer
+        # or fractional, so nothing needs grouping by backend.
         if _array_orders_can_batch(
             order_arr,
             t_arr,
-            None if complete else u_arr,
+            u_arr,
             complete=complete,
             method=method,
             prior=prior,
         ):
-            from jumufraktiv.numeric_expectation import DEFAULT_TOL, expectationDeriv
-
             orders = np.asarray(order_arr, dtype=float)
             t_values = np.asarray(t_arr, dtype=float)
             u_values = None if complete else np.asarray(u_arr, dtype=float)
@@ -1806,10 +1743,7 @@ def mgfDerivative(
                 u=uu,
                 **kwargs,
             )
-            # strict=True is safe and worth having: all three come from the
-            # same `np.broadcast_arrays` call above, so unequal lengths
-            # would mean the broadcast itself had gone wrong.
-            for o, tt, uu in zip(order_arr.flat, t_arr.flat, u_flat, strict=True)
+            for o, tt, uu in zip(order_arr.flat, t_arr.flat, u_arr.flat, strict=True)
         ]
 
         # A symbolic element makes the whole result symbolic: the
@@ -1846,15 +1780,14 @@ def mgfDerivative(
     #
     # It is preferred because its integrand, `theta^a e^{t theta} p(theta)`, is
     # positive and so cannot cancel, whereas differentiating an alternating CGF
-    # does: the Uniform prior at orders 12-30 with `t` near zero cancels
-    # through 25-26 digits, losing the sign as well as the magnitude.
+    # does: for the uniform prior, terms cancel through more than 25 digits at
+    # order 30, and no digit of the result is left.
     #
-    # Time is no reason to choose otherwise. `method='scipy'` takes about two
-    # thirds of the time of this route at a single point of a prior whose
-    # differentiated MGF is quick to evaluate, such as gamma (1.1 against
-    # 1.6 ms), and more than this route in every other case: 6 against 2 ms for
-    # ten such points, and 2 ms or more against 0.6 ms for one point of a
-    # uniform or Pareto prior.
+    # Time is no reason to choose otherwise. For a prior whose differentiated MGF
+    # is quick to evaluate, such as gamma, `method='scipy'` takes about two thirds
+    # of the time of this route at one point, about the same at ten, and more at a
+    # hundred. For a uniform prior it takes more at every size, and hundreds of
+    # milliseconds against 1 ms at ten points.
     #
     # An explicit `method=` is never diverted -- only `auto` is.
     prefer_expectation = (
@@ -1865,8 +1798,6 @@ def mgfDerivative(
         and expectation_is_available(prior)
     )
     if method == "expectation" or prefer_expectation:
-        from jumufraktiv.numeric_expectation import DEFAULT_TOL, expectationDeriv
-
         _warn_discarded_options(
             requested_options, order_type, "expectation", "mgfDerivative"
         )

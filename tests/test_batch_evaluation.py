@@ -15,15 +15,15 @@ anything had gone wrong.
 
 **These tests compare against the closed form and against the incidence of
 disagreement, not against another quadrature path.** Batch-versus-scalar alone
-would be a weak check: the scalar loop carries its own truncation defect (see
-`test_known_broken.py`), so at some orders the two paths disagree because the
-*scalar* one is wrong. Where a closed form exists, use it.
+would be a weak check, because two paths can share a defect. Where a closed form
+exists, use it.
 """
 
 import warnings
 
 import numpy as np
 import pytest
+from canonical import registry_prior
 
 from conftest import PRIOR_PARAMS, gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative
@@ -32,10 +32,6 @@ from jumufraktiv.MGFPrior_class import MGFPrior
 #: Orders spanning both sides of an integer, none of them near enough to one to
 #: trigger the near-integer interpolation path.
 ORDERS = [0.5, 1.5, 1.9, 2.5]
-
-
-def _prior(name):
-    return MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 
 
 # ==========================================================================
@@ -68,7 +64,7 @@ def test_batch_matches_the_closed_form(order, t_values):
     what exercises the defect.
     """
     log_abs, sign = mgfDerivative(
-        order, _prior("gamma"), method="scipy", t=t_values, log=True
+        order, registry_prior("gamma"), method="scipy", t=t_values, log=True
     )
     exact = np.array([gamma_mgf_derivative_log(order, float(x)) for x in t_values])
 
@@ -116,12 +112,9 @@ def test_all_three_routes_to_one_answer_agree(prior_name):
     **The sign is compared as well as the magnitude**, because the two together
     are the return value: these backends report a result as
     ``(log_abs, sign)``, so checking only ``log_abs`` would let a route flip
-    the sign of the derivative and still pass. That is not a hypothetical
-    failure mode in this package -- the integer-classification defect recorded
-    in `test_known_broken.py` produces a result with the wrong sign for a
-    quantity that is provably positive.
+    the sign of the derivative and still pass.
     """
-    prior = _prior(prior_name)
+    prior = registry_prior(prior_name)
     t_values = np.array([-1.0, -5.0])
 
     with warnings.catch_warnings():
@@ -155,39 +148,12 @@ def test_all_three_routes_to_one_answer_agree(prior_name):
 
 
 # ==========================================================================
-# The integration range must not run away
-# ==========================================================================
-# `test_batch_does_not_overflow_on_ordinary_input` stood here. It asserted that
-# nothing reaches the range where `exp` overflows, under escalated warnings so
-# that an overflow would raise.
-#
-# It did not work. Measured by restoring the masking defect and running it
-# alone: `1 passed`. The broad `except Exception` in the scipy backend catches
-# the escalated warning, falls back to the point-by-point path, and returns
-# finite positives -- so the assertion holds precisely when the defect is
-# present. The four `test_batch_matches_the_closed_form[spread-three-*]` arms
-# do catch it, so removing this loses nothing.
-#
-# Recorded rather than silently deleted because the shape recurs: this is the
-# third instance in this audit of a check sitting downstream of the property it
-# claims to test. See CLAUDE.md, "A testing hazard this repository has already
-# hit twice" -- now three times, and the count is the point.
-
-
-# ==========================================================================
 # The tuple-vectorisation principle, asserted on cost rather than on shape
 # ==========================================================================
 # `CLAUDE.md` states the principle as: evaluation points are the *pair*
-# `(t, u)`, broadcast to a common shape and evaluated **as one batch**. Until
-# PR 9 the package satisfied that in shape and not in cost -- array `t`, array
-# `u` and broadcasting all returned correctly shaped answers, while underneath
-# the default route ran one adaptive quadrature per point. The measured
-# signature was a cost per point that did not fall as the batch grew:
-#
-#     points     total    per point
-#          1   255.9 ms    255.9 ms
-#          5  1277.6 ms    255.5 ms
-#         20  5098.2 ms    254.9 ms
+# `(t, u)`, broadcast to a common shape and evaluated **as one batch**. A loop
+# over the points returns the correct shapes too, at a cost per point that does
+# not fall as the batch grows.
 #
 # These tests assert the property structurally, by counting how many times the
 # prior's density is called. A wall-clock assertion would be the obvious
@@ -232,8 +198,8 @@ def test_a_batch_does_not_cost_a_multiple_of_the_calls(gamma_prior):
     If it batches, each quadrature node evaluates every point at once and the
     count barely moves. The threshold is deliberately loose -- a larger batch
     does need somewhat more adaptive subdivision, and bracketing is still
-    per-point -- but a loop cannot pass it: the pre-PR-9 code made 20x the
-    calls, and this allows 4x.
+    per-point -- but a loop cannot pass it: it makes 20x the calls, and this
+    allows 4x.
     """
     one = _density_calls(gamma_prior, [-1.0])
     twenty = _density_calls(gamma_prior, np.linspace(-1.0, -5.0, 20))
@@ -292,9 +258,7 @@ def test_every_prior_density_accepts_an_array(prior_name=None):
     0.0`, a Python conditional, which raises for any array longer than one. It
     passed unnoticed because every caller evaluated a single point at a time.
     """
-    from jumufraktiv import registry
 
-    registry.initialize()
     thetas = np.array([0.5, 1.0, 2.0, 5.0])
     for name, params in PRIOR_PARAMS.items():
         prior = MGFPrior.from_registry(name, params=params)

@@ -52,7 +52,7 @@ def readyLaplace(
     mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known mean μ. If scalar, it is recycled to match length of data.
         If vector, must have same length as data (though mean is typically scalar).
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -64,11 +64,9 @@ def readyLaplace(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
     data_vals = _sample(data)
     n = len(data_vals)
 
-    # ---- 2. Handle mean ----
     mean_vals = _known_parameter(mean, n, "mean")
 
     # ---- Compute sufficient statistics ----
@@ -76,7 +74,7 @@ def readyLaplace(
     b = np.sum(np.abs(data_vals - mean_vals))  # Σ |y_i - μ|
     log_c = n * math.log(0.5)  # n * log(1/2)
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": log_c}
 
 
 @_finite_statistics("Laplace")
@@ -99,16 +97,21 @@ def eachLaplace(
         Observed values.
     mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known mean μ. If scalar, recycled; if vector, same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyLaplace`.
     """
     data_vals = _sample(data)
     n = len(data_vals)
 
-    # ---- Handle mean ----
     mean_vals = _known_parameter(mean, n, "mean")
 
     # ---- Per-element statistics ----

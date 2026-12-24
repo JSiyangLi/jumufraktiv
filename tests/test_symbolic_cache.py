@@ -132,7 +132,7 @@ def test_a_compiled_expression_agrees_with_the_exact_one(gamma_prior):
     Order 301 is the case that matters. `M^(301)` of the Gamma MGF overflows
     float64, so the compiled value is `inf` and the element falls through to
     the exact path -- which is why the fast path may only *skip* work, never
-    change an answer. PR 6b found that overflow the hard way.
+    change an answer.
     """
     import mpmath as mp
 

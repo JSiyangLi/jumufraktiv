@@ -13,6 +13,7 @@ than a recorded one.
 
 import numpy as np
 import pytest
+from canonical import registry_prior
 
 from conftest import gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative, mgfDerivative_fractional
@@ -31,19 +32,13 @@ PREVIOUSLY_WRONG = [
 
 
 def _relative_error(order, t):
-    log_abs, sign = mgfDerivative(order, _prior(), method="scipy", t=t, log=True)
+    log_abs, sign = mgfDerivative(
+        order, registry_prior("gamma"), method="scipy", t=t, log=True
+    )
     exact = gamma_mgf_derivative_log(order, t)
     got = float(np.ravel(log_abs)[0])
     assert int(np.ravel(sign)[0]) == 1, "E[theta^a e^{t theta}] is positive"
     return abs(got - exact) / abs(exact)
-
-
-def _prior():
-    from jumufraktiv import registry
-    from jumufraktiv.MGFPrior_class import MGFPrior
-
-    registry.initialize()
-    return MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
 
 
 @pytest.mark.parametrize("order,t,previous_error", PREVIOUSLY_WRONG)
@@ -76,17 +71,14 @@ def test_both_public_entry_points_use_this_kernel(order, t, previous_error):
     """`mgfDerivative` and `mgfDerivative_fractional` must give the same answer.
 
     Both are exported from the package root, both take a `method` argument,
-    and for `method="scipy"` they are two doors onto one question. Until PR 8
-    they were two doors onto two *kernels*: PR 6b moved `mgfDerivative` to the
-    fixed grid and left `mgfDerivative_fractional` calling the adaptive scheme
-    the grid replaced. Every error in `PREVIOUSLY_WRONG` was therefore still
-    reachable -- not as history, but as the answer the second door returned.
+    and for `method="scipy"` they must reach one kernel. The orders in
+    `PREVIOUSLY_WRONG` are those at which a second kernel would show.
 
     Asserting agreement rather than a tolerance is deliberate. A tolerance
     would be satisfied by two kernels that are each independently accurate
     enough; what needs to be true is that there is only one kernel.
     """
-    prior = _prior()
+    prior = registry_prior("gamma")
     exact = gamma_mgf_derivative_log(order, t)
 
     log_a, sign_a = mgfDerivative(order, prior, method="scipy", t=t, log=True)
@@ -132,7 +124,7 @@ def test_the_log_argument_decides_the_return_shape_and_nothing_else():
     near-integer orders that used to reach it go through the same kernel as
     everything else.
     """
-    prior = _prior()
+    prior = registry_prior("gamma")
 
     for order in (1.96, 1.99, 1.999):
         value = mgfDerivative(order, prior, method="scipy", t=-1.0, log=False)
@@ -161,7 +153,7 @@ def test_the_near_integer_threshold_is_no_longer_a_cliff():
 @pytest.mark.slow
 def test_batch_and_scalar_evaluation_agree():
     """The tuple-vectorisation principle: one batched call, same answers."""
-    prior = _prior()
+    prior = registry_prior("gamma")
     points = np.array([-1.0, -5.0, -14.0, -30.0])
 
     batched, _ = mgfDerivative(2.5, prior, method="scipy", t=points, log=True)

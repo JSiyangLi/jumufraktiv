@@ -15,7 +15,13 @@ import warnings
 
 import pytest
 
-from conftest import ALPHA, BETA, POISSON_DATA, poisson_log_evidence
+from conftest import (
+    ALPHA,
+    BETA,
+    POISSON_DATA,
+    gamma_mgf_derivative_log,
+    poisson_log_evidence,
+)
 from jumufraktiv.MGFDerivative_class import (
     _RESERVED_DERIVATIVE_KWARGS,
     DERIVATIVE_KWARGS,
@@ -98,9 +104,8 @@ def test_derivative_options_are_accepted(gamma_prior, option):
     # Accepted means "does not raise", which is a different question from
     # "changes the answer". Two of these three are read by no route this
     # posterior takes -- it has an integer order and goes to the expectation
-    # integral -- so PR 12 makes them warn. The warning is asserted where it
-    # belongs, in `test_known_broken.py`; here it would only mask the TypeError
-    # this test exists to rule out, which still propagates.
+    # integral -- so they warn. The warning has its own tests; here it would only
+    # mask the TypeError this test exists to rule out, which still propagates.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         post = MGFDerivative(
@@ -203,16 +208,15 @@ def test_every_likelihood_rejects_an_unknown_argument(gamma_prior):
 #   epsrell      TypeError     accepted           no   (a misspelling)
 #
 # The middle column is the dangerous one. A caller tightening `epsrel` got the
-# default and no indication of it, which is precisely the failure mode PR 8
-# removed everywhere else.
+# default and no indication of it, which is the failure these tests exclude.
 from jumufraktiv.derivativeDispatch import (  # noqa: E402
     DERIVATIVE_OPTIONS,
     mgfDerivative,
     mgfDerivative_fractional,
 )
 
-#: Names that reach no backend: the tuning parameters of the two quadrature
-#: implementations PR 6b and PR 8 deleted, plus a plain typo.
+#: Names that reach no backend: tuning parameters of quadrature implementations
+#: that no longer exist, plus a plain typo.
 DEAD_OPTIONS = [
     "epsabs",
     "epsrel",
@@ -263,9 +267,8 @@ def test_live_options_are_accepted_by_every_public_entry_point(gamma_prior, name
     }.get(name, 1e-9)
 
     # The property is acceptance, so only a `TypeError` may fail this test. A
-    # name most of these routes cannot read now warns, which is PR 12's repair
-    # of a different defect and is asserted separately; letting it fail here
-    # would make one test answer two questions and neither clearly.
+    # name that most of these routes cannot read warns, which is asserted
+    # separately.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         MGFDerivative(
@@ -284,11 +287,7 @@ def test_live_options_are_accepted_by_every_public_entry_point(gamma_prior, name
 def test_the_constructor_does_not_keep_its_own_list_of_options():
     """The two sets must be one object, not two that happen to match today.
 
-    They did not match: the constructor's literal set still named
-    `use_interpolation` and `d_vec` long after PR 6b deleted the module that
-    read them. Asserting equality would let the next divergence live until
-    someone wrote a test for it; asserting identity makes divergence
-    impossible to express.
+    Two equal sets can diverge later; one object cannot.
     """
     assert DERIVATIVE_KWARGS is DERIVATIVE_OPTIONS
 
@@ -432,7 +431,7 @@ def test_the_route_table_agrees_with_the_backend_signatures():
     )
 
 
-def test_the_symbolic_fractional_timeout_still_works():
+def test_the_symbolic_fractional_timeout_still_works(gamma_prior):
     """The option the one-directional guard broke, asserted on its own.
 
     A set-comparison test can pass while the behaviour is wrong, if the sets
@@ -445,15 +444,70 @@ def test_the_symbolic_fractional_timeout_still_works():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         expr = mgfDerivative_fractional(
-            1.5, _GAMMA_PRIOR(), method="symbolic", t=None, timeout_seconds=30.0
+            1.5, gamma_prior, method="symbolic", t=None, timeout_seconds=30.0
         )
 
     assert expr is not None
 
 
-def _GAMMA_PRIOR():
-    from jumufraktiv import registry
-    from jumufraktiv.MGFPrior_class import MGFPrior
+# ==========================================================================
+# Options reach the route that reads them, or are reported
+# ==========================================================================
 
-    registry.initialize()
-    return MGFPrior.from_registry("gamma", params={"alpha": ALPHA, "beta": BETA})
+
+def test_post_predictive_rejects_a_misspelled_parameter(gamma_prior):
+    """The predictive forwards parameters to the likelihood, so it checks the names too.
+
+    Without the check the typo gives the value for the stored parameter, which is 13
+    nats away from the one asked for.
+    """
+    post = MGFDerivative(
+        gamma_prior, data=[1.0, 2.0, 3.0], likelihood="weibull", rho=2.0
+    )
+
+    with pytest.raises(TypeError, match="rh"):
+        post.post_predictive([2.0], rh=9.0)
+
+    assert post.post_predictive([2.0]) == pytest.approx(-1.1053356325054668)
+    assert post.post_predictive([2.0], rho=9.0) == pytest.approx(-14.108023936618833)
+
+
+def test_the_fractional_entry_points_share_the_name_integer_method(gamma_prior):
+    """And the former spelling raises, where `**kwargs` would discard it."""
+    for function in (mgfDerivative, mgfDerivative_fractional):
+        assert "integer_method" in inspect.signature(function).parameters
+
+    with pytest.raises(TypeError, match="integer_method"):
+        mgfDerivative_fractional(
+            1.5, gamma_prior, method="scipy", t=-1.0, integerDeriv_method="bell"
+        )
+
+
+def test_tol_reaches_the_kernel_on_the_default_path(gamma_prior):
+    """`tol` tunes the quadrature under `auto` as well.
+
+    Against the closed form, because "the two calls differ" would also be satisfied
+    by a `tol` that made the answer worse.
+    """
+    exact = gamma_mgf_derivative_log(1.5, -1.0)
+
+    loose = mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, tol=1e-1)
+    tight = mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, tol=1e-14)
+
+    loose_error = abs(loose[0] - exact)
+    tight_error = abs(tight[0] - exact)
+
+    assert loose[0] != tight[0]
+    assert tight_error < loose_error
+    assert tight_error == pytest.approx(0.0, abs=1e-15)
+
+
+def test_options_the_chosen_route_cannot_read_are_announced(gamma_prior):
+    """`dps` is read by the mpmath kernel alone, and `auto` does not go there."""
+    with pytest.warns(UserWarning, match=r"dps.*mpmath"):
+        mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, dps=60)
+
+    # The option the route *does* read must not warn, or the warning is noise.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, tol=1e-12)

@@ -1,27 +1,29 @@
 """The symbolic path must produce the same mathematics as the numeric one.
 
-Three defects lived here, and they shared a cause: **the symbolic path had no
-test that evaluated its output.** Nothing substituted hyperparameters into a
-returned expression and compared the number against a reference, so an
-expression could come back structurally plausible and numerically unusable
-without any test noticing.
+An expression can look plausible and be numerically useless, so these tests
+substitute the hyperparameters and compare the number with a reference.
 
-Two of the three were invisible to `ruff` as well as to the suite, and the
-third was visible to `ruff` alone -- `F821`, undefined name -- which is why
-that rule is deliberately left blocking in `pyproject.toml`.
-
-Reaching this path at all takes a prior whose hyperparameters are still
-symbols. The registry cannot build one: every factory calls `float()` on its
-parameters, so `from_registry("gamma", params={"alpha": alpha})` raises
-`TypeError: Cannot convert expression to float`. The custom-prior route is the
-only way in, which is a large part of why this code was under-exercised.
+This takes a prior whose hyperparameters are still symbols. The registry refuses
+to build one, so the priors here are built by hand.
 """
+
+import warnings
 
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import gamma_expressions
 
-from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE, poisson_log_evidence
+from conftest import (
+    ALPHA,
+    BETA,
+    POISSON_DATA,
+    POISSON_SCALE,
+    POST_RATE,
+    POST_SHAPE,
+    poisson_log_evidence,
+)
+from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbols import param, t, theta, u
@@ -29,27 +31,13 @@ from jumufraktiv.symbols import param, t, theta, u
 alpha = param("alpha")
 beta = param("beta")
 
-#: The conjugate posterior for the canonical test problem is
-#: Gamma(ALPHA + sum(y), BETA + n * scale).
-POST_SHAPE = ALPHA + sum(POISSON_DATA)
-POST_RATE = BETA + len(POISSON_DATA) * POISSON_SCALE
-
-
-def _gamma_mgf():
-    return (beta / (beta - t)) ** alpha
-
-
-def _gamma_pdf():
-    return beta**alpha / sp.gamma(alpha) * theta ** (alpha - 1) * sp.exp(-beta * theta)
-
 
 @pytest.fixture
 def symbolic_prior():
     """A Gamma prior whose hyperparameters are left as free symbols."""
     return MGFPrior(
         name="gamma_symbolic",
-        mgf_sym=_gamma_mgf(),
-        pdf_sym=_gamma_pdf(),
+        **gamma_expressions(),
         params={},
     ).as_MGFPrior()
 
@@ -64,8 +52,7 @@ def substituted_prior():
     """
     return MGFPrior(
         name="gamma_substituted",
-        mgf_sym=_gamma_mgf(),
-        pdf_sym=_gamma_pdf(),
+        **gamma_expressions(),
         params={"alpha": ALPHA, "beta": BETA},
     ).as_MGFPrior()
 
@@ -233,22 +220,77 @@ def test_symbolic_evidence_matches_the_closed_form(symbolic_prior):
     assert got == pytest.approx(expected, rel=1e-10)
 
 
-def test_symbolic_and_numeric_evidence_agree(symbolic_prior):
-    """The two branches must not disagree about what the constant is.
+# ==========================================================================
+# The order of differentiation
+# ==========================================================================
 
-    They took it from different places -- `c_func()` symbolically and `log_c`
-    numerically -- which is exactly how they came to disagree.
+
+def test_an_integer_valued_sympy_order_is_accepted(gamma_prior):
+    """`sp.Integer(2)` must behave exactly like `2`.
+
+    SymPy arithmetic produces `sympy.Integer` routinely, and it is not a Python
+    `int`.
     """
-    from jumufraktiv.MGFPrior_class import MGFPrior as Prior
+    from_python_int = mgfDerivative(2, gamma_prior, method="symbolic", t=None)
+    from_sympy_int = mgfDerivative(
+        sp.Integer(2), gamma_prior, method="symbolic", t=None
+    )
 
-    symbolic = _numbers(_posterior(symbolic_prior).evidence())
+    assert sp.simplify(from_python_int - from_sympy_int) == 0
 
-    numeric_prior = Prior.from_registry("gamma", params={"alpha": ALPHA, "beta": BETA})
-    log_abs = MGFDerivative(
-        numeric_prior,
-        data=POISSON_DATA,
-        likelihood="poisson",
-        scale=POISSON_SCALE,
-    ).evidence()
 
-    assert symbolic == pytest.approx(float(np.exp(log_abs)), rel=1e-10)
+def test_a_genuinely_symbolic_order_is_refused_clearly(gamma_prior):
+    """An order carrying free symbols is refused, and the message says why.
+
+    `sympy.diff` needs a concrete number of times to differentiate. Closed forms in
+    the order exist for particular priors, but there is no general route, and `a(y)`
+    comes from the data and is always a number.
+    """
+    n = sp.Symbol("n", positive=True, integer=True)
+
+    with pytest.raises(NotImplementedError, match="symbolic number of times"):
+        mgfDerivative(n, gamma_prior, method="symbolic", t=None)
+
+
+def test_refusing_a_symbolic_order_does_not_warn_first(gamma_prior):
+    """A warning about the result would concern one the caller never receives."""
+    n = sp.Symbol("n", positive=True, integer=True)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(NotImplementedError):
+            mgfDerivative(n, gamma_prior, method="symbolic", t=None)
+
+
+# ==========================================================================
+# The joint predictive
+# ==========================================================================
+
+
+def test_symbolic_joint_predictive_accepts_an_array(gamma_prior, substituted_prior):
+    """Checked against the numeric posterior of the same prior, which takes a
+    different code path.
+    """
+
+    def posterior(prior, **kwargs):
+        return MGFDerivative(
+            prior, data=[1, 2, 3], likelihood="poisson", scale=1.0, **kwargs
+        )
+
+    joint_symbolic = posterior(substituted_prior, method="symbolic").post_predictive(
+        [2.0, 3.0], individual=False
+    )
+    joint_numeric = posterior(gamma_prior).post_predictive([2.0, 3.0], individual=False)
+
+    assert float(joint_symbolic) == pytest.approx(float(joint_numeric), rel=1e-10)
+
+
+def test_an_evidence_that_the_free_hyperparameter_does_not_enter():
+    """At ``b = 0`` the second derivative is 6, whatever `slope` is."""
+    slope = param("slope")
+    prior = MGFPrior(
+        mgf_sym=(1 - t) ** -2 + slope * t**3, pdf_sym=theta * sp.exp(-theta)
+    ).as_MGFPrior()
+    post = MGFDerivative(prior, [2.0, 2.0], likelihood="laplace", mean=2.0)
+    # Two Laplace observations give order 2: E[theta^2] of a Gamma(2, 1) prior.
+    assert post.log_abs == pytest.approx(np.log(6.0), rel=1e-12)

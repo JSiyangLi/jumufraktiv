@@ -12,12 +12,15 @@ prior at every order and fatal against a Pareto(2) prior at order 2. It is
 therefore checked where both the order and the prior are visible.
 """
 
+import mpmath as mp
 import numpy as np
 import pytest
+from canonical import registry_prior
 from test_likelihood_stats import COUNTS, DATA, LIKELIHOOD_KWARGS
 
 from conftest import POISSON_DATA, PRIOR_PARAMS
 from jumufraktiv import registry
+from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import LIKELIHOOD_REGISTRY, MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
@@ -308,7 +311,6 @@ class TestMomentDomain:
 
 
 def test_registry_params_table_covers_every_prior():
-    registry.initialize()
 
     assert set(PRIOR_PARAMS) == set(registry.list_priors())
 
@@ -324,7 +326,6 @@ def test_registry_priors_all_declare_a_moment_domain(name):
     version of this test asserted `>= 0.0` on the compiled prior, which every
     possible value satisfies — it enforced nothing at all.
     """
-    registry.initialize()
     spec = registry.get_prior(name)(PRIOR_PARAMS[name])
 
     assert "max_finite_moment" in spec, (
@@ -352,7 +353,6 @@ def test_a_symbolic_observation_is_refused_by_name():
     """
     import sympy as sp
 
-    registry.initialize()
     prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
     deriv = MGFDerivative(prior, data=POISSON_DATA, likelihood="poisson", scale=1.0)
 
@@ -371,7 +371,6 @@ def test_the_first_central_moment_is_zero_not_the_mean():
     releases, which is the raw moment. A caller who believed it got 0.0 and no
     error.
     """
-    registry.initialize()
     prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
     deriv = MGFDerivative(prior, data=POISSON_DATA, likelihood="poisson", scale=1.0)
 
@@ -465,7 +464,6 @@ def test_a_sympy_number_is_a_number(prior_name, spelling):
     from dtype('O')" several frames from the argument at fault. Converting is
     what makes every spelling behave alike, which is what this asserts.
     """
-    registry.initialize()
 
     value = _sympy_spellings_of_two()[spelling]
     other = {"gamma": {"beta": 3.0}, "pareto": {"xi": 1.0}}[prior_name]
@@ -484,7 +482,6 @@ def test_a_free_symbol_is_refused_by_name():
     """The refusal must name the argument and the route that does work."""
     import sympy as sp
 
-    registry.initialize()
     alpha = sp.Symbol("alpha", positive=True)
 
     with pytest.raises(TypeError, match=r"alpha, beta are symbolic"):
@@ -507,7 +504,6 @@ def test_a_non_finite_hyperparameter_is_refused(value):
     anywhere -- the failure mode that is worst to debug, because the number
     comes back.
     """
-    registry.initialize()
 
     with pytest.raises(ValueError, match=r"finite hyperparameters"):
         MGFPrior.from_registry("gamma", params={"alpha": value, "beta": 3.0})
@@ -522,8 +518,6 @@ def test_a_non_finite_hyperparameter_is_refused_in_its_sympy_spelling_too():
     """
     import sympy as sp
 
-    registry.initialize()
-
     with pytest.raises(ValueError, match=r"finite hyperparameters"):
         MGFPrior.from_registry("gamma", params={"alpha": sp.oo, "beta": 3.0})
 
@@ -534,7 +528,99 @@ def test_a_non_finite_hyperparameter_is_refused_in_its_sympy_spelling_too():
 
 
 def test_a_hyperparameter_that_is_not_a_number_names_its_type():
-    registry.initialize()
 
     with pytest.raises(TypeError, match=r"alpha \(str\) cannot be converted"):
         MGFPrior.from_registry("gamma", params={"alpha": "two", "beta": 3.0})
+
+
+# ==========================================================================
+# Moments close to the bound, and the kernels at t = 0
+# ==========================================================================
+
+
+# The guard admits any order strictly below `max_finite_moment`. At the origin
+# there is no `e^{t theta}` to force decay, so the integrand is `theta^a p(theta)`,
+# which for a heavy-tailed prior falls off only as a power of theta.
+
+
+@pytest.mark.parametrize("order", [1.5, 1.9, 1.99, 1.999])
+def test_moments_near_the_bound_are_accurate_at_the_origin(order):
+    """An order the guard admits must be computed: `E[Theta^a] = 2 / (2 - a)` here."""
+    prior = registry_prior("pareto", alpha=2.0, xi=1.0)
+    exact = np.log(2.0 / (2.0 - order))
+
+    log_abs, sign = mgfDerivative(order, prior, method="auto", t=0.0, log=True)
+
+    assert sign == 1
+    assert log_abs == pytest.approx(exact, rel=1e-12)
+
+
+@pytest.mark.parametrize("order", [1.5, 1.9, 1.99])
+def test_the_grid_route_refuses_at_the_origin_rather_than_losing_the_tail(order):
+    """Both fractional kernels integrate `M^{(n+1)}`, which is infinite here.
+
+    At `t = 0` it is `E[Theta^{n+1}]`, and for Pareto(alpha=2) every order here has
+    `floor(order) + 1 = 2`. The grid would cut off a tail that it cannot estimate.
+    """
+    prior = registry_prior("pareto", alpha=2.0, xi=1.0)
+
+    with pytest.raises(ValueError, match=r"M\^\(2\)\(0\)"):
+        mgfDerivative(order, prior, method="scipy", t=0.0, log=True)
+
+
+@pytest.mark.parametrize("order", [1.5, 1.9, 1.99])
+def test_the_routes_that_can_reach_that_tail_still_do(order):
+    """The refusal above is about the route. The moment itself is finite: `2/(2-a)`."""
+    prior = registry_prior("pareto", alpha=2.0, xi=1.0)
+    exact = np.log(2.0 / (2.0 - order))
+
+    for method in ("auto", "mpmath"):
+        log_abs, sign = mgfDerivative(order, prior, method=method, t=0.0, log=True)
+        assert sign == 1
+        assert log_abs == pytest.approx(exact, rel=1e-12), method
+
+
+@pytest.mark.parametrize(
+    ("prior_name", "params"),
+    [("gamma", {"alpha": 2.0, "beta": 3.0}), ("uniform", {"a": 0.5, "b": 2.0})],
+)
+@pytest.mark.parametrize("order", [1.5, 2.5])
+def test_the_tail_correction_is_inert_for_a_light_tailed_prior(
+    prior_name, params, order
+):
+    """The tail that the default route adds is zero where all moments are finite."""
+    mp.mp.dps = 40
+    prior = registry_prior(prior_name, **params)
+
+    if prior_name == "gamma":
+        reference = float(
+            mp.log(mp.gamma(2 + mp.mpf(order)) / mp.gamma(2) / mp.mpf(3) ** order)
+        )
+    else:
+        reference = float(
+            mp.log(mp.quad(lambda th: th ** mp.mpf(order) / mp.mpf("1.5"), [0.5, 2]))
+        )
+
+    log_abs, _ = mgfDerivative(order, prior, method="auto", t=0.0, log=True)
+
+    assert log_abs == pytest.approx(reference, rel=1e-12)
+
+
+def test_a_prior_without_a_symbolic_mgf_is_not_blamed_for_a_singularity():
+    """It has no expression to be singular, so the check at the origin passes it on.
+
+    Such a prior cannot use a differentiating route at any `t`, and the route itself
+    reports that.
+    """
+    from jumufraktiv.derivativeDispatch import (
+        _check_fractional_kernel_at_origin,
+        _kernel_derivative_at_origin,
+    )
+
+    prior = MGFPrior(
+        mgf_backend=lambda x, xp=np, **p: xp.exp(x),
+        pdf_backend=lambda x, xp=np, **p: xp.exp(-x),
+    ).as_MGFPrior()
+
+    assert _kernel_derivative_at_origin(1.5, prior) is None
+    _check_fractional_kernel_at_origin(1.5, prior, 0.0, "scipy")

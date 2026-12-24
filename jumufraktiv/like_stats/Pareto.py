@@ -77,7 +77,7 @@ def readyPareto(
     scale : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known scale parameter(s) σ. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -98,7 +98,7 @@ def readyPareto(
     # log_c = -Σ log(y_i)
     log_c = -np.sum(np.log(data_vals))
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Pareto")
@@ -127,6 +127,11 @@ def eachPareto(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyPareto`.
     """
     data_vals, scale_vals = _inputs(data, scale)
     n = len(data_vals)

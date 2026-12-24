@@ -13,8 +13,8 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import registry_prior
 
-from jumufraktiv import registry
 from jumufraktiv.derivativeDispatch import (
     mgfDerivative,
     mgfDerivative_fractional,
@@ -29,17 +29,12 @@ INTEGER_METHODS = ["symbolic", "bell", "jax"]
 FRACTIONAL_METHODS = ["scipy", "mpmath"]
 
 
-def _prior(name, **params):
-    registry.initialize()
-    return MGFPrior.from_registry(name, params=params)
-
-
 def _gamma(alpha=2.0, beta=3.0):
-    return _prior("gamma", alpha=alpha, beta=beta)
+    return registry_prior("gamma", alpha=alpha, beta=beta)
 
 
 def _uniform(a=0.5, b=2.0):
-    return _prior("uniform", a=a, b=b)
+    return registry_prior("uniform", a=a, b=b)
 
 
 def _gamma_log(order, t_value, alpha=2.0, beta=3.0, u=None):
@@ -104,7 +99,7 @@ def test_an_order_that_is_not_finite_is_refused(order):
 
 def test_a_heavy_tailed_prior_diverges_above_the_origin():
     """Pareto(2.5, 1.2) has a finite mean and no MGF at any positive t."""
-    prior = _prior("pareto", alpha=2.5, xi=1.2)
+    prior = registry_prior("pareto", alpha=2.5, xi=1.2)
 
     with pytest.raises(ValueError, match="diverges at t = 1e-09"):
         mgfDerivative(1, prior, t=1e-9)
@@ -596,7 +591,7 @@ def test_a_warning_made_an_error_does_not_disable_the_cancellation_guard():
 def test_nothing_lies_below_the_start_of_the_support(name, params, edge, method):
     log_abs, _ = mgfDerivative(
         2,
-        _prior(name, **params),
+        registry_prior(name, **params),
         method=method,
         t=-1.0,
         u=[edge, edge + 0.5],
@@ -609,11 +604,11 @@ def test_nothing_lies_below_the_start_of_the_support(name, params, edge, method)
 @pytest.mark.parametrize("t_value", [None, -1.0])
 def test_a_free_symbol_as_the_order_is_refused(t_value):
     with pytest.raises(NotImplementedError, match="n"):
-        mgfDerivative(sp.Symbol("n"), _prior("gamma", alpha=2.0, beta=3.0), t=t_value)
+        mgfDerivative(sp.Symbol("n"), registry_prior("gamma"), t=t_value)
 
 
 @pytest.mark.parametrize("method", ["auto", "symbolic"])
 def test_a_symbolic_number_is_checked_like_a_number(method):
-    prior = _prior("pareto", alpha=2.5, xi=1.0)
+    prior = registry_prior("pareto", alpha=2.5, xi=1.0)
     with pytest.raises(ValueError, match=r"does not exist|exists only"):
         mgfDerivative(sp.Integer(3), prior, method=method, t=0.0)

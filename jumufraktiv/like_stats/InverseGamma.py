@@ -64,7 +64,7 @@ def readyInverseGamma(
     shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known shape parameter(s) α. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -106,11 +106,17 @@ def eachInverseGamma(
         Observed values (must be positive).
     shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known shape parameter(s) α. If scalar, recycled; if vector, same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyInverseGamma`.
     """
     data_vals, shape_vals = _inputs(data, shape)
 

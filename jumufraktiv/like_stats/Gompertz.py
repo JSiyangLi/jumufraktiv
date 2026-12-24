@@ -49,7 +49,7 @@ def readyGompertz(
     **kwargs,
 ) -> dict[str, float | int]:
     """
-    Compute sufficient statistics for a Gompertz likelihood with known scale.
+    Compute sufficient statistics for a Gompertz likelihood with known rate.
 
     The likelihood (in terms of shape θ) is:
         L(θ; y) = β * exp(β*y) * θ * exp(-θ * (exp(β*y) - 1))
@@ -64,9 +64,9 @@ def readyGompertz(
     data : pandas DataFrame (1-column), pandas Series, or array-like
         Observed values (must be positive).
     scale : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known scale parameter(s) β. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+        Known rate(s) β, in units of 1/y. If scalar, it is recycled to match
+        length of data. If vector, must have same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -87,7 +87,7 @@ def readyGompertz(
     # log_c = Σ log(β_i) + Σ β_i * y_i
     log_c = np.sum(np.log(scale_vals)) + np.sum(scale_vals * data_vals)
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Gompertz")
@@ -99,7 +99,7 @@ def eachGompertz(
     """
     Compute per-element sufficient statistics for a Gompertz likelihood.
 
-    For each observation y_i and known scale β_i:
+    For each observation y_i and known rate β_i:
         a_i = 1
         b_i = exp(β_i * y_i) - 1
         log_c_i = log(β_i) + β_i * y_i
@@ -109,13 +109,19 @@ def eachGompertz(
     data : pandas DataFrame (1-column), pandas Series, or array-like
         Observed values (must be positive).
     scale : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known scale parameter(s) β. If scalar, recycled; if vector, same length as data.
+        Known rate(s) β, in units of 1/y. If scalar, recycled; if vector, same
+        length as data.
     **kwargs : additional arguments (ignored).
 
     Returns
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyGompertz`.
     """
     data_vals, scale_vals = _inputs(data, scale)
     n = len(data_vals)

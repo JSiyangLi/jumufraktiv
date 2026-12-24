@@ -13,9 +13,8 @@ quadrature over the fractional-integral kernel.
 
 Why this route exists
 ---------------------
-**The integrand here is positive.** It therefore cannot suffer cancellation,
-and that is not a marginal improvement — it is the difference between a correct
-answer and a wrong one for priors whose CGF derivatives alternate in sign.
+**The integrand here is positive**, so it cannot cancel. For a prior whose CGF
+derivatives alternate in sign, a differentiated MGF does.
 
 Measured against a Uniform(0.5, 2) prior at ``t = -1``, with an mpmath oracle at
 80 digits as the reference:
@@ -23,17 +22,17 @@ Measured against a Uniform(0.5, 2) prior at ``t = -1``, with an mpmath oracle at
 ======  ======================  ====================
 order   differentiated MGF      this route (float64)
 ======  ======================  ====================
-12      2.0e-10                 6.1e-17
+12      2.2e-10                 6.0e-17
 20      1.8e-02                 1.9e-16
-30      4.5e+08, wrong sign     2.0e-15
+30      5.4e+09                 2.0e-15
 100     --                      2.0e-15
 ======  ======================  ====================
 
-The middle column is the symbolic derivative evaluated in float64, which loses
-25--26 digits to cancellation at these orders. ``method="bell"``, ``"mpmath"``
-and, for the registry's priors, ``"jax"`` avoid the loss with more digits or a
-rearranged MGF, and take seconds to minutes. This route never forms the
-cancelling terms.
+The middle column is the symbolic derivative evaluated in float64, whose terms
+cancel through 7 digits at order 12 and through more than 25 at order 30.
+``method="bell"``, ``"mpmath"`` and, for the registry's priors, ``"jax"`` avoid
+the loss with more digits or a rearranged MGF, and take seconds to minutes. This
+route never forms the cancelling terms.
 
 How it integrates
 -----------------
@@ -52,9 +51,8 @@ prior supplies a density -- which is always, since :class:`MGFPrior` refuses
 to construct without one in both its symbolic and its backend mode. An explicit
 ``method=`` is never diverted.
 
-The qualifier "numeric evaluation" is load-bearing. With ``t=None`` the caller
-is asking for a *representation*, and only a differentiating backend can build
-one before an evaluation point is known, so ``auto`` must not be diverted then.
+With ``t=None`` the caller asks for an expression, which only a differentiating
+backend can build, so ``auto`` is not diverted then.
 
 :func:`expectation_is_available` reports whether a prior can use this route, so
 callers can decide rather than fail.

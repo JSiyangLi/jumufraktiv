@@ -15,11 +15,13 @@ rather than being left implicit in behaviour tests.
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import registry_prior
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from conftest import BETA, gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative
+from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.symbols import t as t_sym
 
 # Symbolic differentiation is not fast; keep the example budget small and drop
@@ -59,8 +61,7 @@ class TestSymbolNumericPrinciple:
         assert isinstance(float(log_abs), float)
         assert int(sign) in (-1, 1)
 
-    # A symbolic *order* should also return an Expr, but that path is currently
-    # unreachable; see test_known_broken.py::test_symbolic_order_returns_expression.
+    # A symbolic *order* is refused; see test_symbolic_correctness.py.
 
     def test_return_type_is_independent_of_backend(self, gamma_prior):
         """Two backends given the same resolved point must agree on return type."""
@@ -160,3 +161,59 @@ class TestTupleVectorisationPrinciple:
     def test_incomplete_requires_u(self, gamma_prior):
         with pytest.raises(ValueError, match="u must be provided"):
             mgfDerivative(1, gamma_prior, method="symbolic", t=-1.0, complete=False)
+
+
+# ==========================================================================
+# Where the log principle returns a pair
+# ==========================================================================
+
+
+def test_a_pair_is_returned_exactly_where_the_quantity_can_be_negative(
+    poisson_posterior,
+):
+    """`(log_abs, sign)` is returned if and only if the quantity is signed.
+
+    `Theta > 0`, so `D^a M(t) = E[Theta^a e^{t Theta}] > 0`, and an evidence, density,
+    CDF, MGF, predictive or raw moment built from it is positive too. A central
+    moment of odd order can be negative.
+    """
+    unsigned = {
+        "evidence": poisson_posterior.evidence(),
+        "post_density": poisson_posterior.post_density(1.0),
+        "post_cdf": poisson_posterior.post_cdf(1.0),
+        "post_mgf": poisson_posterior.post_mgf(-1.0),
+        "post_predictive": poisson_posterior.post_predictive([2.0]),
+        "post_raw_moment": poisson_posterior.post_raw_moment(2),
+    }
+    for name, value in unsigned.items():
+        assert not isinstance(value, tuple), f"{name} returned a pair"
+        assert np.isfinite(float(value)), f"{name} was not a finite log"
+
+    log_abs, sign = poisson_posterior.post_central_moment(2)
+    assert np.isfinite(log_abs)
+    assert sign in (-1, 1)
+
+
+def test_the_signed_moment_really_can_be_negative():
+    """A Uniform(0.5, 2) prior with Poisson counts gives a left-skewed posterior.
+
+    The counts push it against the upper end, and `mu_3 = -0.0219`.
+    """
+    prior = registry_prior("uniform")
+    post = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
+
+    log_abs, sign = post.post_central_moment(3)
+
+    assert sign == -1
+    assert -float(np.exp(log_abs)) == pytest.approx(-0.0219, abs=1e-3)
+
+
+def test_a_negative_evidence_raises_rather_than_returning_a_sign(gamma_prior):
+    """`_store_result` refuses a negative derivative at `t = -b`.
+
+    That refusal is what makes the sign of the evidence redundant.
+    """
+    post = MGFDerivative(gamma_prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
+
+    with pytest.raises(ValueError, match="negative"):
+        post._store_result((0.5, -1))

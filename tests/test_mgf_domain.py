@@ -40,7 +40,6 @@ DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, 6.0, 3.0
 
 
 def _posterior(name, method="auto"):
-    registry.initialize()
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
     return MGFDerivative(
         prior, data=DATA, likelihood="poisson", scale=SCALE, method=method
@@ -54,7 +53,6 @@ def test_every_registry_prior_declares_where_its_mgf_converges(name):
     Inheriting the default means "no `r` is ever refused", which is right for a
     bounded support and wrong for every heavy tail.
     """
-    registry.initialize()
     spec = registry.get_prior(name)(PRIOR_PARAMS[name])
 
     assert "mgf_finite_below" in spec, (
@@ -190,7 +188,6 @@ def test_a_moment_below_the_bound_is_still_admitted_at_the_origin():
     makes the derivative order 1 -- is fine at the origin. Refusing it would be
     the over-correction.
     """
-    registry.initialize()
     prior = MGFPrior.from_registry("pareto", params={"alpha": 2.0, "xi": 1.0})
     post = MGFDerivative(prior, data=[1], likelihood="poisson", scale=1.0)
 

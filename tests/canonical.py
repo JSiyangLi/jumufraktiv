@@ -17,6 +17,7 @@ registry read it, so a prior added to the registry is added to one table.
 
 import sympy as sp
 
+from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbols import param, t, theta
 
 #: Prior:      theta ~ Gamma(shape=ALPHA, rate=BETA)
@@ -40,6 +41,11 @@ PRIOR_PARAMS = {
     "pareto": {"alpha": 2.5, "xi": 1.0},
     "uniform": {"a": 0.5, "b": 2.0},
 }
+
+
+def registry_prior(name, **params):
+    """A registry prior, at `PRIOR_PARAMS` unless hyperparameters are given."""
+    return MGFPrior.from_registry(name, params=params or PRIOR_PARAMS[name])
 
 
 def gamma_expressions():

@@ -20,45 +20,27 @@ integer orders too: two thirds of the backend matrix, none of it reachable
 through the public class.
 """
 
-import functools
 import warnings
 
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import gamma_expressions, registry_prior
+from likelihood_reference import KNOWN
 
 from conftest import gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative, resolve_backend
 from jumufraktiv.MGFDerivative_class import MGFDerivative
-
-#: Known parameters per likelihood, chosen so that `a` is fractional wherever
-#: the likelihood can produce a fractional `a` at all.
-KNOWN = {
-    "poisson": {"scale": 1.0},
-    "gamma": {"shape": 2.5},
-    "inverse gamma": {"shape": 1.5},
-    "laplace": {"mean": 0.0},
-    "normal": {"mean": 0.0},
-    "levy": {"location": 0.0},
-    "weibull": {"rho": 2.0},
-    "burrxii": {"known_shape": 1.5},
-    "pareto": {"scale": 0.5},
-    "dagum": {"r": 1.5, "s": 1.0},
-    "gompertz": {"scale": 1.0},
-    "rayleigh": {},
-    "maxwell-boltzmann": {},
-    "halfnormal": {},
-}
+from jumufraktiv.MGFPrior_class import MGFPrior
 
 DATA = [1.0, 2.0, 3.0]
 COUNTS = [1, 2, 3]
 
-#: The six likelihoods whose `a` is not an integer at n = 3. Every one of them
-#: raised at construction before this PR.
+#: The six likelihoods whose `a` is not an integer at n = 3.
 FRACTIONAL = [
-    "gamma",  # a = sum(shape_i) = 7.5
+    "gamma",  # a = sum(shape_i) = 6.9
     "halfnormal",  # a = n/2 = 1.5
-    "inverse gamma",  # a = sum(shape_i) = 4.5
+    "inverse gamma",  # a = sum(shape_i) = 5.1
     "levy",  # a = n/2 = 1.5
     "maxwell-boltzmann",  # a = 1.5n = 4.5
     "normal",  # a = n/2 = 1.5
@@ -85,20 +67,12 @@ def _build(name, **kwargs):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             _POSTERIORS[key] = MGFDerivative(
-                gamma_prior_spec(),
+                registry_prior("gamma"),
                 data=_data_for(name),
                 likelihood=name,
-                **KNOWN[name],
-                **kwargs,
+                **{**KNOWN[name], **kwargs},
             )
     return _POSTERIORS[key]
-
-
-@functools.cache
-def gamma_prior_spec():
-    from jumufraktiv.MGFPrior_class import MGFPrior
-
-    return MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
 
 
 # ==========================================================================
@@ -236,13 +210,7 @@ class TestConstruction:
     def test_evidence_matches_the_closed_form(self, name):
         """`log p(y) = log_c + log D^a M(-b)`, with the Gamma MGF known exactly.
 
-        Every likelihood is held to the same tolerance. `maxwell-boltzmann`
-        used to be excepted at `1e-4`, because it lands at `a = 4.5, t = -14`
-        and the adaptive kernel's truncation stopped short there. PR 6b
-        replaced that kernel and the case now agrees to 1.6e-14, so the
-        exception was four orders of magnitude looser than the *worst* result
-        it was covering — a test that would no longer have noticed the defect
-        coming back, let alone a smaller one.
+        Every likelihood is held to the same tolerance.
         """
         post = _build(name)
         expected = post.log_c + gamma_mgf_derivative_log(post.a, -post.b)
@@ -256,7 +224,7 @@ class TestConstruction:
         The backend matrix called the integer row "works today"; that was true
         of `mgfDerivative` and false of the public class.
         """
-        post = _build("poisson", method=method)
+        post = _build("poisson", scale=1.0, method=method)
 
         assert post.evidence() == pytest.approx(-6.0965964652, rel=1e-8)
 
@@ -413,7 +381,7 @@ class TestDeferral:
         updated = post.update([1.0], likelihood="halfnormal", method="auto")
 
         one_shot = MGFDerivative(
-            gamma_prior_spec(), data=[1.0, 2.0, 3.0, 1.0], likelihood="halfnormal"
+            registry_prior("gamma"), data=[1.0, 2.0, 3.0, 1.0], likelihood="halfnormal"
         )
 
         assert post.evidence() + updated.evidence() == pytest.approx(
@@ -435,11 +403,11 @@ class TestUpdateGuard:
         on precisely the posteriors that could update, while `method='auto'`
         went through and returned the right answer.
         """
-        staged = _build("poisson", method=method)
+        staged = _build("poisson", scale=1.0, method=method)
         updated = staged.update([4], likelihood="poisson", scale=1.0)
 
         one_shot = MGFDerivative(
-            gamma_prior_spec(), data=[1, 2, 3, 4], likelihood="poisson", scale=1.0
+            registry_prior("gamma"), data=[1, 2, 3, 4], likelihood="poisson", scale=1.0
         )
 
         assert staged.evidence() + updated.evidence() == pytest.approx(
@@ -488,7 +456,7 @@ class TestUpdateGuard:
 @pytest.mark.slow
 def test_backends_agree_on_a_fractional_order():
     """`scipy` and `mpmath` are independent implementations of the same integral."""
-    prior = gamma_prior_spec()
+    prior = registry_prior("gamma")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         scipy_log = mgfDerivative(1.5, prior, method="scipy", t=-1.0, log=True)[0]
@@ -532,12 +500,6 @@ class TestAutoUsesTheExpectationRoute:
 
         return float(mp.log(mp.quad(integrand, [lo, hi])))
 
-    @staticmethod
-    def _uniform_prior():
-        from jumufraktiv.MGFPrior_class import MGFPrior
-
-        return MGFPrior.from_registry("uniform", params={"a": 0.5, "b": 2.0})
-
     @pytest.mark.parametrize("data", [[1, 2, 3], [8, 9, 10], [20, 20, 20]])
     def test_the_class_matches_the_oracle_for_an_alternating_cgf(self, data):
         """Poisson counts summing to 27 and 60 are ordinary, not contrived.
@@ -547,7 +509,7 @@ class TestAutoUsesTheExpectationRoute:
         not construct a posterior the dispatcher computes to 2.4e-16.
         """
         post = MGFDerivative(
-            self._uniform_prior(), data=data, likelihood="poisson", scale=1.0
+            registry_prior("uniform"), data=data, likelihood="poisson", scale=1.0
         )
         expected = self._uniform_oracle(float(post.a), -float(post.b))
 
@@ -564,7 +526,7 @@ class TestAutoUsesTheExpectationRoute:
 
         def posterior(data):
             return MGFDerivative(
-                self._uniform_prior(),
+                registry_prior("uniform"),
                 data=data,
                 likelihood="poisson",
                 scale=1.0,
@@ -600,16 +562,7 @@ class TestAutoUsesTheExpectationRoute:
         symbolic, but because the *answer* is. `_deriv_is_bound` is what
         records that.
         """
-        from test_symbolic_correctness import _gamma_mgf, _gamma_pdf
-
-        from jumufraktiv.MGFPrior_class import MGFPrior
-
-        prior = MGFPrior(
-            name="gamma_symbolic",
-            mgf_sym=_gamma_mgf(),
-            pdf_sym=_gamma_pdf(),
-            params={},
-        ).as_MGFPrior()
+        prior = MGFPrior(**gamma_expressions(), params={}).as_MGFPrior()
         post = MGFDerivative(
             prior, data=[1, 2, 3], likelihood="poisson", scale=1.0, method="symbolic"
         )

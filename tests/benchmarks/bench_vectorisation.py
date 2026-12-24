@@ -1,4 +1,4 @@
-"""Reproducible cost measurements for the vectorisation work (audit PR 9).
+"""Reproducible cost measurements for the vectorisation work.
 
 Run directly. Pytest does not collect it: the filename does not match
 `test_*.py`, so it sits under `tests/` without joining the suite. Timings do

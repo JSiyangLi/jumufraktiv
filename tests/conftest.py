@@ -7,6 +7,7 @@ is a Gamma with known parameters. That lets most of the suite assert
 correctness rather than merely pinning current behaviour.
 """
 
+import mpmath as mp
 import numpy as np
 import pytest
 
@@ -20,30 +21,35 @@ from canonical import POISSON_SCALE as POISSON_SCALE
 from canonical import POST_RATE as POST_RATE
 from canonical import POST_SHAPE as POST_SHAPE
 from canonical import PRIOR_PARAMS as PRIOR_PARAMS
+from canonical import registry_prior
 from scipy.special import gammaln
 
 from jumufraktiv import registry
 from jumufraktiv.MGFDerivative_class import MGFDerivative
-from jumufraktiv.MGFPrior_class import MGFPrior
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _initialised_registry():
     """Populate the prior registry once for the whole session.
 
-    Not because ``MGFPrior.from_registry`` needs it -- it routes through
-    ``get_prior``, which calls ``initialize()`` itself, and that defect was
-    repaired long ago. This is for the tests that read ``PRIOR_REGISTRY`` or
-    call ``list_priors()`` *without* building a prior first, which would
-    otherwise see an empty registry and pass or fail on collection order.
+    ``MGFPrior.from_registry`` loads it as well. This is for the tests that read
+    ``PRIOR_REGISTRY`` without building a prior first, which would otherwise see
+    an empty registry and pass or fail on collection order.
     """
     registry.initialize()
+
+
+@pytest.fixture(autouse=True)
+def _restore_mpmath_precision():
+    """Undo a test's change to mpmath's global precision."""
+    with mp.workdps(mp.mp.dps):
+        yield
 
 
 @pytest.fixture
 def gamma_prior():
     """A Gamma(ALPHA, BETA) prior built through the registry."""
-    return MGFPrior.from_registry("gamma", params={"alpha": ALPHA, "beta": BETA})
+    return registry_prior("gamma", alpha=ALPHA, beta=BETA)
 
 
 @pytest.fixture

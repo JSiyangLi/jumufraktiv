@@ -395,7 +395,7 @@ def integerDeriv_numeric_bell(
     cgf_mode = cgf_mode.lower()
     valid_modes = {"auto", "symbolic", "jet", "grad"}
     if cgf_mode not in valid_modes:
-        raise ValueError(f"Invalid cgf_mode. Must be one of {valid_modes}.")
+        raise ValueError(f"Invalid cgf_mode. Must be one of {sorted(valid_modes)}.")
 
     # ------------------------------------------------------------
     # 1. Broadcast t and u to a common batch shape
@@ -409,7 +409,7 @@ def integerDeriv_numeric_bell(
         t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u, dtype=float))
         u_flat = u_arr.ravel()
     batch_shape, t_flat = t_arr.shape, t_arr.ravel()
-    n_points = t_flat.size
+    points = (t_flat,) if complete else (t_flat, u_flat)
 
     # ------------------------------------------------------------
     # 2. Select symbolic expression and numeric function
@@ -426,11 +426,7 @@ def integerDeriv_numeric_bell(
         if cgf_func is None:
             raise ValueError("Prior does not provide cgf_jax for numeric path.")
     else:
-        if prior.imgf_sym is not None:
-            cgf_expr = sp.log(prior.imgf_sym)
-        else:
-            cgf_expr = None
-            logger.debug("Prior has no imgf_sym; taking the numeric (JAX) path.")
+        cgf_expr = None if prior.imgf_sym is None else sp.log(prior.imgf_sym)
         if prior.logimgf_jax is not None:
             cgf_func = prior.logimgf_jax
         elif prior.imgf_jax is not None:
@@ -442,13 +438,8 @@ def integerDeriv_numeric_bell(
 
     # ---- Handle order 0 ----
     if order == 0:
-        if complete:
-            cgf_vals = np.array([cgf_func(t_flat[i]) for i in range(n_points)])
-        else:
-            cgf_vals = np.array(
-                [cgf_func(t_flat[i], u_flat[i]) for i in range(n_points)]
-            )
-        return _in_batch_shape(cgf_vals, np.ones(n_points, dtype=int), batch_shape)
+        cgf_vals = np.array([cgf_func(*point) for point in zip(*points, strict=True)])
+        return _in_batch_shape(cgf_vals, np.ones(t_flat.size, dtype=int), batch_shape)
 
     # ------------------------------------------------------------
     # 3. Extract symbol 't' (and 'u' for symbolic)
@@ -469,20 +460,15 @@ def integerDeriv_numeric_bell(
     # ------------------------------------------------------------
     # 4. Decision: symbolic vs numeric
     # ------------------------------------------------------------
-    if cgf_mode == "symbolic":
-        use_symbolic = True
-    elif cgf_mode in ("jet", "grad"):
-        use_symbolic = False
-        logger.debug("cgf_mode=%r forces the numeric (JAX) path.", cgf_mode)
+    if cgf_mode == "auto":
+        use_symbolic = cgf_expr is not None and suggest_symbolic(cgf_expr, t_sym, order)
     else:
-        if cgf_expr is not None:
-            use_symbolic = suggest_symbolic(cgf_expr, t_sym, order)
-            logger.debug(
-                "Chose the %s path.", "symbolic" if use_symbolic else "numeric (JAX)"
-            )
-        else:
-            use_symbolic = False
-            logger.debug("No symbolic CGF available; taking the numeric (JAX) path.")
+        use_symbolic = cgf_mode == "symbolic"
+    logger.debug(
+        "cgf_mode=%r: taking the %s path.",
+        cgf_mode,
+        "symbolic" if use_symbolic else "numeric (JAX)",
+    )
 
     # ------------------------------------------------------------
     # 5. Symbolic path (iterate over points)
@@ -499,12 +485,9 @@ def integerDeriv_numeric_bell(
         # large terms at small t. Many digits recover it, if the coefficients
         # carry them through the differentiation.
         cgf_expr_num = widen_floats(cgf_expr_num, _CUMULANT_DIGITS[-1])
-        symbols, points = (t_sym,), (t_flat,)
-        if not complete:
-            symbols, points = (t_sym, u_sym), (t_flat, u_flat)
+        symbols = (t_sym,) if complete else (t_sym, u_sym)
 
-        logv_list = []
-        vsign_list = []
+        cumulants = []
         start_time = time.time()
 
         for k in range(1, order + 1):
@@ -514,25 +497,18 @@ def integerDeriv_numeric_bell(
                 )
 
             deriv_expr = cached_diff(cgf_expr_num, t_sym, k)
+            cumulants.append(_evaluate_exactly(deriv_expr, symbols, points))
 
-            vals_k = _evaluate_exactly(deriv_expr, symbols, points)
-            with np.errstate(divide="ignore"):
-                logv_list.append(np.log(np.abs(vals_k)))
-            vsign_list.append(np.where(vals_k >= 0, 1, -1))
-
-        logv = np.stack(logv_list, axis=0)
-        vsign = np.stack(vsign_list, axis=0)
-
-        # Evaluate CGF using pre-substituted expression
+        values = np.stack(cumulants)
+        with np.errstate(divide="ignore"):
+            logv = np.log(np.abs(values))
         cgf_t = _evaluate_exactly(cgf_expr_num, symbols, points)
-
-        log_abs, sign = _combine_cumulants(cgf_t, logv, vsign)
+        log_abs, sign = _combine_cumulants(cgf_t, logv, np.where(values >= 0, 1, -1))
 
     # ------------------------------------------------------------
     # 6. Numeric (JAX) path -- tuple-vectorised, no Python loops
     # ------------------------------------------------------------
     else:
-        logger.debug("Evaluating on the tuple-vectorised JAX path.")
         log_abs, sign = derivative_from_cgf(cgf_func, t_flat, u_flat, order, cgf_mode)
 
     return _in_batch_shape(log_abs, sign, batch_shape)

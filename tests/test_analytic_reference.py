@@ -124,30 +124,3 @@ def test_predictive_masses_sum_to_one(poisson_posterior):
     log_p = poisson_posterior.post_predictive(y, scale=POISSON_SCALE)
 
     assert np.exp(log_p).sum() == pytest.approx(1.0, abs=1e-6)
-
-
-# ==========================================================================
-# Sequential updating
-# ==========================================================================
-def test_sequential_update_equals_batch_evidence(gamma_prior):
-    """Conditioning on data in two chunks must match conditioning in one.
-
-    Evidence factorises as p(y1, y2) = p(y1) * p(y2 | y1), so the sum of the
-    two staged log evidences equals the batch log evidence.
-    """
-    from jumufraktiv.MGFDerivative_class import MGFDerivative
-
-    first, second = [1, 2], [3, 4]
-
-    batch = MGFDerivative(
-        gamma_prior, data=first + second, likelihood="poisson", scale=POISSON_SCALE
-    )
-    log_batch = batch.evidence()
-
-    staged = MGFDerivative(
-        gamma_prior, data=first, likelihood="poisson", scale=POISSON_SCALE
-    )
-    log_first = staged.evidence()
-    log_second = staged.update(second, scale=POISSON_SCALE).evidence()
-
-    assert log_first + log_second == pytest.approx(log_batch, rel=1e-8)

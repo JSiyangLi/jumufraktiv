@@ -35,6 +35,16 @@ import sympy as sp
 from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+def _inputs(data):
+    """Read the observations and check them; the result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    if np.any(data_vals <= 0):
+        raise ValueError(
+            "data values must be positive for Maxwell-Boltzmann likelihood."
+        )
+    return data_vals
+
+
 @_finite_statistics("Maxwell-Boltzmann")
 def readyMaxwellBoltzmann(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
@@ -54,7 +64,7 @@ def readyMaxwellBoltzmann(
     ----------
     data : pandas DataFrame (1-column), pandas Series, or array-like
         Observed values (must be positive).
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -66,15 +76,8 @@ def readyMaxwellBoltzmann(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _sample(data)
+    data_vals = _inputs(data)
     n = len(data_vals)
-
-    # ---- 2. Check positivity ----
-    if np.any(data_vals <= 0):
-        raise ValueError(
-            "data values must be positive for Maxwell-Boltzmann likelihood."
-        )
 
     # ---- Compute sufficient statistics ----
     a = 1.5 * n
@@ -84,7 +87,7 @@ def readyMaxwellBoltzmann(
         np.log(data_vals)
     )
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Maxwell-Boltzmann")
@@ -109,14 +112,14 @@ def eachMaxwellBoltzmann(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
-    """
-    data_vals = _sample(data)
-    n = len(data_vals)
 
-    if np.any(data_vals <= 0):
-        raise ValueError(
-            "data values must be positive for Maxwell-Boltzmann likelihood."
-        )
+    Raises
+    ------
+    ValueError
+        As :func:`readyMaxwellBoltzmann`.
+    """
+    data_vals = _inputs(data)
+    n = len(data_vals)
 
     a_vals = np.full(n, 1.5)
     b_vals = data_vals**2

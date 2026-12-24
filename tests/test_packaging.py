@@ -45,8 +45,13 @@ SDIST_EXAMPLES = [
     "jumufraktiv/data/ngc2516/README.md",
 ]
 
-#: Without these two the other twenty-six test files cannot even be collected.
-SDIST_TEST_HARNESS = ["conftest.py", "tests/conftest.py", "tests/canonical.py"]
+#: Modules the test files import. Without them the suite cannot be collected.
+SDIST_TEST_HARNESS = [
+    "conftest.py",
+    "tests/conftest.py",
+    "tests/canonical.py",
+    "tests/likelihood_reference.py",
+]
 
 
 @pytest.fixture(scope="module")

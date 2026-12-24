@@ -45,13 +45,13 @@ Examples
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 
-from jumufraktiv.registry import PRIOR_REGISTRY, get_prior
+from jumufraktiv.registry import _available_priors, get_prior
 from jumufraktiv.special import LAMBDIFY_NAMESPACE
 from jumufraktiv.symbols import substitute_params, t, theta
 
@@ -82,6 +82,85 @@ def _log_density_expression(pdf_sym):
     if isinstance(folded, sp.Piecewise):
         return sp.Piecewise(*((log_of(expr), cond) for expr, cond in folded.args))
     return log_of(folded)
+
+
+def _numeric_hyperparameters(params):
+    """Convert the hyperparameters of a registry prior to finite floats.
+
+    A registry factory freezes a SciPy distribution and evaluates its density
+    numerically. A SymPy object without free symbols is a number and is
+    converted: ``sp.Integer(2)`` arises from ordinary SymPy arithmetic.
+
+    Parameters
+    ----------
+    params : dict
+        Values by name, as given by the caller.
+
+    Returns
+    -------
+    dict
+        The same names, with float values.
+
+    Raises
+    ------
+    TypeError
+        If a value has free symbols or cannot be converted. The message names
+        every such value.
+    ValueError
+        If a value is infinite or nan.
+    """
+    resolved: dict[str, float] = {}
+    free_symbols: list[str] = []
+    not_a_number: list[str] = []
+    not_finite: list[str] = []
+
+    for name, value in params.items():
+        if isinstance(value, sp.Basic) and value.free_symbols:
+            free_symbols.append(name)
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            # `sp.zoo` (complex infinity) has no float at all, and neither
+            # does a string. Both land here rather than in `not_finite`,
+            # which would report them as numbers of the wrong size.
+            not_a_number.append(f"{name} ({type(value).__name__})")
+            continue
+        if not math.isfinite(number):
+            not_finite.append(name)
+            continue
+        resolved[name] = number
+
+    if free_symbols:
+        names = ", ".join(sorted(free_symbols))
+        raise TypeError(
+            f"from_registry() needs numeric hyperparameters; {names} "
+            f"{'is' if len(free_symbols) == 1 else 'are'} symbolic. "
+            "Registry priors compile a numeric density, which a free "
+            "symbol cannot supply. For a prior whose hyperparameters stay "
+            "free, build it directly -- MGFPrior(mgf_sym=..., "
+            "pdf_sym=..., params={}).as_MGFPrior() -- and substitute "
+            "the values later, or pass them through `params` to have them "
+            "resolved."
+        )
+
+    if not_a_number:
+        names = ", ".join(sorted(not_a_number))
+        raise TypeError(
+            f"from_registry() needs numeric hyperparameters; {names} "
+            f"cannot be converted to a float."
+        )
+
+    if not_finite:
+        names = ", ".join(sorted(not_finite))
+        raise ValueError(
+            f"from_registry() needs finite hyperparameters; {names} "
+            f"{'is' if len(not_finite) == 1 else 'are'} not. An infinite "
+            "or undefined hyperparameter builds a density that integrates "
+            "to zero or to nan, and every quantity derived from it "
+            "inherits that silently rather than raising."
+        )
+    return resolved
 
 
 # ============================================================
@@ -127,18 +206,16 @@ class MGFPrior:
     the density, and are worth declaring on a hand-built prior. Without a
     `support` the route scans ``theta`` from 1e-290 to 1e290 for the mass, and
     raises if a density confined to a narrow interval escapes the scan. Without
-    `breakpoints` it can miss a mode or a gap that is narrower than about a tenth
+    `breakpoints` it can miss a mode or a gap that is narrower than about a quarter
     of its own position, with no sign that it did. Such a mode needs a breakpoint
     on it, or one on either side, and a gap one at either end.
 
-    The incomplete MGF is a fourth group and behaves differently again.
-    `imgf`, `logimgf`, their `_jax` counterparts and `imgf_sym`, `logimgf_sym`
-    are *attached* by the registry route only for a prior that has one, rather
-    than declared as fields and left `None`. They are therefore absent rather
-    than empty, so test with `has_iMGF()` instead of reading an attribute that
-    may not exist. Every registry prior has one; a hand-built prior has
-    none, and loses `post_cdf`, `post_quantile`, `post_interval` and
-    `post_sample` with it.
+    The incomplete MGF is a fourth group. `imgf`, `logimgf`, their `_jax`
+    counterparts and `imgf_sym`, `logimgf_sym` are not fields: the registry
+    route sets them, and a hand-built prior has no such attributes. Test with
+    `has_iMGF()` before reading one. The package's own registry priors all have
+    an incomplete MGF. A prior without one has no `post_cdf`, `post_quantile`,
+    `post_interval` or `post_sample`.
 
     Examples
     --------
@@ -184,7 +261,10 @@ class MGFPrior:
     #: Symbolic expression for the density, in `jumufraktiv.symbols.theta`.
     #: Required together with `mgf_sym`. A density is needed in one form or
     #: the other because the default `auto` route computes `E[θ^a e^{tθ}]`
-    #: directly and never reads the MGF.
+    #: directly and never reads the MGF. A density that is zero below or above
+    #: some point has to say so, as a `sympy.Piecewise`: without the condition
+    #: its formula is integrated over every positive `theta`, and the result is
+    #: wrong with no sign of it.
     pdf_sym: sp.Expr | None = None
 
     #: Numeric MGF with signature ``(x, xp, **params)``, where `xp` is the
@@ -207,7 +287,7 @@ class MGFPrior:
     #: domain. Only consulted when the evaluation point is `t = 0`, where
     #: `Dᵃ M(0) = E[Θ^a]` and the moment must exist. Everywhere else (`t < 0`)
     #: the exponential dominates any polynomial and no moment condition is
-    #: needed — see "The operator" in CLAUDE.md.
+    #: needed.
     #:
     #: The bound is **strict**: order `a` is admissible iff `a < max_finite_moment`.
     #: Defaults to infinity, which is correct for any prior with all moments and
@@ -262,6 +342,17 @@ class MGFPrior:
 
     #: `log M(t)`, set by both construction routes.
     cgf_sym: Any = None
+
+    # The functions every compiled prior has, and those of the incomplete MGF.
+    _COMPILED: ClassVar = (
+        "mgf",
+        "cgf",
+        "mgf_jax",
+        "cgf_jax",
+        "pdf_func",
+        "logpdf_func",
+    )
+    _INCOMPLETE: ClassVar = ("imgf", "logimgf", "imgf_jax", "logimgf_jax")
 
     def __post_init__(self):
         """Convert `support` and `breakpoints` to floats and check them."""
@@ -392,42 +483,30 @@ class MGFPrior:
         if self.mgf_backend is not None and self.pdf_backend is not None:
             params = self.params or {}
 
-            def mgp_np(tval):
-                return self.mgf_backend(tval, xp=np, **params)
-
-            def mgf_jax_fn(tval):
-                return self.mgf_backend(tval, xp=jnp, **params)
-
-            self.mgf = mgp_np
-            self.mgf_jax = mgf_jax_fn
-
+            self.mgf = lambda tval: self.mgf_backend(tval, xp=np, **params)
+            self.mgf_jax = lambda tval: self.mgf_backend(tval, xp=jnp, **params)
             self.cgf = lambda tval: np.log(self.mgf(tval))
             self.cgf_jax = lambda tval: jnp.log(self.mgf_jax(tval))
 
-            def pdf_math(x):
+            def pdf(x):
                 return self.pdf_backend(x, xp=np, **params)
 
-            def logpdf_math(x):
+            def logpdf(x):
                 with np.errstate(divide="ignore"):
-                    return np.log(pdf_math(x))
+                    return np.log(pdf(x))
 
-            self.pdf_func = pdf_math
-            self.logpdf_func = logpdf_math
+            self.pdf_func = pdf
+            self.logpdf_func = logpdf
 
             return self
 
         # ----------------------------------------------------
         # ERROR: missing required pairs
         # ----------------------------------------------------
-        if self.mgf_sym is not None and self.pdf_sym is None:
+        if self.mgf_sym is not None or self.pdf_sym is not None:
             raise ValueError("Symbolic mode requires both mgf_sym and pdf_sym.")
-        if self.pdf_sym is not None and self.mgf_sym is None:
-            raise ValueError("Symbolic mode requires both mgf_sym and pdf_sym.")
-        if self.mgf_backend is not None and self.pdf_backend is None:
+        if self.mgf_backend is not None or self.pdf_backend is not None:
             raise ValueError("Backend mode requires both mgf_backend and pdf_backend.")
-        if self.pdf_backend is not None and self.mgf_backend is None:
-            raise ValueError("Backend mode requires both mgf_backend and pdf_backend.")
-
         raise ValueError(
             "Must provide either (mgf_sym, pdf_sym) or (mgf_backend, pdf_backend)."
         )
@@ -491,104 +570,22 @@ class MGFPrior:
         ...     'pareto', params={'alpha':0.5, 'xi':1.0}, simplify=True
         ... )
         """
-        from jumufraktiv.registry import failed_prior_modules
-
-        params = params or {}
-
         # ---------------------------------------------------------
         # Get the factory function and call it
         # ---------------------------------------------------------
-        # `get_prior` initialises the registry, so it must be what the lookup
-        # goes through: reading `PRIOR_REGISTRY` directly fails in a fresh
-        # process unless some other registry function has already run, and
-        # cannot tell a typo from an unpopulated registry. The name is only
-        # read below to list what is available once the lookup has failed.
+        # Through `get_prior`, which loads the registry if nothing has yet.
         try:
             factory = get_prior(prior_name)
         except KeyError as exc:
-            message = (
-                f"Unknown prior '{prior_name}'. Available: {sorted(PRIOR_REGISTRY)}"
-            )
-            failed = failed_prior_modules()
-            if failed:
-                details = "; ".join(
-                    f"{module} ({type(err).__name__}: {err})"
-                    for module, err in sorted(failed.items())
-                )
-                message += (
-                    f". Note that {len(failed)} prior module(s) failed to import, "
-                    f"so priors they define are missing from that list: {details}"
-                )
-            raise ValueError(message) from exc
-
-        # Every registry factory freezes a SciPy distribution and evaluates its
-        # density numerically, so each hyperparameter must be a finite number.
-        # Sort the arguments into the three cases before raising, so a caller
-        # who got two of them wrong hears about both.
-        #
-        # A SymPy object that carries no free symbol IS a number, and is
-        # converted here rather than refused: `sp.Integer(2)` and `sp.Float(2.0)`
-        # arise from ordinary SymPy arithmetic. Converting is what makes them
-        # work everywhere -- passed through unconverted they build an
-        # object-dtype array inside the Pareto factory and fail there with
-        # "Cannot cast array data from dtype('O')", several frames from the
-        # argument at fault.
-        resolved: dict[str, float] = {}
-        free_symbols: list[str] = []
-        not_a_number: list[str] = []
-        not_finite: list[str] = []
-
-        for name, value in params.items():
-            if isinstance(value, sp.Basic) and value.free_symbols:
-                free_symbols.append(name)
-                continue
-            try:
-                number = float(value)
-            except (TypeError, ValueError):
-                # `sp.zoo` (complex infinity) has no float at all, and neither
-                # does a string. Both land here rather than in `not_finite`,
-                # which would report them as numbers of the wrong size.
-                not_a_number.append(f"{name} ({type(value).__name__})")
-                continue
-            if not math.isfinite(number):
-                not_finite.append(name)
-                continue
-            resolved[name] = number
-
-        if free_symbols:
-            names = ", ".join(sorted(free_symbols))
-            raise TypeError(
-                f"from_registry() needs numeric hyperparameters; {names} "
-                f"{'is' if len(free_symbols) == 1 else 'are'} symbolic. "
-                "Registry priors compile a numeric density, which a free "
-                "symbol cannot supply. For a prior whose hyperparameters stay "
-                "free, build it directly -- MGFPrior(mgf_sym=..., "
-                "pdf_sym=..., params={}).as_MGFPrior() -- and substitute "
-                "the values later, or pass them through `params` to have them "
-                "resolved."
-            )
-
-        if not_a_number:
-            names = ", ".join(sorted(not_a_number))
-            raise TypeError(
-                f"from_registry() needs numeric hyperparameters; {names} "
-                f"cannot be converted to a float."
-            )
-
-        if not_finite:
-            names = ", ".join(sorted(not_finite))
             raise ValueError(
-                f"from_registry() needs finite hyperparameters; {names} "
-                f"{'is' if len(not_finite) == 1 else 'are'} not. An infinite "
-                "or undefined hyperparameter builds a density that integrates "
-                "to zero or to nan, and every quantity derived from it "
-                "inherits that silently rather than raising."
-            )
+                f"Unknown prior '{prior_name}'. {_available_priors()}"
+            ) from exc
 
-        spec = factory(resolved)  # <-- this is the make_prior_spec dict
+        params = _numeric_hyperparameters(params or {})
+        spec = factory(params)  # <-- this is the make_prior_spec dict
 
         # ---------------------------------------------------------
-        # Extract symbolic forms from the spec
+        # Symbolic forms
         # ---------------------------------------------------------
         mgf_sym = spec.get("mgf_sym")
         pdf_sym = spec.get("pdf_sym")
@@ -596,36 +593,15 @@ class MGFPrior:
 
         if mgf_sym is None or pdf_sym is None:
             raise ValueError("Registry must contain mgf_sym and pdf_sym")
+        if any(spec.get(name) is None for name in ("mgf", "cgf", "pdf_func")):
+            raise ValueError(
+                "Registry must provide numeric MGF, CGF, and PDF functions."
+            )
 
         if simplify:
             mgf_sym = sp.simplify(mgf_sym)
             pdf_sym = sp.simplify(pdf_sym)
-            imgf_sym = sp.simplify(imgf_sym) if imgf_sym is not None else None
-
-        cgf_sym = sp.log(mgf_sym)
-        logimgf_sym = sp.log(imgf_sym) if imgf_sym is not None else None
-
-        # ---------------------------------------------------------
-        # Extract backend functions from the spec
-        # ---------------------------------------------------------
-        # Math backend
-        mgf_math = spec.get("mgf")
-        cgf_math = spec.get("cgf")
-        pdf_math = spec.get("pdf_func")
-        logpdf_math = spec.get("logpdf_func")
-        imgf_math = spec.get("imgf")
-        logimgf_math = spec.get("logimgf")
-
-        # JAX backend (the spec already contains lambdified jax versions)
-        mgf_jax = spec.get("mgf_jax")
-        cgf_jax = spec.get("cgf_jax")
-        imgf_jax = spec.get("imgf_jax")
-        logimgf_jax = spec.get("logimgf_jax")
-
-        if mgf_math is None or cgf_math is None or pdf_math is None:
-            raise ValueError(
-                "Registry must provide numeric MGF, CGF, and PDF functions."
-            )
+            imgf_sym = None if imgf_sym is None else sp.simplify(imgf_sym)
 
         # ---------------------------------------------------------
         # Build the object using the existing class
@@ -634,33 +610,22 @@ class MGFPrior:
             name=prior_name,
             mgf_sym=mgf_sym,
             pdf_sym=pdf_sym,
-            mgf_backend=None,  # not used
-            pdf_backend=None,  # not used
-            params=resolved,
+            params=params,
+            max_finite_moment=float(spec.get("max_finite_moment", float("inf"))),
+            mgf_finite_below=float(spec.get("mgf_finite_below", float("inf"))),
             support=spec.get("support"),
             breakpoints=spec.get("breakpoints", ()),
         )
 
-        # Directly assign the compiled functions (bypass as_MGFPrior)
-        obj.mgf = mgf_math
-        obj.cgf = cgf_math
-        obj.mgf_jax = mgf_jax
-        obj.cgf_jax = cgf_jax
-        obj.pdf_func = pdf_math
-        obj.logpdf_func = logpdf_math
-        obj.imgf = imgf_math
-        obj.logimgf = logimgf_math
-        obj.imgf_jax = imgf_jax
-        obj.logimgf_jax = logimgf_jax
-
-        # Store symbolic outputs
-        obj.max_finite_moment = float(spec.get("max_finite_moment", float("inf")))
-        obj.mgf_finite_below = float(spec.get("mgf_finite_below", float("inf")))
+        # The spec's functions are already compiled, so `as_MGFPrior` is not
+        # needed. The incomplete MGF is None where the prior has none.
+        for name in cls._COMPILED + cls._INCOMPLETE:
+            setattr(obj, name, spec.get(name))
 
         obj.mgf_sym_out = mgf_sym
-        obj.cgf_sym = cgf_sym
+        obj.cgf_sym = sp.log(mgf_sym)
         obj.imgf_sym = imgf_sym
-        obj.logimgf_sym = logimgf_sym
+        obj.logimgf_sym = None if imgf_sym is None else sp.log(imgf_sym)
 
         return obj
 
@@ -677,13 +642,7 @@ class MGFPrior:
         Check if an object is a fully compiled MGFPrior.
         Requires all six compiled functions to be present.
         """
-        required_attrs = ["mgf", "cgf", "mgf_jax", "cgf_jax", "pdf_func", "logpdf_func"]
-
-        for attr in required_attrs:
-            val = getattr(obj, attr, None)
-            if not callable(val):
-                return False
-        return True
+        return all(callable(getattr(obj, name, None)) for name in MGFPrior._COMPILED)
 
     # ============================================================
     # iMGF SUPPORT CHECK
@@ -701,12 +660,5 @@ class MGFPrior:
         - imgf_sym     (symbolic ordinary)
         - logimgf_sym  (symbolic log)
         """
-        required_attrs = [
-            "imgf",
-            "logimgf",
-            "imgf_jax",
-            "logimgf_jax",
-            "imgf_sym",
-            "logimgf_sym",
-        ]
-        return all(getattr(self, attr, None) is not None for attr in required_attrs)
+        names = (*self._INCOMPLETE, "imgf_sym", "logimgf_sym")
+        return all(getattr(self, name, None) is not None for name in names)

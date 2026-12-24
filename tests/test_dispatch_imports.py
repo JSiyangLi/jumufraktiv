@@ -7,8 +7,7 @@ and raised `ModuleNotFoundError` under any normal installation. Nothing caught
 it because the affected paths had no coverage.
 
 These tests exercise each lazy import. They assert reachability, not numerical
-correctness — the fractional backends have accuracy defects tracked separately
-in `test_known_broken.py`.
+correctness.
 """
 
 import importlib
@@ -66,16 +65,3 @@ def test_symbolic_fractional_backend_is_reachable(gamma_prior):
     """The symbolic fractional path must run rather than raise ImportError."""
     with pytest.warns(UserWarning, match="can be very slow"):
         mgfDerivative(1.5, gamma_prior, method="symbolic", t=None)
-
-
-# `test_interpolation_backend_is_reachable` lived here and is gone with the
-# module it tested. It was the only test that went red if that lazy import
-# broke, which made its assertions load-bearing -- and they were weak enough
-# that inflating the backend's answer by a factor of 1e6 left the whole suite
-# green. Its accuracy floor was rel=1e-4, deliberately loose because the spline
-# it guarded was itself inaccurate.
-#
-# Order 1.96 is now served by the fixed-grid kernel like every other fractional
-# order, and `tests/test_fixed_grid_kernel.py` asserts it to rel<1e-12 -- eight
-# orders of magnitude tighter -- alongside 1.94, 1.95 and 1.97, which straddle
-# the old interpolation trigger so a discontinuity there would be visible.
