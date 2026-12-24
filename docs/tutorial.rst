@@ -83,8 +83,9 @@ evidence factorises:
 
    post.evidence() + later.evidence()   # -15.849282, the evidence of all five counts
 
-Known parameters of the likelihood, such as ``scale``, are not carried over from
-the first posterior. Pass them to every ``update``.
+Known parameters of the likelihood, such as ``scale``, keep the values of the first
+posterior unless you give new ones. A parameter with one value per observation must
+be given again.
 
 Supplying a prior of your own
 -----------------------------

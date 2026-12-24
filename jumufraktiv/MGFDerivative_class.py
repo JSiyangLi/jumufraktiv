@@ -596,6 +596,10 @@ class MGFDerivative:
         # ----------------------------------------------------
         # Sufficient statistics
         # ----------------------------------------------------
+        # An update reads these again, so an array is not shared with the caller.
+        for name, value in self._ready_kwargs.items():
+            if isinstance(value, np.ndarray):
+                self._ready_kwargs[name] = value.copy()
         stats = self.ready_func(data, **self._ready_kwargs)
         self.a = stats["a"]
         self.b = stats["b"]
@@ -640,6 +644,10 @@ class MGFDerivative:
         TypeError
             For an override the likelihood does not accept, with the same "did
             you mean" suggestion the constructor gives.
+        ValueError
+            If a stored parameter holds one value per observation and there is
+            no override. Its values belong to the observations the posterior
+            was built from, not to new ones.
         """
         # Validated here rather than in `post_predictive` because this is the
         # funnel: the vectorised path and the symbolic scalar path both call
@@ -659,6 +667,17 @@ class MGFDerivative:
 
         merged = dict(self._ready_kwargs)
         merged.update(overrides)
+        per_observation = [
+            name
+            for name, value in self._ready_kwargs.items()
+            if name not in overrides and np.ndim(value) > 0
+        ]
+        if per_observation:
+            raise ValueError(
+                f"{', '.join(per_observation)} was given as one value per "
+                "observation, and those values belong to the original data. "
+                "Pass the values for the new observations."
+            )
         return merged
 
     def _build_derivative(self):
@@ -1408,11 +1427,10 @@ class MGFDerivative:
         log : bool, optional
             Return the log predictive if True.
         **kwargs
-            Known likelihood parameters, overriding those stored at
-            construction.
+            The likelihood's known parameters, from `_likelihood_arguments`.
         """
         try:
-            stats = self.ready_func(np.ravel(x), **self._likelihood_arguments(**kwargs))
+            stats = self.ready_func(np.ravel(x), **kwargs)
             num = mgfDerivative(
                 order=self.a + stats["a"],
                 prior=self.prior,
@@ -1471,7 +1489,9 @@ class MGFDerivative:
             If False, return the joint density of all of them.
         **kwargs : additional arguments passed to the likelihood's
             `ready_func` or `each_func`.
-            For example, `scale` for Poisson or `shape` for Gamma.
+            For example, `scale` for Poisson or `shape` for Gamma. Those not
+            given here keep the values used at construction. A parameter that
+            was given there as one value per observation must be given again.
 
         Returns
         -------
@@ -1492,6 +1512,9 @@ class MGFDerivative:
             observation gives a symbolic differentiation order, which SymPy
             cannot use. This is an (undesired) property of the construction
             rather than a gap in one backend, so no `method` avoids it.
+        ValueError
+            If a known parameter was given at construction as one value per
+            observation and is not given again.
         RuntimeError
             If a density comes out negative or undefined, which is a numerical
             failure of the chosen `method`.
@@ -1576,12 +1599,25 @@ class MGFDerivative:
         scalar_input = len(new_data_arr) == 1
 
         # ---- Symbolic posterior with numeric new_data ----
+        known = self._likelihood_arguments(**kwargs)
         if self._is_symbolic:
             if not individual:
-                return self._post_predictive_symbolic(new_data_arr, log=log, **kwargs)
+                return self._post_predictive_symbolic(new_data_arr, log=log, **known)
+            sizes = {np.size(value) for value in known.values() if np.ndim(value)}
+            if sizes - {new_data_arr.size}:
+                raise ValueError(
+                    "A known parameter must be a scalar or have one value for each "
+                    f"of the {new_data_arr.size} new observations."
+                )
             results = [
-                self._post_predictive_symbolic(x, log=log, **kwargs)
-                for x in new_data_arr
+                self._post_predictive_symbolic(
+                    x,
+                    log=log,
+                    **{
+                        k: np.ravel(v)[i] if np.ndim(v) else v for k, v in known.items()
+                    },
+                )
+                for i, x in enumerate(new_data_arr)
             ]
             if scalar_input:
                 return results[0]
@@ -1590,7 +1626,7 @@ class MGFDerivative:
 
         # ---- Numeric path (non-symbolic posterior, vectorised) ----
         statistics = self.each_func if individual else self.ready_func
-        stats = statistics(new_data_arr, **self._likelihood_arguments(**kwargs))
+        stats = statistics(new_data_arr, **known)
         a_vals, b_vals, log_c_vals = (
             np.ravel(np.asarray(stats[name], dtype=float))
             for name in ("a", "b", "log_c")
@@ -2603,9 +2639,11 @@ class MGFDerivative:
                 Defaults to current setting.
 
             - Other arguments are passed to the new `MGFDerivative` constructor.
-              The likelihood's known parameters given at construction are not
-              carried over, so pass them again: without `scale`, a Poisson
-              update uses ``scale=1.0``.
+              The likelihood's known parameters keep the values used at
+              construction unless given here or `likelihood` changes, and the
+              options of the derivative backend keep theirs unless `method`
+              changes. A known parameter that was given as one value per
+              observation must be given again.
 
         Returns
         -------
@@ -2619,7 +2657,8 @@ class MGFDerivative:
             If `method` names a backend that differentiates the MGF and the
             current posterior has none as an expression. That is the case for a
             fractional order `a` under `method='auto'`, and for a posterior
-            built with a numeric `method`.
+            built with a numeric `method`. Also if a known parameter was given
+            as one value per observation and is not given again.
 
         Notes
         -----
@@ -2666,6 +2705,12 @@ class MGFDerivative:
                 "density, or build the original posterior with "
                 "method='symbolic'."
             )
+
+        if likelihood.lower() == self.likelihood:
+            known, _ = _split_kwargs(kwargs, self.ready_func, self.likelihood)
+            kwargs.update(self._likelihood_arguments(**known))
+        if requested == self.method.lower():
+            kwargs = {**self._deriv_kwargs, **kwargs}
 
         post_prior = self.to_prior_object()
         return MGFDerivative(

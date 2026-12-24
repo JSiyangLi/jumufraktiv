@@ -29,7 +29,7 @@ from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
 from jumufraktiv import symbolic_integerDeriv
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
-from jumufraktiv.symbols import t, theta, u
+from jumufraktiv.symbols import param, t, theta, u
 
 
 def _evidence(posterior):
@@ -575,3 +575,107 @@ def test_the_pareto_evidence_factorises(method, alpha, xi, first, second):
         float(log_evidence(first + second) - exact_first), abs=1e-9
     )
     assert updated.post_density(0.9 * xi, log=False) == 0.0
+
+
+# --------------------------------------------------------------------------
+# Known parameters of the likelihood
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("likelihood", "data", "new", "known"),
+    [
+        ("poisson", [1, 2, 3], [5, 7], {"scale": 5.0}),
+        ("normal", [1.2, 0.4], [0.9], {"mean": 0.7}),
+        ("gamma", [1.2, 0.4], [0.9, 1.1], {"shape": 2.5}),
+        ("dagum", [1.2, 0.4], [0.9, 1.1], {"r": 1.5, "s": 0.8}),
+    ],
+)
+def test_an_update_keeps_the_known_parameters(
+    gamma_prior, likelihood, data, new, known
+):
+    staged = MGFDerivative(gamma_prior, data, likelihood, **known)
+    batch = MGFDerivative(gamma_prior, data + new, likelihood, **known)
+    expected = batch.evidence() - staged.evidence()
+
+    assert staged.update(new).evidence() == pytest.approx(expected, abs=1e-9)
+    assert staged.post_predictive(new, individual=False) == pytest.approx(
+        expected, abs=1e-9
+    )
+
+
+def test_an_update_can_override_a_known_parameter(gamma_prior):
+    staged = MGFDerivative(gamma_prior, [1, 2, 3], "poisson", scale=5.0)
+    shape, rate = ALPHA + 6, BETA + 15.0
+
+    updated = staged.update([4], scale=2.0)
+
+    assert updated.evidence() == pytest.approx(
+        nbinom.logpmf(4, shape, rate / (rate + 2.0)), abs=1e-9
+    )
+
+
+def test_a_new_likelihood_does_not_inherit_parameters(gamma_prior):
+    staged = MGFDerivative(gamma_prior, [1, 2, 3], "poisson", scale=5.0)
+
+    updated = staged.update([1.5], likelihood="rayleigh")
+
+    assert updated._ready_kwargs == {}
+
+
+def test_per_observation_parameters_are_not_reused(gamma_prior):
+    """Three exposures must not be matched by position to three new counts."""
+    staged = MGFDerivative(gamma_prior, [1, 2, 3], "poisson", scale=[0.7, 1.4, 2.1])
+
+    for call in (staged.update, staged.post_predictive):
+        with pytest.raises(ValueError, match="new observations"):
+            call([4, 5, 6])
+    shape, rate = ALPHA + 6, BETA + 4.2
+    assert staged.post_predictive(4, scale=0.9) == pytest.approx(
+        nbinom.logpmf(4, shape, rate / (rate + 0.9)), abs=1e-9
+    )
+
+
+def test_backend_options_are_kept_with_the_method(gamma_prior):
+    staged = MGFDerivative(gamma_prior, [1, 2], "poisson", scale=0.7, tol=1e-8)
+
+    assert staged.update([3])._deriv_kwargs == {"tol": 1e-8}
+    assert staged.update([3], tol=1e-6)._deriv_kwargs == {"tol": 1e-6}
+    assert staged.update([3], method="symbolic")._deriv_kwargs == {}
+
+
+def test_a_misspelt_parameter_is_named_first(gamma_prior):
+    staged = MGFDerivative(gamma_prior, [1, 2, 3], "poisson", scale=[0.7, 1.4, 2.1])
+
+    with pytest.raises(TypeError, match="did you mean 'scale'"):
+        staged.update([4], scales=2.0)
+
+
+def test_a_symbolic_predictive_takes_one_value_per_observation(gamma_prior):
+    known = {"likelihood": "poisson", "scale": [0.7, 1.4]}
+    numeric = MGFDerivative(gamma_prior, [1, 2], **known)
+    symbolic = MGFDerivative(gamma_prior, [1, 2], method="symbolic", **known)
+
+    alpha = param("alpha")
+    free = MGFPrior(
+        mgf_sym=(BETA / (BETA - t)) ** alpha,
+        pdf_sym=BETA**alpha
+        * theta ** (alpha - 1)
+        * sp.exp(-BETA * theta)
+        / sp.gamma(alpha),
+    ).as_MGFPrior()
+    expression = MGFDerivative(free, [1, 2], method="symbolic", **known)
+
+    expected = numeric.post_predictive([1, 2], scale=[0.7, 0.9])
+    assert symbolic.post_predictive([1, 2], scale=[0.7, 0.9]) == pytest.approx(expected)
+    got = expression.post_predictive([1, 2], scale=[0.7, 0.9])
+    assert [float(x.subs(alpha, ALPHA)) for x in got] == pytest.approx(list(expected))
+    for wrong in ({}, {"scale": [0.7, 0.9, 1.0]}):
+        with pytest.raises(ValueError, match="new observations"):
+            expression.post_predictive([1, 2], **wrong)
+
+
+def test_a_stored_parameter_is_not_shared_with_the_caller(gamma_prior):
+    scale = np.array(5.0)
+    staged = MGFDerivative(gamma_prior, [1, 2, 3], "poisson", scale=scale)
+    before = staged.update([4]).evidence()
+    scale[...] = 50.0
+    assert staged.update([4]).evidence() == before
