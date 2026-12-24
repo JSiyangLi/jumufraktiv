@@ -22,6 +22,16 @@ PRIORS = {
         lambda x: mp.mpf("0.6") ** 1.7 * x**0.7 * mp.exp(-0.6 * x) / mp.gamma(1.7),
         [0, 1, 4, 16, mp.inf],
     ),
+    "inverse gaussian": (
+        {"mu": 1.3, "lam": 3.7},
+        lambda x: (
+            mp.sqrt(mp.mpf("3.7") / (2 * mp.pi * x**3))
+            * mp.exp(-3.7 * (x - mp.mpf("1.3")) ** 2 / (2 * mp.mpf("1.3") ** 2 * x))
+            if x > 0
+            else mp.mpf(0)
+        ),
+        [0, 0.5, 1, 4, 16, mp.inf],
+    ),
     "uniform": ({"a": 0.4, "b": 3.1}, lambda x: 1 / mp.mpf("2.7"), [0.4, 1.5, 3.1]),
     "pareto": (
         {"alpha": 2.5, "xi": 0.8},

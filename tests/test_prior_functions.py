@@ -62,7 +62,12 @@ END_CASES = [
 def test_the_incomplete_mgf_at_the_ends_of_the_support(name, t):
     """Nothing below the support, and the complete MGF at infinity."""
     prior = registry_prior(name)
-    lower = {"gamma": 0.0, "broken power law": 0.4, "pareto": 1.0}.get(name, 0.5)
+    lower = {
+        "gamma": 0.0,
+        "inverse gaussian": 0.0,
+        "broken power law": 0.4,
+        "pareto": 1.0,
+    }.get(name, 0.5)
 
     assert prior.logimgf(t, lower) == -math.inf
     assert prior.logimgf(t, 0.5 * lower - 0.1) == -math.inf

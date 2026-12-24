@@ -338,6 +338,11 @@ class MGFPrior:
     pdf_func: Callable | None = None
     logpdf_func: Callable | None = None
 
+    #: Closed form for `log D^a M(t)`, called as ``f(order, t)`` with arrays that
+    #: broadcast, for any real `order >= 0`. `None`, the default, when the prior
+    #: declares no closed form.
+    log_mgf_derivative: Callable | None = None
+
     #: The MGF expression with `params` substituted, set by the registry route.
     #: `None` on a prior built by hand, which keeps its own `mgf_sym`.
     mgf_sym_out: Any = None
@@ -631,6 +636,7 @@ class MGFPrior:
         # needed. The incomplete MGF is None where the prior has none.
         for name in cls._COMPILED + cls._INCOMPLETE:
             setattr(obj, name, spec.get(name))
+        obj.log_mgf_derivative = spec.get("log_mgf_derivative")
 
         obj.mgf_sym_out = mgf_sym
         obj.cgf_sym = sp.log(mgf_sym)

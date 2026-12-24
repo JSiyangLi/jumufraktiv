@@ -15,6 +15,11 @@ without a deprecation period.
 - **`parameter_scale` on `MGFDerivative`, `post_predictive` and `update`.** Observation `i` then has
   the parameter `parameter_scale[i] * theta`, for any of the fourteen likelihoods. The default of 1
   is computed exactly as before.
+- **A sixth built-in prior, `"inverse gaussian"`**, with mean `mu` and shape `lam`. The derivative of
+  its MGF has a closed form at every real order, and so has its incomplete MGF.
+- `MGFPrior.log_mgf_derivative`, an optional closed form for `log D^a M(t)` that a prior module may
+  declare. The `gamma` and `inverse gaussian` priors do. `mgfDerivative` does not read it, so no
+  existing result changes.
 - **A fifth built-in prior, `"broken power law"`**: two power laws with slopes `gamma1` and
   `gamma2`, minimum `g1` and a break at `g2`. It supports every posterior quantity except on the
   `jax` backend, like the Pareto prior.
