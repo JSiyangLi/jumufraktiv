@@ -40,7 +40,6 @@ import sympy as sp
 
 from jumufraktiv.derivativeDispatch import (
     DERIVATIVE_OPTIONS,
-    _check_moment_exists_at_origin,
     mgfDerivative,
     resolve_backend,
 )
@@ -76,7 +75,10 @@ from jumufraktiv.like_stats.Poisson import cPoisson, eachPoisson, readyPoisson
 from jumufraktiv.like_stats.Rayleigh import cRayleigh, eachRayleigh, readyRayleigh
 from jumufraktiv.like_stats.Weibull import cWeibull, eachWeibull, readyWeibull
 from jumufraktiv.MGFPrior_class import MGFPrior
-from jumufraktiv.numeric_expectation import expectation_is_available
+from jumufraktiv.numeric_expectation import (
+    check_integral_exists,
+    expectation_is_available,
+)
 from jumufraktiv.root_finding import solve_root
 
 # `q` is deliberately absent. The moment methods take a parameter named `q`
@@ -557,7 +559,8 @@ class MGFDerivative:
         # where D^a M(0) = E[Theta^a] and the moment must exist. Checked here
         # rather than only in mgfDerivative because _build_derivative passes
         # t=None, so the dispatcher never sees the concrete evaluation point.
-        _check_moment_exists_at_origin(self.a, self.prior, -self.b)
+        if self.b == 0:
+            check_integral_exists(self.a, 0.0, np.inf, self.prior)
 
         # ----------------------------------------------------
         # Build derivative representation
@@ -729,8 +732,9 @@ class MGFDerivative:
         Poisson data summing to 27 the two differ by 5.4e-7 relative, and by 60
         the substituted value is negative, which `_store_result` refuses.
 
-        An explicit ``method=`` is never diverted, and neither is a request
-        whose answer stays symbolic -- an unbound hyperparameter leaves free
+        An explicit ``method=`` is served by the backend it names, which
+        refuses a value that has cancelled. A request whose answer stays
+        symbolic is not dispatched: an unbound hyperparameter leaves free
         symbols that no numeric backend can resolve.
         """
         if self._should_dispatch_numerically(t_value):
@@ -844,14 +848,10 @@ class MGFDerivative:
     def _should_dispatch_numerically(self, t_value) -> bool:
         """Whether to route this evaluation point through `mgfDerivative`.
 
-        True only for `method="auto"` at a concrete point whose answer is a
-        number. The three conditions are separate refusals, not one test:
-        an explicit backend must be honoured as asked, a symbolic evaluation
-        point has no numeric answer, and an unbound hyperparameter leaves one
-        that no backend can produce.
+        True only at a concrete point whose answer is a number: a symbolic
+        evaluation point has no numeric answer, and an unbound hyperparameter
+        leaves one that no backend can produce.
         """
-        if not self._deriv_is_symbolic or self.method != "auto":
-            return False
         if not self._deriv_is_bound:
             return False
         return not (isinstance(t_value, sp.Basic) and t_value.free_symbols)

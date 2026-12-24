@@ -29,10 +29,11 @@ order   differentiated MGF      this route (float64)
 100     --                      2.0e-15
 ======  ======================  ====================
 
-The differentiated-MGF route loses these orders to 25--26 digits of
-cancellation rather than to rounding, so no increase in working precision
-recovers them. Only computing the expectation directly avoids the loss, because
-it never forms the cancelling terms at all.
+The middle column is the symbolic derivative evaluated in float64, which loses
+25--26 digits to cancellation at these orders. ``method="bell"``, ``"mpmath"``
+and, for the registry's priors, ``"jax"`` avoid the loss with more digits or a
+rearranged MGF, and take seconds to minutes. This route never forms the
+cancelling terms.
 
 How it integrates
 -----------------
@@ -56,9 +57,7 @@ is asking for a *representation*, and only a differentiating backend can build
 one before an evaluation point is known, so ``auto`` must not be diverted then.
 
 :func:`expectation_is_available` reports whether a prior can use this route, so
-callers can decide rather than fail. It is what the sequential-update guard
-consults: the prior built from a numeric posterior carries a density and no
-MGF, so this route can consume it and the differentiating backends cannot.
+callers can decide rather than fail.
 """
 
 import math
@@ -901,8 +900,7 @@ def _add_tails(pieces, peak, height, ends, beyond, tol, describe, largest):
         )
 
     mass = _exponential_mass(rate, remaining)
-    disagreement = np.abs(mass - _exponential_mass(rate_before, remaining))
-    error = np.where(is_power_law, 0.0, disagreement)
+    error = np.abs(mass - _exponential_mass(rate_before, remaining))
     # `exp(t theta)` is flat at the end. Where it matters further out, the
     # integrand stops being a power law and the estimate says nothing.
     t = pieces.t[rows]
@@ -946,14 +944,12 @@ class _ScaledIntegrand:
         self.pieces = pieces
         self.peak = peak
         self.slope = pieces.order + 1.0
-        at_peak = self.slope * np.log(peak) + pieces.t * peak
-        self.density_at_peak = height - at_peak
-        offset = at_peak + self.density_at_peak
+        self.density_at_peak = height - (self.slope * np.log(peak) + pieces.t * peak)
 
         # One scale per element, so that its pieces add up.
         self.offset = np.full(n_elements, -np.inf)
-        np.maximum.at(self.offset, pieces.element, offset)
-        self.shift = offset - self.offset[pieces.element]
+        np.maximum.at(self.offset, pieces.element, height)
+        self.shift = height - self.offset[pieces.element]
 
     def exponent(self, z, rows):
         """Return the log integrand relative to the element's peak.
@@ -1294,49 +1290,63 @@ def _no_mass_error(name):
 # ----------------------------------------------------------------------
 # Request
 # ----------------------------------------------------------------------
-def _check_request(order, t, u, prior):
-    """Refuse a request that has no answer.
+def check_integral_exists(order, t, u, prior):
+    """Refuse a request with an argument that is not a number, or that diverges.
 
     Parameters
     ----------
-    order, t, u : numpy.ndarray, shape (n,)
-        The request, with ``u = inf`` where it is not truncated.
+    order, t, u : array-like
+        The request, broadcast against each other, with ``u = inf`` where it is
+        not truncated.
     prior : MGFPrior
         Consulted for ``mgf_finite_below`` and ``max_finite_moment``.
 
     Raises
     ------
     ValueError
-        If an argument is not a usable number, or if the integral diverges.
+        If ``order`` or ``t`` is not finite, if ``u`` is nan, or if the integral
+        diverges.
+
+    Notes
+    -----
+    For ``t < 0`` the exponential dominates any power of ``theta``, so every
+    order exists, which is what lets heavy-tailed priors work. At ``t = 0`` the
+    value is ``E[Theta^a]`` and that moment has to exist. A truncated integral is
+    finite at every ``t``.
     """
+    order, t, u = np.broadcast_arrays(
+        *(np.asarray(v, dtype=float) for v in (order, t, u))
+    )
     if not np.all(np.isfinite(order)):
-        raise ValueError("Derivative order must be finite.")
-    if np.any(order < 0):
-        raise ValueError("Derivative order must be non-negative.")
+        raise ValueError("The derivative order must be finite.")
     if not np.all(np.isfinite(t)):
         raise ValueError("The evaluation point t must be finite.")
     if np.any(np.isnan(u)):
         raise ValueError("The truncation point u must not be nan.")
 
-    # A truncated integral is finite at every `t`.
-    untruncated = np.isinf(u) & (u > 0)
+    untruncated = np.isposinf(u)
     bound = float(getattr(prior, "mgf_finite_below", np.inf))
     limit = float(getattr(prior, "max_finite_moment", np.inf))
-    name = getattr(prior, "name", "?")
+    name = getattr(prior, "name", "this prior")
 
     # The bound itself diverges except at the origin, where `E[Theta^a]` may
     # exist and `max_finite_moment` decides.
     beyond = untruncated & ((t > bound) if bound == 0.0 else (t >= bound))
     if np.any(beyond):
         raise ValueError(
-            f"D^a M(t) does not exist at t = {t[beyond][0]:g} for prior "
-            f"'{name}': its MGF is finite only for t < {bound:g}."
+            f"D^a M(t) = E[Theta^a e^(t Theta)] diverges at t = {t[beyond][0]:.6g} "
+            f"for prior '{name}': its MGF is finite only for t < {bound:g}."
         )
     no_moment = untruncated & (t == 0.0) & (order >= limit)
     if np.any(no_moment):
         raise ValueError(
-            f"D^a M(0) does not exist at order {order[no_moment][0]:g} for prior "
-            f"'{name}': E[Theta^a] is finite only for orders below {limit:g}."
+            f"Cannot evaluate a derivative of order {order[no_moment][0]:g} at "
+            f"t = 0 for prior '{name}': E[Theta^{order[no_moment][0]:g}] does not "
+            f"exist, since E[Theta^a] is finite only for orders below {limit:g}. "
+            f"t = 0 arises when the sufficient statistic b(y) is zero, which "
+            f"happens when every observation sits at the boundary the likelihood "
+            f"subtracts (for example y == mean, y == 0, or y == scale). Away from "
+            f"t = 0 no moment condition applies."
         )
 
 
@@ -1429,7 +1439,9 @@ def expectationDeriv(
     )
     shape = requested[0].shape
     orders, t_values, u_values = (np.ravel(v) for v in requested)
-    _check_request(orders, t_values, u_values, prior)
+    if np.any(orders < 0):
+        raise ValueError("Derivative order must be non-negative.")
+    check_integral_exists(orders, t_values, u_values, prior)
 
     results = np.full(orders.shape, -np.inf)
     # Nothing lies below the support, so those points need no quadrature.

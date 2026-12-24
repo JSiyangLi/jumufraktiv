@@ -190,7 +190,7 @@ def fractionalDeriv_symbolic(
 
     prior_name = getattr(prior, "name", "this prior")
 
-    # The timeout guards a user-supplied prior rather than the registry's four,
+    # The timeout guards a user-supplied prior rather than the registry's own,
     # which all return from the integral in a fraction of a second.
     # `sp.integrate` has no bound in general, so an unguarded call is a hang
     # waiting for a prior nobody has tried.

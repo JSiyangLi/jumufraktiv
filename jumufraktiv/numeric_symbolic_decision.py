@@ -1,20 +1,12 @@
-"""Decide between symbolic (SymPy) and numeric differentiation, by measuring.
+"""Decide between symbolic (SymPy) and numeric differentiation of a CGF.
 
-The approach is "try and measure": differentiate a *low* order symbolically,
-time it, count the operations in the result, and recommend from that. The
-premise is that a derivative already heavy at order 2 only gets worse.
-
-:func:`~jumufraktiv.numeric_integerDeriv_Bell.integerDeriv_numeric_bell` is
-the only caller.
-
-The heuristic applies to the MGF side only. The Mellin side belongs to the
-second marginalisable family described in the reference -- whose operator has
-lower terminal 0 and acts on ``t^a M(log t)``, covering Beta, Beta-prime and
-Dirichlet likelihoods -- which this package does not implement.
+A *low* order is differentiated symbolically and its operations are counted. The
+premise is that a derivative already heavy at order 2 only gets worse. The
+answer depends on the expression alone, so the same prior gets the same backend
+on a busy machine.
 """
 
 import logging
-import time
 
 import sympy as sp
 
@@ -22,73 +14,27 @@ from jumufraktiv.symbolic_cache import cached_diff
 
 logger = logging.getLogger(__name__)
 
+#: Operations in the derivative of order 2 beyond which JAX takes over.
+_MAX_OPERATIONS = 500
 
-def suggest_method_integerDeriv(
-    expr,
-    symbol,
-    order,
-    test_order=None,
-    timeout=1.0,
-    return_decision=False,
-):
+
+def suggest_symbolic(expr, symbol, order):
+    """Return True if SymPy should supply the derivatives of `expr`.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        The CGF.
+    symbol : sympy.Symbol
+        Variable to differentiate with respect to.
+    order : int
+        The highest order that will be needed, at least 1.
     """
-    Suggest symbolic vs numeric for integer derivatives.
-
-    Parameters:
-        expr          : sympy expression
-        symbol        : variable
-        order         : the actual order we intend to compute
-        test_order    : order to test (default: min(order, 2))
-        timeout       : max time for test
-        return_decision: if True, return dict with recommendation
-
-    Returns:
-        if return_decision: dict with keys 'recommend_symbolic', 'elapsed', etc.
-        else: logs the recommendation at INFO and returns None
-    """
-    if test_order is None:
-        test_order = min(order, 2)  # test low order
-    if test_order <= 0:
-        test_order = 1
-
-    logger.debug(
-        "Timing a symbolic derivative of order %s (target order %s).", test_order, order
-    )
-    start = time.time()
     try:
-        deriv = cached_diff(expr, symbol, test_order)
-        elapsed = time.time() - start
-        complexity = sp.count_ops(deriv)
-        logger.debug("Succeeded in %.3fs, complexity %s.", elapsed, complexity)
-
-        # If the test derivative is already heavy, high order will be worse
-        if elapsed < 0.1 and complexity < 100:
-            recommend = True
-            msg = "Symbolic (SymPy) recommended: fast and simple."
-        elif elapsed < timeout and complexity < 500:
-            recommend = True  # still okay, but warn
-            msg = "Symbolic is possible but may be heavy at higher orders."
-        else:
-            recommend = False
-            msg = (
-                "Symbolic not recommended: the test derivative is already "
-                "slow or large. Use the numeric (JAX) path."
-            )
-    except Exception as e:
-        logger.debug("Symbolic test failed (%s); recommending the numeric path.", e)
-        recommend = False
-        msg = "Symbolic test failed. Use the numeric (JAX) path."
-        elapsed = timeout
-        complexity = -1
-
-    if return_decision:
-        return {
-            "recommend_symbolic": recommend,
-            "elapsed": elapsed,
-            "complexity": complexity,
-            "message": msg,
-            "test_order": test_order,
-        }
-    else:
-        logger.info("%s", msg)
-        return None
+        complexity = sp.count_ops(cached_diff(expr, symbol, min(order, 2)))
+    except Exception as error:
+        # The JAX path does not need the expression, whatever is wrong with it.
+        logger.debug("Symbolic test failed (%s); recommending the numeric path.", error)
+        return False
+    logger.debug("The symbolic test derivative has %s operations.", complexity)
+    return complexity < _MAX_OPERATIONS

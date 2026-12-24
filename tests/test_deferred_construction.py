@@ -554,22 +554,29 @@ class TestAutoUsesTheExpectationRoute:
         assert post.evidence() - post.log_c == pytest.approx(expected, rel=1e-12)
 
     def test_an_explicit_backend_is_never_diverted(self):
-        """`method="symbolic"` must be honoured as asked, warts and all.
+        """`method="symbolic"` must be honoured as asked.
 
         The diversion is what `auto` means, not a correction applied to every
-        request. A caller who names a backend gets it, and here that is
-        measurably worse -- which is the caller's choice to make.
+        request. A caller who names a backend gets that backend's answer, or its
+        refusal where the answer has cancelled away: order 27 here loses more
+        digits than the symbolic backend will report, and order 6 does not.
         """
-        post = MGFDerivative(
-            self._uniform_prior(),
-            data=[8, 9, 10],
-            likelihood="poisson",
-            scale=1.0,
-            method="symbolic",
-        )
-        expected = self._uniform_oracle(float(post.a), -float(post.b))
 
-        assert post.evidence() - post.log_c != pytest.approx(expected, rel=1e-12)
+        def posterior(data):
+            return MGFDerivative(
+                self._uniform_prior(),
+                data=data,
+                likelihood="poisson",
+                scale=1.0,
+                method="symbolic",
+            )
+
+        with pytest.raises(ValueError, match="method='symbolic' cannot compute"):
+            posterior([8, 9, 10])
+
+        post = posterior([1, 2, 3])
+        expected = self._uniform_oracle(float(post.a), -float(post.b))
+        assert post.evidence() - post.log_c == pytest.approx(expected, abs=1e-10)
 
     def test_the_symbolic_representation_survives_the_diversion(self, gamma_prior):
         """Routing numerically must not cost the expression the class holds.

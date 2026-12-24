@@ -25,15 +25,21 @@ Returning a cached expression is safe because SymPy expressions are immutable,
 so a caller cannot alter what the next caller receives.
 """
 
+import mpmath as mp
+import numpy as np
 import sympy as sp
+from sympy.printing.pycode import MpmathPrinter
+
+from jumufraktiv.special import LAMBDIFY_NAMESPACE
 
 #: Maps ``(expression, symbol, order)`` to the derivative.
 _DERIV_CACHE: dict = {}
 
-#: Above this many entries the cache is emptied rather than evicted one at a
-#: time. The built-in priors need 40 entries, so the cap exists only for
-#: user-supplied priors and for long sessions that build many of them; it is
-#: not a tuning parameter for ordinary use. Clearing wholesale is deliberate:
+#: Above this many entries a cache is emptied rather than evicted one entry at a
+#: time. The limit applies to each of the three caches in this module. The
+#: built-in priors need 40 derivatives, so the cap exists only for user-supplied
+#: priors and for long sessions that build many of them; it is not a tuning
+#: parameter for ordinary use. Clearing wholesale is deliberate:
 #: an LRU would add per-call bookkeeping to a path whose entire purpose is to
 #: be cheaper than the work it replaces, to manage a dictionary that in
 #: practice never fills.
@@ -81,8 +87,24 @@ def cached_diff(expr, symbol, order):
     return result
 
 
+def widen_floats(expr, digits):
+    """Return ``expr`` with every float held to ``digits`` decimal digits.
+
+    A float64 keeps its value: the added digits are exact. Differentiation
+    multiplies coefficients out, and at the original precision it would round
+    away the digits that a cancelling sum needs, whatever precision the result
+    is then evaluated at.
+
+    Exact fractions would serve as well until a float appears as an exponent,
+    where a large one makes SymPy write the whole power out.
+    """
+    return expr.xreplace({x: sp.Float(x, digits) for x in expr.atoms(sp.Float)})
+
+
 #: Maps ``(expression, argument symbols)`` to a compiled numeric function, or
-#: to ``_UNCOMPILABLE`` for an expression SymPy compiles but cannot run.
+#: to ``_UNCOMPILABLE`` for an expression SymPy compiles but cannot run. With
+#: ``"mpmath"`` as a third entry the key names the function from
+#: :func:`cached_mpmath_function`.
 _LAMBDIFY_CACHE: dict = {}
 
 #: Recorded for an expression whose compiled form raises. Cached like a hit, so
@@ -113,9 +135,9 @@ def cached_lambdify(expr, args, probe=None):
     Notes
     -----
     Compiling successfully is not evidence that the compiled function runs. An
-    expression containing ``expint``, the generalised exponential integral used
-    by the Pareto prior's MGF, compiles without complaint and then raises
-    ``NameError`` on the first call. That makes an unprobed compiled function a
+    expression containing a function that neither SciPy, NumPy nor
+    :mod:`jumufraktiv.special` supplies compiles without complaint and then
+    raises ``NameError`` on the first call. That makes an unprobed function a
     correctness question rather than a performance one, so pass a ``probe``
     whenever the result will be used inside a quadrature: the failure is then
     found once, at setup, on a value the caller knows is in domain.
@@ -145,13 +167,12 @@ def cached_lambdify(expr, args, probe=None):
         #
         # The probe below still runs and still matters: it is what catches the
         # next such name rather than this one.
-        from jumufraktiv.special import LAMBDIFY_NAMESPACE
-
         compiled = sp.lambdify(
             args, expr, modules=[LAMBDIFY_NAMESPACE, "scipy", "numpy"]
         )
         if probe is not None:
-            compiled(*probe)
+            with np.errstate(all="ignore"):
+                compiled(*probe)
     except Exception:
         # Deliberately broad, and deliberately not an error. The question being
         # asked is "does a compiled form of this expression work?", and every
@@ -166,34 +187,98 @@ def cached_lambdify(expr, args, probe=None):
     return compiled
 
 
+class _CheckedPrinter(MpmathPrinter):
+    """Prints a sum as a call of :func:`_checked_sum`."""
+
+    def _print_Add(self, expr, order=None):
+        return f"_checked_sum({', '.join(self._print(term) for term in expr.args)})"
+
+
+def _checked_sum(*terms):
+    """Add mpmath numbers, if at least 17 decimal digits of the sum are right.
+
+    ``1 + erf(t)`` is exactly 0 at every precision too low to tell it from 0, so
+    two evaluations of an expression can agree on a wrong value.
+
+    Raises
+    ------
+    ValueError
+        If more of the working precision than that has cancelled.
+    """
+    total = mp.fsum(terms)
+    if mp.mag(total) < max(map(mp.mag, terms)) - mp.mp.prec + 56:
+        raise ValueError("The terms of a sum cancel to the working precision.")
+    return total
+
+
+def cached_mpmath_function(expr, args):
+    """Compile ``expr`` to an mpmath function of ``args``.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        Expression to compile. Must have no free symbols beyond ``args``.
+    args : tuple of sympy.Symbol
+        The compiled function's parameters, in order.
+
+    Returns
+    -------
+    callable
+        Works at the precision that mpmath has when it is called, and raises
+        `ValueError` where a sum loses its digits at that precision.
+    """
+    key = (expr, args, "mpmath")
+    compiled = _LAMBDIFY_CACHE.get(key)
+    if compiled is None:
+        printer = _CheckedPrinter(
+            {
+                "fully_qualified_modules": False,
+                "inline": True,
+                "allow_unknown_functions": True,
+            }
+        )
+        # The terms share a few special functions, which `cse` computes once.
+        compiled = sp.lambdify(
+            args,
+            expr,
+            [{"_checked_sum": _checked_sum}, "mpmath"],
+            printer=printer,
+            cse=True,
+        )
+        if len(_LAMBDIFY_CACHE) >= _DERIV_CACHE_MAX:
+            _LAMBDIFY_CACHE.clear()
+        _LAMBDIFY_CACHE[key] = compiled
+    return compiled
+
+
 #: Maps an expression to a function returning its terms' values, for the
 #: cancellation diagnostic. Separate from :data:`_LAMBDIFY_CACHE` because the
 #: compiled object is different — a vector of terms rather than their sum.
 _TERMS_CACHE: dict = {}
 
 
-def cached_term_values(expr, symbol, probe=None):
+def cached_term_values(expr, args, probe=None):
     """Compile the *terms* of an expression, so their cancellation can be seen.
 
     Parameters
     ----------
     expr : sympy.Expr
         Expression whose terms are wanted, typically a differentiated MGF.
-    symbol : sympy.Symbol
-        The free symbol to evaluate against.
-    probe : array-like, optional
-        A value of `symbol` known to be in domain. The compiled function is
-        called on it once, and discarded if that raises.
+    args : tuple of sympy.Symbol
+        The compiled function's parameters, in order.
+    probe : tuple, optional
+        One in-domain argument value per entry of `args`. The compiled function
+        is called on it once, and discarded if that raises.
 
     Returns
     -------
     callable or None
-        Maps a value (or array) of `symbol` to a *list* of the terms' values,
+        Maps values (or arrays) of `args` to a *tuple* of the terms' values,
         one entry per term. Entries are not all the same shape: a term that
-        does not contain `symbol` evaluates to a scalar whatever the input, so
+        contains none of `args` evaluates to a scalar whatever the input, so
         the caller must broadcast. `None` if the expression carries other free
-        symbols, or if it cannot be compiled or called — the same `expint`
-        case :func:`cached_lambdify` returns `None` for.
+        symbols, if it cannot be compiled or called, or if it has a single
+        term, which has nothing to cancel against.
 
     Notes
     -----
@@ -208,39 +293,19 @@ def cached_term_values(expr, symbol, probe=None):
     the compiled result costs 0.015 ms to 0.036 ms per point across that range,
     which is why the diagnostic can run on every call rather than on request.
     """
-    key = (expr, symbol)
+    key = (expr, args)
     if key in _TERMS_CACHE:
         return _TERMS_CACHE[key]
 
     compiled = None
     try:
         terms = sp.expand(expr).as_ordered_terms()
-        if not any(term.free_symbols - {symbol} for term in terms):
-            # A list rather than a `Matrix`. A term that does not contain
-            # `symbol` -- a constant one, which a differentiated MGF can
-            # perfectly well have -- evaluates to a scalar while its
-            # neighbours evaluate to arrays, and `Matrix` raises outright on
-            # that mixture. A list returns them side by side and leaves the
-            # broadcasting to the caller.
-            compiled = sp.lambdify(symbol, list(terms), modules=["scipy", "numpy"])
+        if len(terms) > 1 and not any(term.free_symbols - set(args) for term in terms):
+            # A tuple rather than a `Matrix`, which raises on a mixture of
+            # arrays and the scalar that a term free of `args` evaluates to.
+            compiled = cached_lambdify(sp.Tuple(*terms), args, probe)
     except (TypeError, ValueError, AttributeError, NotImplementedError):
-        compiled = None
-
-    # SymPy compiles an expression it has no numeric backend for without
-    # complaint, and the result raises NameError on the first call -- Pareto's
-    # MGF uses `expint`, which neither scipy nor numpy provides. Calling it
-    # once here is the only way to find out, and caching the verdict pays that
-    # cost once rather than per evaluation.
-    if compiled is not None and probe is not None:
-        try:
-            compiled(probe)
-        except Exception:
-            # Deliberately broad: any failure at all means this compiled
-            # function is unusable, and the caller falls back to the exact
-            # path. Narrowing it would let an unanticipated failure mode
-            # through to the evaluation, where it becomes a traceback rather
-            # than a fallback.
-            compiled = None
+        pass
 
     if len(_TERMS_CACHE) >= _DERIV_CACHE_MAX:
         _TERMS_CACHE.clear()
@@ -249,7 +314,7 @@ def cached_term_values(expr, symbol, probe=None):
 
 
 def clear_derivative_cache() -> None:
-    """Empty the cache.
+    """Empty the three caches: derivatives, compiled functions and term values.
 
     Nothing in the library needs this — the cached values cannot go stale,
     since a SymPy expression is immutable and its derivative is a pure function

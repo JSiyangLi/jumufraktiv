@@ -14,6 +14,10 @@ incomplete MGFs. If `t` or `u` are array-like, they are broadcast to a common
 shape and the derivative is evaluated for all points simultaneously using
 `jax.vmap`.
 
+The MGF itself is differentiated wherever it is representable. Where it leaves
+float64's range the CGF is differentiated instead, and the cumulants are
+combined through Bell polynomials.
+
 Functions:
     - integerDeriv_numeric_jax : vectorised wrapper for derivative evaluation.
     - _integerDeriv_numeric_jax_scalar : scalar core (internal).
@@ -26,156 +30,73 @@ import jax.numpy as jnp
 import numpy as np
 from jax.experimental import jet
 
+from jumufraktiv.numeric_integerDeriv_Bell import (
+    derivative_from_cgf,
+    keep_if_smooth,
+    probe_points,
+)
+
 logger = logging.getLogger(__name__)
 
 jax.config.update("jax_enable_x64", True)
 
 
-def _integerDeriv_numeric_jax_scalar(
-    t, prior, order, complete: bool = True, u=None, jax_mode: str = "auto"
-):
+def _integerDeriv_numeric_jax_scalar(func, t, order):
     """
-    Scalar evaluation of an integer-order derivative using JAX.
-
-    This is the core scalar routine used by the vectorised wrapper
-    `integerDeriv_numeric_jax`. It computes the derivative for a single
-    evaluation point `(t, u)` (or `(t)` for complete MGF) using either
-    JAX's `jet` (Taylor mode) or nested `grad` (reverse mode).
+    Evaluate a derivative of a function at one point using JAX.
 
     Parameters
     ----------
+    func : callable
+        The MGF as a JAX function of ``t`` alone.
     t : float
-        Evaluation point for the canonical variable `t`.
-    prior : MGFPrior
-        Prior object providing JAX-compatible MGF functions.
+        Evaluation point.
     order : int
-        Non-negative derivative order (must be scalar).
-    complete : bool, optional
-        If True, differentiate the complete MGF (`prior.mgf_jax`).
-        If False, differentiate the incomplete MGF (`prior.imgf_jax`).
-    u : float, optional
-        Upper truncation point for the incomplete MGF (required when
-        `complete=False`).
-    jax_mode : str, optional
-        Differentiation strategy:
-
-        - `"auto"` (default): try `jet`, fallback to `grad` on failure.
-        - `"jet"`: force JAX Taylor mode (`jet`).
-        - `"grad"`: force nested reverse-mode `grad`.
+        Non-negative derivative order.
 
     Returns
     -------
-    tuple (log_abs, sign)
-        `log_abs` is the natural logarithm of the absolute derivative,
-        `sign` is ±1 (both are JAX arrays scalars).
+    jax.Array
+        ``D^order func(t)``, a scalar.
 
-    Raises
-    ------
-    ValueError
-        If `order` is negative, or if required functions are missing,
-        or if `jax_mode` is unknown.
+    Notes
+    -----
+    `jet` (Taylor mode) is tried first, and nested `grad` (reverse mode) only
+    where `jet` lacks a primitive.
     """
-    if order < 0:
-        raise ValueError("Order must be non-negative.")
-
-    # ---------------------------------------------------------
-    # Select function
-    # ---------------------------------------------------------
-    if complete:
-        if prior.mgf_jax is None:
-            raise ValueError("Prior does not provide a JAX-compatible MGF.")
-        expr = prior.mgf_jax
-
-    else:
-        if u is None:
-            raise ValueError("u must be supplied for incomplete MGF.")
-        if prior.imgf_jax is None:
-            raise ValueError("Prior does not provide a JAX-compatible incomplete MGF.")
-
-        def expr(t_val):
-            return prior.imgf_jax(t_val, u)
-
-    # ---------------------------------------------------------
-    # Zeroth derivative
-    # ---------------------------------------------------------
     if order == 0:
-        val = expr(t)
+        return func(t)
 
-        if abs(val) < 1e-300:
-            return -jnp.inf, 1
-        sign = jnp.where(val >= 0, 1, -1)
-        return jnp.log(jnp.abs(val)), sign
+    try:
+        series_in = ((1.0,) + (0.0,) * (order - 1),)
+        _, derivatives = jet.jet(func, (t,), series_in)
+        return derivatives[order - 1]
+    except Exception as e:
+        # Fall back to grad only for jet failures
+        msg = str(e).lower()
 
-    # ---------------------------------------------------------
-    # Select JAX differentiation strategy
-    # ---------------------------------------------------------
-    if jax_mode in ("auto", "jet"):
-        try:
-            series_in = ((1.0,) + (0.0,) * (order - 1),)
-
-            _, series_out = jet.jet(
-                expr,
-                (t,),
-                series_in,
-            )
-
-            coef = series_out[order - 1]
-
-        except Exception as e:
-            if jax_mode == "jet":
-                raise
-
-            # auto mode: fallback to grad only for jet failures
-            msg = str(e).lower()
-
-            unsupported = (
-                isinstance(e, KeyError)
-                or "jet" in msg
-                or "primitive" in msg
-                or "not implemented" in msg
-                or "igamma" in msg
-            )
-
-            if not unsupported:
-                raise
-
-            logger.debug(
-                "jet() failed (%s: %s); using nested grad() instead. "
-                "Both compute the same derivatives.",
-                type(e).__name__,
-                e,
-            )
-
-            deriv = expr
-            for _ in range(order):
-                deriv = jax.grad(deriv)
-
-            coef = deriv(t)
-
-    elif jax_mode == "grad":
-        deriv = expr
-        for _ in range(order):
-            deriv = jax.grad(deriv)
-
-        coef = deriv(t)
-
-    else:
-        raise ValueError(
-            f"Unknown jax_mode='{jax_mode}'. Expected 'auto', 'jet', or 'grad'."
+        unsupported = (
+            isinstance(e, KeyError)
+            or "jet" in msg
+            or "primitive" in msg
+            or "not implemented" in msg
+            or "igamma" in msg
         )
 
-    # ---------------------------------------------------------
-    # Return result
-    # ---------------------------------------------------------
-    eps = 1e-300
+        if not unsupported:
+            raise
 
-    is_zero = jnp.abs(coef) < eps
+        logger.debug(
+            "jet() failed (%s: %s); using nested grad() instead. "
+            "Both compute the same derivatives.",
+            type(e).__name__,
+            e,
+        )
 
-    log_abs = jnp.where(is_zero, -jnp.inf, jnp.log(jnp.abs(coef)))
-
-    sign = jnp.where(is_zero, 1, jnp.where(coef >= 0, 1, -1))
-
-    return log_abs, sign
+    derivative = func
+    for _ in range(order):
+        derivative = jax.grad(derivative)
+    return derivative(t)
 
 
 def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
@@ -194,8 +115,9 @@ def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
     t : scalar or array-like
         Evaluation point(s) for t.
     prior : MGFPrior
-        The prior whose MGF is differentiated. Supplies `cgf_jax` for the
-        complete MGF and `logimgf_jax` for the incomplete one.
+        The prior whose MGF is differentiated. Supplies `mgf_jax` for the
+        complete MGF and `imgf_jax` for the incomplete one. Where those leave
+        float64's range, `cgf_jax` or `logimgf_jax` is used.
     order : int
         Must be scalar.
     complete : bool, optional
@@ -211,61 +133,74 @@ def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
     Returns
     -------
     (log_abs, sign)
-        Scalars if both inputs are scalar.
+        Python numbers if both inputs are scalar.
         Arrays with the broadcasted shape if either input is array-like.
+        `log_abs` is nan at a point where the result is known to be wrong.
 
-    Notes
-    -----
-    The scalar core `_integerDeriv_numeric_jax_scalar` uses `jax_mode='auto'`
-    by default: it tries `jet` first and falls back to `grad` if `jet` fails
-    due to unsupported primitives (e.g., `igamma`).
+    Raises
+    ------
+    ValueError
+        If `order` is negative or not scalar, if `u` is missing or not wanted,
+        or if the prior provides no JAX-compatible function.
     """
     if np.ndim(order) != 0:
         raise ValueError(
             "integerDeriv_numeric_jax only accepts a scalar order. "
             "Vectorisation over derivative orders is handled by "
-            "mgfDerivative_integer()."
+            "mgfDerivative()."
         )
+    if order < 0:
+        raise ValueError("Order must be non-negative.")
 
-    # ---- Complete MGF: evaluation point is (t) ----
     if complete:
-        if np.ndim(t) == 0:
-            # Scalar fast path
-            return _integerDeriv_numeric_jax_scalar(
-                float(t), prior, order, complete=True, u=None
-            )
-        # Vectorise over t
-        t_arr = jnp.asarray(t)
-        vmapped = jax.vmap(
-            lambda t_val: _integerDeriv_numeric_jax_scalar(
-                t_val, prior, order, complete=True, u=None
-            )
+        if u is not None:
+            raise ValueError("u must be None when complete=True")
+        if prior.mgf_jax is None:
+            raise ValueError("Prior does not provide a JAX-compatible MGF.")
+        t_values = np.asarray(t, dtype=float)
+        u_values = None
+        points = (jnp.asarray(probe_points(t_values.ravel())),)
+        func = prior.mgf_jax
+        log_func = prior.cgf_jax
+    else:
+        if u is None:
+            raise ValueError("u must be provided for incomplete MGF")
+        if prior.imgf_jax is None:
+            raise ValueError("Prior does not provide a JAX-compatible incomplete MGF.")
+        t_values, u_values = np.broadcast_arrays(
+            np.asarray(t, dtype=float), np.asarray(u, dtype=float)
         )
-        log_abs, sign = vmapped(t_arr)
-        return np.asarray(log_abs), np.asarray(sign)
-
-    # ---- Incomplete MGF: evaluation point is (t, u) ----
-    if u is None:
-        raise ValueError("u must be provided for incomplete MGF")
-
-    # Broadcast t and u to a common shape (tuple-vectorisation)
-    t_arr = np.asarray(t)
-    u_arr = np.asarray(u)
-    t_broad, u_broad = np.broadcast_arrays(t_arr, u_arr)
-
-    # Flatten to 1D for vectorisation over points
-    t_flat = jnp.asarray(t_broad).reshape(-1)
-    u_flat = jnp.asarray(u_broad).reshape(-1)
-
-    vmapped = jax.vmap(
-        lambda t_val, u_val: _integerDeriv_numeric_jax_scalar(
-            t_val, prior, order, complete=False, u=u_val
+        points = (
+            jnp.asarray(probe_points(t_values.ravel())),
+            jnp.asarray(np.tile(u_values.ravel(), 4)),
         )
-    )
-    log_abs, sign = vmapped(t_flat, u_flat)
+        func = prior.imgf_jax
+        log_func = prior.logimgf_jax
 
-    # Reshape back to the broadcasted shape
-    log_abs = np.asarray(log_abs).reshape(t_broad.shape)
-    sign = np.asarray(sign).reshape(t_broad.shape)
+    def derivatives(t_value, *u_value):
+        return _integerDeriv_numeric_jax_scalar(
+            lambda x: func(x, *u_value), t_value, order
+        )
 
+    values = np.asarray(jax.vmap(derivatives)(*points), dtype=float)
+    with np.errstate(divide="ignore"):
+        log_abs, sign = keep_if_smooth(
+            np.log(np.abs(values)), np.where(values >= 0, 1, -1)
+        )
+
+    # Outside this range a float64 has overflowed, or is subnormal or zero.
+    magnitudes = np.abs(values.reshape(4, -1)[0])
+    lost = ~((magnitudes >= 1e-300) & (magnitudes < np.inf))
+    if np.any(lost) and log_func is not None:
+        log_abs[lost], sign[lost] = derivative_from_cgf(
+            log_func,
+            t_values.ravel()[lost],
+            None if complete else u_values.ravel()[lost],
+            order,
+        )
+
+    log_abs = log_abs.reshape(t_values.shape)
+    sign = sign.reshape(t_values.shape)
+    if t_values.ndim == 0:
+        return float(log_abs), int(sign)
     return log_abs, sign

@@ -22,10 +22,11 @@ Design principles:
        arrays of `t` and/or `u`.
 
 Backends:
-    - Symbolic : SymPy differentiation (integer and fractional, via `sp.diff`
-      and `sp.Derivative`).
+    - Symbolic : SymPy, by `sp.diff` for integer orders and by integrating the
+      Liouville--Caputo kernel for fractional ones.
 
-    - Bell : Bell polynomial method (integer orders, JAX-based).
+    - Bell : Bell polynomials of the CGF's derivatives, which SymPy or JAX
+      supplies (integer orders).
     - JAX : JAX `jet` or `grad` (integer orders).
     - Grid : fixed-grid trapezoid on the z = e^u substitution, with exact
       near-integer singularity subtraction (fractional; the `scipy` method).
@@ -49,13 +50,17 @@ Functions:
 """
 
 import difflib
+import functools
 import math
 import warnings
 
 import numpy as np
 import sympy as sp
 
-from jumufraktiv.numeric_expectation import expectation_is_available
+from jumufraktiv.numeric_expectation import (
+    check_integral_exists,
+    expectation_is_available,
+)
 from jumufraktiv.numeric_integerDeriv_Bell import integerDeriv_numeric_bell
 from jumufraktiv.numeric_integerDeriv_JAX import integerDeriv_numeric_jax
 from jumufraktiv.symbolic_cache import cached_lambdify
@@ -71,7 +76,7 @@ from jumufraktiv.symbols import u as u_sym
 #: you mean" suggestion; two separate lists would eventually let one entry
 #: point raise where the other quietly filtered the name away.
 BACKEND_OPTIONS = {
-    "tol": "the fixed-grid and mpmath fractional kernels, and the expectation route",
+    "tol": "the fixed-grid fractional kernel and the expectation route",
     "dps": "the mpmath fractional kernel",
     "use_tan": "the mpmath fractional kernel",
     "cgf_method": "the Bell integer backend",
@@ -102,7 +107,7 @@ ROUTE_OPTIONS = {
     ("integer", "bell"): frozenset({"cgf_method", "symbolic_timeout"}),
     ("integer", "jax"): frozenset(),
     ("fractional", "scipy"): frozenset({"tol", "integer_method"}),
-    ("fractional", "mpmath"): frozenset({"tol", "dps", "use_tan", "integer_method"}),
+    ("fractional", "mpmath"): frozenset({"dps", "use_tan", "integer_method"}),
     ("fractional", "symbolic"): frozenset({"timeout_seconds"}),
 }
 
@@ -225,6 +230,204 @@ def _reject_unknown_options(kwargs, function_name):
     )
 
 
+def _check_request(order, prior, t, u, complete) -> None:
+    """Reject a request that has no answer, whichever route would serve it.
+
+    Parameters
+    ----------
+    order : float, array-like or sympy.Basic
+        Derivative order(s). Symbolic orders are not checked.
+    prior : MGFPrior
+        Prior, consulted for its ``mgf_finite_below`` and ``max_finite_moment``.
+    t : float, array-like or None
+        Evaluation point(s); None asks for an expression.
+    u : float, array-like or None
+        Truncation point(s).
+    complete : bool
+        Whether the complete MGF is being differentiated.
+
+    Raises
+    ------
+    ValueError
+        If ``u`` is missing at a numeric ``t`` with ``complete=False`` or is
+        given with ``complete=True``, and as :func:`check_integral_exists`.
+    """
+    if isinstance(order, sp.Basic):
+        order = float(order) if order.is_number else 0.0
+    if complete and u is not None:
+        raise ValueError("u must be None when complete=True")
+    if t is None:
+        if not np.all(np.isfinite(np.asarray(order, dtype=float))):
+            raise ValueError("The derivative order must be finite.")
+        return
+    if not complete and u is None:
+        raise ValueError("u must be provided when complete=False")
+    check_integral_exists(order, t, np.inf if complete else u, prior)
+
+
+def _log_abs_and_sign(evaluated):
+    """Return ``(log |x|, sign)`` of a SymPy number, beyond float64's range."""
+    value = float(evaluated)
+    if 1e-300 < abs(value) < math.inf:
+        return math.log(abs(value)), 1 if value > 0 else -1
+    if math.isnan(value):
+        return math.nan, 1
+    if evaluated == 0:
+        return -math.inf, 1
+    # Only the cast to float left the range: M^(301) of the Gamma MGF at t = -1
+    # is a finite SymPy number, and taking the log first keeps it.
+    return float(sp.log(sp.Abs(evaluated)).evalf()), 1 if evaluated > 0 else -1
+
+
+def _in_requested_scale(log_abs, sign, log):
+    """Shape a numeric result as the ``log`` argument asks.
+
+    Scalars become Python numbers and arrays NumPy arrays, so that the types do
+    not depend on the backend.
+    """
+    log_abs = np.asarray(log_abs, dtype=float)
+    sign = np.asarray(sign).astype(int)
+    if log_abs.ndim == 0:
+        log_abs, sign = float(log_abs), int(sign)
+    if log:
+        return log_abs, sign
+    value = sign * np.exp(log_abs)
+    return float(value) if np.ndim(value) == 0 else value
+
+
+def _check_result_is_possible(log_abs, sign, order, prior, t, method) -> None:
+    """Refuse a value that ``E[Theta^a e^{t Theta}]`` cannot take.
+
+    Parameters
+    ----------
+    log_abs, sign : float or array-like
+        The computed derivative, at points where the prior has mass.
+    order, prior, t, method
+        The request, quoted in the message.
+
+    Raises
+    ------
+    ValueError
+        If any element is negative, zero, infinite or nan. ``Theta > 0``, so the
+        expectation is none of these.
+    """
+    log_abs, sign, t_values = np.broadcast_arrays(
+        np.asarray(log_abs, dtype=float), np.asarray(sign), np.asarray(t, dtype=float)
+    )
+    impossible = ~np.isfinite(log_abs) | (sign < 0)
+    if not np.any(impossible):
+        return
+
+    first = tuple(np.argwhere(impossible)[0])
+    if np.isfinite(log_abs[first]):
+        got = "a negative number"
+    elif np.isnan(log_abs[first]):
+        got = "no usable number"
+    else:
+        got = "zero" if log_abs[first] < 0 else "infinity"
+    raise ValueError(
+        f"method='{method}' cannot compute the order-{order} derivative for "
+        f"prior '{getattr(prior, 'name', 'this prior')}' at "
+        f"t = {float(t_values[first]):.6g}: it gives {got}, while "
+        f"D^a M(t) = E[Theta^a e^(t Theta)] is finite and strictly positive. The "
+        f"differentiated MGF has cancelled, has left the range of float64, or has "
+        f"a removable singularity at this point. Use method='auto', which "
+        f"integrates the density instead of differentiating the MGF."
+    )
+
+
+def _has_mass_below(prior, u):
+    """Whether the prior gives positive probability to ``Theta <= u``.
+
+    Returns
+    -------
+    numpy.ndarray of bool
+        In the shape of `u`. A positive `u` counts as having mass below it when
+        the prior declares no support and supplies too little to find out.
+    """
+    u_values = np.asarray(u, dtype=float)
+    support = getattr(prior, "support", None)
+    if support is not None:
+        return np.array(u_values > support[0])
+    has_mass = np.array(u_values > 0.0)
+    if getattr(prior, "imgf", None) is None or prior.logpdf_func is None:
+        return has_mass
+
+    # A positive density at u settles it. Elsewhere u is off the support, on
+    # either side, and the incomplete MGF tells which. It is asked at t = -1/u,
+    # where e^(t theta) >= 1/e over the whole range and nothing underflows.
+    inside = has_mass & np.isfinite(u_values)
+    with np.errstate(divide="ignore"):
+        log_density = prior.logpdf_func(np.where(inside, u_values, 1.0))
+    for index in map(tuple, np.argwhere(inside & np.isneginf(log_density))):
+        u_value = float(u_values[index])
+        has_mass[index] = float(prior.imgf(-1.0 / u_value, u_value)) > 0.0
+    return has_mass
+
+
+def _answer_at_truncation_limits(evaluate, t, u, has_mass, log):
+    """Serve an incomplete request in which some ``u`` captures no mass or all.
+
+    The integral is zero where no mass lies below ``u``, and at ``u = inf`` it is
+    the complete MGF. The priors' closed forms need not reproduce either limit.
+
+    Parameters
+    ----------
+    evaluate : callable
+        ``evaluate(t=, u=, complete=, log=True)``, for the remaining points.
+    t, u : array-like
+        The request, broadcast against each other here.
+    has_mass : numpy.ndarray of bool
+        :func:`_has_mass_below` of `u`.
+    log : bool
+        As in :func:`mgfDerivative`.
+    """
+    t_values, u_values, has_mass = np.broadcast_arrays(
+        np.asarray(t, dtype=float), np.asarray(u, dtype=float), has_mass
+    )
+    log_abs = np.full(t_values.shape, -np.inf)
+    sign = np.ones(t_values.shape, dtype=int)
+    whole = np.isposinf(u_values)
+    for points, complete in ((has_mass & ~whole, False), (whole, True)):
+        if not np.any(points):
+            continue
+        result = evaluate(
+            t=t_values[points],
+            u=None if complete else u_values[points],
+            complete=complete,
+            log=True,
+        )
+        if not isinstance(result, tuple):
+            raise ValueError(
+                "u must be positive and finite while the prior has free "
+                "hyperparameters."
+            )
+        log_abs[points], sign[points] = result
+    return _in_requested_scale(log_abs, sign, log)
+
+
+def _check_compiled_cancellation(order, prior, method, t, u) -> None:
+    """Refuse JAX derivatives of an MGF whose symbolic derivative cancels.
+
+    The registry's priors bring JAX functions of their own. For a prior built by
+    hand they are compiled from `mgf_sym`, terms and all, and cancel where the
+    symbolic derivative does. The result can be smooth in ``t`` to rounding and
+    wrong, which `keep_if_smooth` does not see.
+
+    Raises
+    ------
+    ValueError
+        As :func:`_check_cancellation`.
+    """
+    from_registry = getattr(prior, "mgf_sym_out", None) is not None
+    if u is not None or from_registry or prior.mgf_sym is None:
+        return
+    expr = integerDeriv_symbolic(order=order, prior=prior)
+    if expr.free_symbols == {t_sym}:
+        t_values = np.ravel(np.asarray(t, dtype=float))
+        _check_cancellation(expr, t_values, order, prior, method)
+
+
 def mgfDerivative_integer(
     order: int | sp.Expr,
     prior,
@@ -257,18 +460,20 @@ def mgfDerivative_integer(
     Parameters
     ----------
     order : int or sympy.Expr
-        Non-negative derivative order. If symbolic, returns an unevaluated
-        `Derivative` object.
+        Non-negative derivative order. A SymPy order must be integer-valued;
+        one that carries free symbols raises `NotImplementedError`.
     prior : MGFPrior
         Prior object providing symbolic and/or backend MGF/PDF representations.
     method : {"symbolic", "bell", "jax"}, optional
         Derivative backend:
 
         - `"symbolic"`: uses SymPy differentiation.
-        - `"bell"`: uses Bell polynomials (requires JAX).
-        - `"jax"`: uses JAX's `jet` or `grad`.
+        - `"bell"`: combines derivatives of the CGF through Bell polynomials.
+        - `"jax"`: uses JAX's `jet` or `grad` on the MGF, or on the CGF where
+          the MGF leaves float64's range.
     t : float or array-like, optional
-        Evaluation point(s) for the canonical variable `t`.
+        Evaluation point(s) for the canonical variable `t`. Only `"symbolic"`
+        can do without one.
     u : float or array-like, optional
         Truncation point(s) for the incomplete MGF (used when `complete=False`).
         If array-like, it is broadcast with `t` to form a batch of evaluation
@@ -276,13 +481,15 @@ def mgfDerivative_integer(
     simplify : bool, optional
         If True, simplify the symbolic derivative expression.
     log : bool, optional
-        If True, numeric methods return `(log_abs, sign)`.
-        If False, return the ordinary derivative as float.
+        If True, a numeric result is returned as `(log_abs, sign)`.
+        If False, as the ordinary derivative. A symbolic result is the
+        derivative itself in both cases.
     complete : bool, optional
         If True (default), differentiate the complete MGF (`prior.mgf_sym`).
         If False, differentiate the incomplete MGF (`prior.imgf_sym`).
     symbolic_timeout : float, optional
-        Maximum time (seconds) for symbolic computation in the Bell backend.
+        Time budget (seconds) for the symbolic path of the Bell backend. It is
+        checked before each order, so the order in progress always finishes.
     cgf_method : str, optional
         Method for CGF derivatives in the Bell backend (`'auto'`, `'jet'`, `'grad'`).
     _intermediate : bool, optional
@@ -296,17 +503,28 @@ def mgfDerivative_integer(
     Returns
     -------
     sympy.Expr, tuple (log_abs, sign), or float / np.ndarray
-        - If `t` is `None` or free symbols remain: `sympy.Expr`.
+        - If `t` is `None` or free symbols remain: `sympy.Expr`, or a list of
+          them for an array of points.
         - If evaluation is numeric:
             - `log=True`: `(log_abs, sign)` (scalars or arrays).
             - `log=False`: numeric value (scalar or array).
+
+    Raises
+    ------
+    ValueError
+        If the request is invalid, or if the backend's result is known to be
+        wrong: cancelled, negative, zero, infinite or nan. The message then
+        names `method='auto'`.
+    NotImplementedError
+        If `order` carries free symbols.
 
     Notes
     -----
 
     - The canonical symbols `t` and `u` are imported from `jumufraktiv.symbols`.
-    - For the symbolic method, when `t` is an array, each element is evaluated
-      individually using `.subs().evalf()` to ensure accuracy (mpmath).
+    - The symbolic method compiles the derivative with `lambdify` and evaluates
+      all points at once. Points outside float64's range are evaluated one by
+      one with `.subs().evalf()`.
 
     Examples
     --------
@@ -331,7 +549,7 @@ def mgfDerivative_integer(
     # for here is floor(a) + 1, an internal step, not what the caller
     # requested -- see the parameter's description above.
     if not _intermediate:
-        _check_moment_exists_at_origin(order, prior, t)
+        _check_request(order, prior, t, u, complete)
 
     requested_options = set()
     if symbolic_timeout != 600.0:
@@ -341,6 +559,31 @@ def mgfDerivative_integer(
     _warn_discarded_options(
         requested_options, "integer", method, "mgfDerivative_integer"
     )
+
+    if t is None and method != "symbolic":
+        raise ValueError(f"t must be supplied for method='{method}'.")
+    if t is not None and not complete and not _intermediate:
+        has_mass = _has_mass_below(prior, u)
+        if not np.all(has_mass) or np.any(np.isposinf(u)):
+            options = (
+                {"symbolic_timeout": symbolic_timeout, "cgf_method": cgf_method}
+                if method == "bell"
+                else {}
+            )
+            return _answer_at_truncation_limits(
+                functools.partial(
+                    mgfDerivative_integer,
+                    order,
+                    prior,
+                    method=method,
+                    simplify=simplify,
+                    **options,
+                ),
+                t,
+                u,
+                has_mass,
+                log,
+            )
 
     # ---------------------------------------------------------
     # Symbolic differentiation
@@ -355,29 +598,11 @@ def mgfDerivative_integer(
             return expr
 
         # ---- Broadcast t and u to a common shape ----
-        t_arr = np.asarray(t)
-        if complete:
-            if u is not None:
-                raise ValueError("u must be None when complete=True")
-            scalar_input = t_arr.ndim == 0
-            if scalar_input:
-                batch_shape = ()
-                t_flat = np.array([float(t_arr)])
-                u_flat = None
-            else:
-                batch_shape = t_arr.shape
-                t_flat = t_arr.astype(float).ravel()
-                u_flat = None
-        else:
-            if u is None:
-                raise ValueError("u must be provided when complete=False")
-            u_arr = np.asarray(u)
-            t_broad, u_broad = np.broadcast_arrays(t_arr, u_arr)
-            scalar_input = t_broad.ndim == 0
-            batch_shape = t_broad.shape
-            t_flat = t_broad.astype(float).ravel()
-            u_flat = u_broad.astype(float).ravel()
-
+        t_arr, u_flat = np.asarray(t, dtype=float), None
+        if not complete:
+            t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u, dtype=float))
+            u_flat = u_arr.ravel()
+        batch_shape, t_flat = t_arr.shape, t_arr.ravel()
         n_points = t_flat.size
 
         # ---- Prepare result arrays ----
@@ -409,27 +634,24 @@ def mgfDerivative_integer(
         #
         # It works in float64, so it cannot represent `M^(301)`; the exact path
         # below still runs, but only for the elements where float64 overflowed,
-        # underflowed, or produced a NaN. Those are rare, so the loop survives
-        # for correctness at the extremes while the ordinary case never enters
-        # it. The fast path may only skip work, never change an answer.
+        # underflowed, or produced a NaN. Each of those takes about 2 ms in SymPy,
+        # so a caller that asks for many of them pays for it. The fast path may
+        # only skip work, never change an answer.
         pending = list(range(n_points))
         symbols_left = expr.free_symbols - ({t_sym} if complete else {t_sym, u_sym})
 
-        # Before evaluating, ask whether the evaluation can mean anything. Only
-        # for the complete MGF: the incomplete one carries `u` as well, so its
-        # terms are not a function of `t` alone and the diagnostic does not
-        # apply. `_intermediate` calls come from the fractional kernels, which
-        # ask for many nodes of a derivative whose individual values are not
-        # the caller's answer.
-        if complete and not symbols_left and n_points and not _intermediate:
-            _check_cancellation(expr, t_flat, order, prior, method)
+        # Before evaluating, ask whether the evaluation can mean anything.
+        # `_intermediate` calls come from the fractional kernels, which ask for
+        # many nodes of a derivative whose individual values are not the
+        # caller's answer.
+        if not symbols_left and n_points and not _intermediate:
+            _check_cancellation(expr, t_flat, order, prior, method, u_flat)
 
         if not symbols_left and n_points:
             arg_symbols = (t_sym,) if complete else (t_sym, u_sym)
             # Probe with the caller's own first point, which is in domain by
-            # construction. Some priors compile to something that raises --
-            # Pareto's MGF uses `expint`, which neither scipy nor numpy
-            # provides -- and the only way to find that out is to call it.
+            # construction. An expression may compile to something that raises,
+            # and the only way to find that out is to call it.
             first = (t_flat[:1],) if complete else (t_flat[:1], u_flat[:1])
             compiled = cached_lambdify(expr, arg_symbols, probe=first)
             values = None
@@ -439,7 +661,7 @@ def mgfDerivative_integer(
                 values = np.asarray(raw, dtype=float).reshape(n_points)
 
             if values is not None:
-                exact = ~np.isfinite(values) | (values == 0.0)
+                exact = ~np.isfinite(values) | (np.abs(values) < 1e-300)
                 finite = ~exact
                 with np.errstate(divide="ignore"):
                     results_log_abs[finite] = np.log(np.abs(values[finite]))
@@ -457,88 +679,29 @@ def mgfDerivative_integer(
                 results_expr[idx] = val_expr
                 any_symbolic = True
             else:
-                evaluated = val_expr.evalf()
-                val = float(evaluated)
-                if math.isinf(val) or (val == 0.0 and evaluated != 0):
-                    # The SymPy value is finite and non-zero; it is the cast to
-                    # a Python float that has overflowed or underflowed. Taking
-                    # the log first keeps the exponent in range, so a large
-                    # derivative order returns its true magnitude instead of
-                    # `inf` or `-inf`: M^(301) of the Gamma MGF at t = -1
-                    # exceeds float64 where M^(151) is still exact. The
-                    # fractional kernels build on this value, so an `inf` here
-                    # is wrong before any accumulation happens.
-                    results_log_abs[idx] = float(sp.log(sp.Abs(evaluated)).evalf())
-                    results_sign[idx] = 1 if evaluated > 0 else -1
-                elif abs(val) < 1e-300:
-                    results_log_abs[idx] = -np.inf
-                    results_sign[idx] = 1
-                else:
-                    results_log_abs[idx] = np.log(abs(val))
-                    results_sign[idx] = 1 if val > 0 else -1
+                results_log_abs[idx], results_sign[idx] = _log_abs_and_sign(
+                    val_expr.evalf()
+                )
 
-        # ---- Decide return type ----
-        # If all results are numeric, return numeric arrays (or scalars)
-        if not any_symbolic:
-            # Reshape to batch_shape
-            log_abs_reshaped = results_log_abs.reshape(batch_shape)
-            sign_reshaped = results_sign.reshape(batch_shape)
-            if scalar_input:
-                if log:
-                    return float(log_abs_reshaped.item()), int(sign_reshaped.item())
-                else:
-                    return float(sign_reshaped.item() * np.exp(log_abs_reshaped.item()))
-            else:
-                if log:
-                    return log_abs_reshaped, sign_reshaped
-                else:
-                    return sign_reshaped * np.exp(log_abs_reshaped)
-        else:
-            # If any free symbols remain, we cannot return a uniform numeric array.
-            # For scalar input, return the expression (first element)
-            # For array input, return a list of expressions (some may be
-            # numeric, some symbolic)
-            # We'll return a list with mixed types.
-            if scalar_input:
-                return results_expr[0] if log else sp.exp(results_expr[0])
-            else:
-                # Return list of results (could be mixed numeric/expr)
-                # But we want to respect log flag: if log=True, return log_abs
-                # or expression; else exponentiate.
-                if log:
-                    # For numeric points, we have log_abs; for symbolic, we have expr.
-                    # We'll return a list of the appropriate items.
-                    out = []
-                    for idx in range(n_points):
-                        if results_expr[idx] is None:
-                            out.append(results_log_abs[idx])
-                        else:
-                            out.append(results_expr[idx])
-                    return (
-                        np.array(out).reshape(batch_shape)
-                        if all(isinstance(x, (int, float)) for x in out)
-                        else out
-                    )
-                else:
-                    out = []
-                    for idx in range(n_points):
-                        if results_expr[idx] is None:
-                            val = results_sign[idx] * np.exp(results_log_abs[idx])
-                            out.append(val)
-                        else:
-                            out.append(sp.exp(results_expr[idx]))
-                    return (
-                        np.array(out).reshape(batch_shape)
-                        if all(isinstance(x, (int, float)) for x in out)
-                        else out
-                    )
+        if any_symbolic:
+            # The derivative itself, whatever `log` says: the log principle
+            # governs numeric results.
+            derivatives = [
+                results_sign[idx] * np.exp(results_log_abs[idx])
+                if results_expr[idx] is None
+                else results_expr[idx]
+                for idx in range(n_points)
+            ]
+            return derivatives[0] if batch_shape == () else derivatives
 
-    # ---------------------------------------------------------
-    # Bell polynomial backend (vectorized)
-    # ---------------------------------------------------------
-    if method == "bell":
-        if t is None:
-            raise ValueError("t must be supplied for method='bell'.")
+        log_abs = results_log_abs.reshape(batch_shape)
+        sign = results_sign.reshape(batch_shape)
+
+    elif method == "bell":
+        # At order 0, and for a CGF differentiated by JAX, `bell` uses the
+        # compiled functions. Otherwise it widens the digits of the expression.
+        if order == 0 or cgf_method not in ("auto", "symbolic"):
+            _check_compiled_cancellation(order, prior, method, t, u)
         log_abs, sign = integerDeriv_numeric_bell(
             prior=prior,
             t=t,
@@ -548,16 +711,9 @@ def mgfDerivative_integer(
             complete=complete,
             u=u,
         )
-        if log:
-            return log_abs, sign
-        return 0.0 if log_abs == -math.inf else sign * np.exp(log_abs)
 
-    # ---------------------------------------------------------
-    # JAX backend (vectorized)
-    # ---------------------------------------------------------
-    if method == "jax":
-        if t is None:
-            raise ValueError("t must be supplied for method='jax'.")
+    else:
+        _check_compiled_cancellation(order, prior, method, t, u)
         log_abs, sign = integerDeriv_numeric_jax(
             prior=prior,
             t=t,
@@ -565,9 +721,12 @@ def mgfDerivative_integer(
             complete=complete,
             u=u,
         )
-        if log:
-            return log_abs, sign
-        return 0.0 if log_abs == -math.inf else sign * np.exp(log_abs)
+
+    # A single node of a fractional kernel may underflow harmlessly, so the
+    # kernels judge these values themselves.
+    if not _intermediate:
+        _check_result_is_possible(log_abs, sign, order, prior, t, method)
+    return _in_requested_scale(log_abs, sign, log)
 
 
 def mgfDerivative_fractional(
@@ -623,7 +782,8 @@ def mgfDerivative_fractional(
     log : bool, default True
         If True, numeric output is `(log_abs, sign)` where `log_abs` is the
         natural logarithm of the absolute derivative and `sign` is ±1.
-        If False, return the ordinary derivative as a float.
+        If False, return the ordinary derivative as a float. A symbolic result
+        is the derivative itself in both cases.
     integer_method : str, default 'symbolic'
         Method for integer derivatives inside the fractional integrator:
         `'symbolic'`, `'bell'`, or `'jax'`. Spelled the same way here as in
@@ -635,8 +795,8 @@ def mgfDerivative_fractional(
     **kwargs : additional keyword arguments passed to the underlying backend.
         Only the names in `BACKEND_OPTIONS` are accepted; anything else raises
         `TypeError` naming it. For `'scipy'`: `tol`. For `'mpmath'`: `dps`,
-        `tol`, `use_tan`. A name valid for a backend other than the one
-        selected is accepted and ignored — see `BACKEND_OPTIONS`.
+        `use_tan`. For `'symbolic'`: `timeout_seconds`. An option that only
+        another backend reads has no effect and gives a `UserWarning`.
 
     Returns
     -------
@@ -647,6 +807,15 @@ def mgfDerivative_fractional(
         - If numeric evaluation:
             - `log=True`: `(log_abs, sign)` (scalars or arrays).
             - `log=False`: numeric value (scalar or array).
+
+    Raises
+    ------
+    ValueError
+        If the request is invalid, if a numeric method is given no `t`, or if
+        the backend's result is known to be wrong: cancelled, negative, zero,
+        infinite or nan. The message then names `method='auto'`.
+    NotImplementedError
+        If `method='symbolic'` and SymPy finds no closed form.
 
     Notes
     -----
@@ -675,27 +844,70 @@ def mgfDerivative_fractional(
     ...                                          t=t_vals, log=True)
 
     >>> # Incomplete MGF derivative (complete=False)
-    >>> log_abs, sign = mgfDerivative_fractional(1.5, prior, method='mpmath',
-    ...                                          t=-1.0, u=2.0, complete=False, dps=60)
+    >>> log_abs, sign = mgfDerivative_fractional(1.5, prior, method='scipy',
+    ...                                          t=-1.0, u=2.0, complete=False)
 
-    >>> # Symbolic fractional derivative (warning: slow)
+    >>> # High precision, at a cost of about a second per point
+    >>> log_abs, sign = mgfDerivative_fractional(1.5, prior, method='mpmath',
+    ...                                          t=-1.0, dps=30)
+    >>> print(f"{log_abs:.12f}")
+    -1.453832084236
+
+    >>> # Symbolic fractional derivative, which warns that it can be slow
     >>> expr = mgfDerivative_fractional(1.5, prior, method='symbolic')
     """
     _reject_unknown_options(kwargs, "mgfDerivative_fractional")
+    method = method.lower()
 
-    # Applied at every public entry point, not only at `mgfDerivative`. It is
+    # Applied at every public entry point, not only at `mgfDerivative`. They are
     # idempotent, so the extra call when dispatched from there costs nothing.
-    _check_moment_exists_at_origin(order, prior, t)
+    _check_request(order, prior, t, u, complete)
 
     requested_options = set(kwargs)
     if integer_method != "symbolic":
         requested_options.add("integer_method")
     _warn_discarded_options(
-        requested_options, "fractional", method.lower(), "mgfDerivative_fractional"
+        requested_options, "fractional", method, "mgfDerivative_fractional"
     )
+    if ("fractional", method) not in ROUTE_OPTIONS:
+        raise ValueError(
+            f"Unknown method: '{method}'. Choose 'scipy', 'mpmath', or 'symbolic'."
+        )
+    kwargs = {
+        name: value
+        for name, value in kwargs.items()
+        if name in ROUTE_OPTIONS[("fractional", method)]
+    }
+
+    # ---- Numeric paths require t ----
+    if t is None and method != "symbolic":
+        raise ValueError(
+            f"For method '{method}', t must be provided. Only the symbolic "
+            f"backend can return an expression in t: pass method='symbolic', "
+            f"which finds a closed form for some priors."
+        )
+    if t is not None and not complete:
+        has_mass = _has_mass_below(prior, u)
+        if not np.all(has_mass) or np.any(np.isposinf(u)):
+            if "integer_method" in ROUTE_OPTIONS[("fractional", method)]:
+                kwargs["integer_method"] = integer_method
+            return _answer_at_truncation_limits(
+                functools.partial(
+                    mgfDerivative_fractional,
+                    order,
+                    prior,
+                    method=method,
+                    simplify=simplify,
+                    **kwargs,
+                ),
+                t,
+                u,
+                has_mass,
+                log,
+            )
 
     # ---- Symbolic path ----
-    if method.lower() == "symbolic":
+    if method == "symbolic":
         warnings.warn(
             "Symbolic fractional derivatives can be very slow. "
             "Consider 'scipy' or 'mpmath' instead.",
@@ -707,60 +919,27 @@ def mgfDerivative_fractional(
         expr = fractionalDeriv_symbolic(
             order=order, prior=prior, simplify=simplify, complete=complete, **kwargs
         )
-        if expr is None:
-            return None
 
         # If t is not provided, return symbolic expression
         if t is None:
             return expr
 
         # ---- Broadcast t and u to common shape ----
-        t_arr = np.asarray(t)
-        if complete:
-            if u is not None:
-                raise ValueError("u must be None when complete=True")
-            scalar_input = t_arr.ndim == 0
-            if scalar_input:
-                batch_shape = ()
-                t_flat = np.array([float(t_arr)])
-                u_flat = None
-            else:
-                batch_shape = t_arr.shape
-                t_flat = t_arr.astype(float).ravel()
-                u_flat = None
-            n_points = t_flat.size
-        else:
-            if u is None:
-                raise ValueError("u must be provided when complete=False")
-            u_arr = np.asarray(u)
-            t_broad, u_broad = np.broadcast_arrays(t_arr, u_arr)
-            scalar_input = t_broad.ndim == 0
-            batch_shape = t_broad.shape
-            t_flat = t_broad.astype(float).ravel()
-            u_flat = u_broad.astype(float).ravel()
-            n_points = t_flat.size
+        t_arr = np.asarray(t, dtype=float)
+        u_arr = None
+        if not complete:
+            t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u, dtype=float))
+        log_abs = np.full(t_arr.shape, -np.inf)
+        sign = np.ones(t_arr.shape, dtype=int)
 
-        # ---- Pre-allocate results ----
-        if log:
-            log_abs_vals = np.full(n_points, -np.inf, dtype=float)
-            sign_vals = np.ones(n_points, dtype=int)
-        else:
-            val_vals = np.zeros(n_points)
-
-        # ---- Build substitution dictionaries for each point ----
-        subs_list = []
-        for idx in range(n_points):
-            subs_local = {t_sym: t_flat[idx]}
+        for idx in np.ndindex(t_arr.shape):
+            point = {t_sym: t_arr[idx]}
             if not complete:
-                subs_local[u_sym] = u_flat[idx]
-            subs_list.append(subs_local)
-
-        # ---- Evaluate for each point ----
-        for idx, subs_local in enumerate(subs_list):
-            expr_sub = expr.subs(subs_local)
+                point[u_sym] = u_arr[idx]
+            expr_sub = expr.subs(point)
             # If free symbols remain, we cannot proceed for vector input
             if expr_sub.free_symbols:
-                if n_points > 1:
+                if t_arr.size > 1:
                     raise ValueError(
                         f"Symbolic expression still has free symbols at point "
                         f"{idx}: {expr_sub.free_symbols}. "
@@ -768,39 +947,10 @@ def mgfDerivative_fractional(
                     )
                 # Scalar input: return expression
                 return expr_sub
-
-            value = float(expr_sub.evalf())
-            if log:
-                if abs(value) < 1e-300:
-                    log_abs_vals[idx] = -np.inf
-                    sign_vals[idx] = 1
-                else:
-                    log_abs_vals[idx] = math.log(abs(value))
-                    sign_vals[idx] = 1 if value > 0 else -1
-            else:
-                val_vals[idx] = value
-
-        # ---- Reshape to broadcasted shape ----
-        if log:
-            log_abs_vals = log_abs_vals.reshape(batch_shape)
-            sign_vals = sign_vals.reshape(batch_shape)
-            if scalar_input:
-                return float(log_abs_vals.item()), int(sign_vals.item())
-            else:
-                return log_abs_vals, sign_vals
-        else:
-            val_vals = val_vals.reshape(batch_shape)
-            if scalar_input:
-                return float(val_vals.item())
-            else:
-                return val_vals
-
-    # ---- Numeric paths require t ----
-    if t is None or (isinstance(t, float) and math.isnan(t)):
-        raise ValueError(f"For method '{method}', t must be provided.")
+            log_abs[idx], sign[idx] = _log_abs_and_sign(expr_sub.evalf())
 
     # ---- scipy ----
-    if method.lower() == "scipy":
+    elif method == "scipy":
         # The same fixed-grid kernel `mgfDerivative` uses. Both public entry
         # points must reach one implementation, or the answer would depend on
         # which of them the caller happened to reach for.
@@ -810,20 +960,19 @@ def mgfDerivative_fractional(
         # there, so the check sits inside the branch rather than above it.
         _check_fractional_kernel_at_origin(order, prior, t, "scipy")
 
-        grid_keys = {"tol"}
-        return fractionalDeriv_grid(
+        log_abs, sign = fractionalDeriv_grid(
             order=order,
             prior=prior,
             t_points=t,
             u_points=u,
             complete=complete,
             integer_method=integer_method,
-            log=log,
-            **{k: v for k, v in kwargs.items() if k in grid_keys},
+            log=True,
+            **kwargs,
         )
 
     # ---- mpmath ----
-    if method.lower() == "mpmath":
+    else:
         from jumufraktiv.numeric_fractionalDeriv_mpmath import (
             fractionalDeriv_numeric_mpmath,
         )
@@ -833,85 +982,20 @@ def mgfDerivative_fractional(
         # fixed grid loses the tail.
         _check_fractional_kernel_at_origin(order, prior, t, "mpmath")
 
-        return fractionalDeriv_numeric_mpmath(
+        log_abs, sign = fractionalDeriv_numeric_mpmath(
             order=order,
             prior=prior,
             t=t,
             method=integer_method,
             simplify=simplify,
-            return_log=log,
+            return_log=True,
             complete=complete,
             u=u,
             **kwargs,
         )
 
-    raise ValueError(
-        f"Unknown method: '{method}'. Choose 'scipy', 'mpmath', or 'symbolic'."
-    )
-
-
-def _check_moment_exists_at_origin(order, prior, t) -> None:
-    """
-    Reject an order whose moment does not exist, when evaluating at ``t = 0``.
-
-    Parameters
-    ----------
-    order : float or sympy.Basic
-        Derivative order. Symbolic orders are not checked.
-    prior : MGFPrior
-        Prior, consulted for its ``max_finite_moment``.
-    t : float, array-like or None
-        Evaluation point(s). Only ``t = 0`` is checked.
-
-    Raises
-    ------
-    ValueError
-        If ``t`` includes 0 and ``order >= prior.max_finite_moment``.
-
-    Notes
-    -----
-    ``Dᵃ M(t) = E[Θᵃ e^{tΘ}]``. For ``t < 0`` the exponential dominates any
-    polynomial, so the moment condition is *not* required and must not be
-    enforced — that is what lets heavy-tailed priors such as ``pareto`` work.
-
-    At ``t = 0`` exactly, the exponential is 1 and the identity reduces to
-    ``E[Θᵃ]``, so the moment must exist. That boundary is reachable from
-    ordinary data: ``b(y) = 0`` whenever every observation sits at the known
-    mean (``laplace``, ``normal``), at zero (``halfnormal``), or at the scale
-    (``pareto``) — measure-zero for continuous data, but common once data is
-    rounded.
-
-    The bound is a property of the *prior*, not of the data, which is why this
-    lives here rather than in ``like_stats`` — those modules are pure functions
-    of the data and cannot see the prior. The same ``b = 0`` is perfectly valid
-    against a Gamma prior at every order.
-
-    Every public entry point applies it. Without it the failure is silent or
-    misleading rather than absent: against Pareto(α=2) at ``t = 0``, order 2
-    returns ``inf`` and order 3 raises ``TypeError: Cannot convert complex to
-    float`` from inside the quadrature.
-    """
-    if t is None or isinstance(order, sp.Basic):
-        return
-
-    limit = float(getattr(prior, "max_finite_moment", np.inf))
-    if np.isinf(limit):
-        return
-
-    if not np.any(np.asarray(t, dtype=float) == 0.0):
-        return
-
-    if float(order) >= limit:
-        name = getattr(prior, "name", "this prior")
-        raise ValueError(
-            f"Cannot evaluate a derivative of order {float(order)} at t = 0 for "
-            f"prior '{name}': that requires the moment E[Theta^{float(order)}] "
-            f"to be finite, but it exists only for orders strictly below "
-            f"{limit}. t = 0 arises when the sufficient statistic b(y) is zero, "
-            f"which happens when every observation sits at the boundary the "
-            f"likelihood subtracts (for example y == mean, y == 0, or "
-            f"y == scale). Away from t = 0 no moment condition applies."
-        )
+    _check_result_is_possible(log_abs, sign, order, prior, t, method)
+    return _in_requested_scale(log_abs, sign, log)
 
 
 #: How many significant digits a differentiated-MGF evaluation must retain to
@@ -932,7 +1016,47 @@ _MIN_SIGNIFICANT_DIGITS = 8.0
 _FLOAT64_DIGITS = 16.0
 
 
-def _check_cancellation(expr, t_values, order, prior, method) -> None:
+def _term_values(expr, t_values, u_values=None):
+    """Evaluate each term of a differentiated MGF separately.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        The differentiated MGF.
+    t_values : numpy.ndarray, shape (n_points,)
+        Evaluation points.
+    u_values : numpy.ndarray, shape (n_points,), optional
+        Truncation points, for a differentiated incomplete MGF.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        Shape ``(n_terms, n_points)``. `None` where the terms cannot be measured
+        (other free symbols, or no compiled form) and where there is one term
+        and so nothing to cancel. Terms outside float64's range come back as
+        ``inf``, ``nan`` or 0.
+    """
+    from jumufraktiv.symbolic_cache import cached_term_values
+
+    # Probe with the caller's own first point, which is in domain by
+    # construction, for the same reason the evaluation path does.
+    args = (t_sym,) if u_values is None else (t_sym, u_sym)
+    points = (t_values,) if u_values is None else (t_values, u_values)
+    compiled = cached_term_values(expr, args, probe=tuple(p[:1] for p in points))
+    if compiled is None:
+        return None
+    with np.errstate(all="ignore"):
+        # A term free of `args` comes back as a scalar however many points were
+        # asked for, so each is broadcast to the batch before stacking.
+        return np.stack(
+            [
+                np.broadcast_to(np.asarray(term, dtype=float), t_values.shape)
+                for term in compiled(*points)
+            ]
+        )
+
+
+def _check_cancellation(expr, t_values, order, prior, method, u_values=None) -> None:
     """
     Refuse a differentiated-MGF value that has cancelled away its own digits.
 
@@ -948,6 +1072,8 @@ def _check_cancellation(expr, t_values, order, prior, method) -> None:
         Prior, quoted in the message.
     method : str
         The route being served, quoted in the message.
+    u_values : numpy.ndarray, optional
+        The truncation points, for the incomplete MGF.
 
     Raises
     ------
@@ -958,9 +1084,10 @@ def _check_cancellation(expr, t_values, order, prior, method) -> None:
     Notes
     -----
     Differentiating an MGF whose CGF has terms of alternating sign produces a
-    sum whose leading digits cancel, and the loss is in the stored float
-    coefficients rather than in the arithmetic — so no evaluator at any
-    precision recovers it. Against Uniform(0.5, 2) at ``t = −1`` and order 30
+    sum whose leading digits cancel. The coefficients are stored as float64, so
+    evaluating this expression at a higher precision does not recover them; the
+    Bell and mpmath backends widen the coefficients before differentiating, and
+    do. Against Uniform(0.5, 2) at ``t = −1`` and order 30
     this route returns ``3.60e+16`` where the value is ``6.67e+06``.
 
     The diagnostic is ``Σ|term| / |Σ term|``, and it is predictive rather than
@@ -978,32 +1105,30 @@ def _check_cancellation(expr, t_values, order, prior, method) -> None:
     into a posterior. An explicit ``method=`` is never silently replaced, so
     the message names the route that works instead.
     """
-    from jumufraktiv.symbolic_cache import cached_term_values
-
     if t_values.size == 0:
         return
 
-    # Probe with the caller's own first point, which is in domain by
-    # construction, for the same reason the evaluation path below does.
-    compiled = cached_term_values(expr, t_sym, probe=t_values[:1])
-    if compiled is None:
-        # Multiple free symbols, or an expression that will not compile. Both
-        # are outside what this diagnostic can measure; saying nothing is
-        # right, because a false refusal is worse than a missed one.
+    values = _term_values(expr, t_values, u_values)
+    if values is None:
         return
 
-    with np.errstate(all="ignore"):
-        raw = compiled(t_values)
-        # A term free of `t` comes back as a scalar however many points were
-        # asked for, so each is broadcast to the batch before stacking.
-        values = np.stack(
-            [
-                np.broadcast_to(np.asarray(term, dtype=float), t_values.shape)
-                for term in raw
-            ]
-        )
-    if not np.all(np.isfinite(values)):
-        return  # overflow or underflow; the exact path handles those elements
+    # Terms that overflow or all underflow are taken from SymPy and divided by
+    # the largest, which leaves the ratio below unchanged. A point is scored on
+    # its own terms, so one that cannot be scored does not excuse the others.
+    finite = np.all(np.isfinite(values), axis=0)
+    unrepresented = np.flatnonzero(~finite | np.all(np.abs(values) < 1e-290, axis=0))
+    if unrepresented.size:
+        terms = sp.expand(expr).as_ordered_terms()
+        for column in unrepresented:
+            point = {t_sym: t_values[column]}
+            if u_values is not None:
+                point[u_sym] = u_values[column]
+            exact = [term.subs(point).evalf() for term in terms]
+            largest = sp.Max(*[sp.Abs(term) for term in exact])
+            if largest.is_finite and largest > 0:
+                values[:, column] = [float(term / largest) for term in exact]
+            else:
+                values[:, column] = 0.0  # singular here, or identically zero
 
     totals = values.sum(axis=0)
     magnitudes = np.abs(values).sum(axis=0)
@@ -1051,9 +1176,7 @@ def _check_cancellation(expr, t_values, order, prior, method) -> None:
     raise ValueError(
         f"method='{method}' cannot compute the order-{order} derivative for "
         f"prior '{name}' at t = {float(t_values[worst]):.6g}: differentiating "
-        f"{extent}. The loss is in "
-        f"the stored coefficients, not the arithmetic, so higher precision "
-        f"does not recover it -- against Uniform(0.5, 2) at t = -1 and order "
+        f"{extent}. Against Uniform(0.5, 2) at t = -1 and order "
         f"30 this route returns 3.60e+16 where the value is 6.67e+06. Use "
         f"method='auto', which computes E[Theta^a e^(t Theta)] directly from "
         f"the density; its integrand is positive and cannot cancel, and it is "
@@ -1092,8 +1215,8 @@ def _kernel_derivative_at_origin(order, prior):
     that reads 0/0 at zero even though the function is perfectly finite.
 
     ``None`` is neither. A prior built from ``mgf_backend``/``pdf_backend``
-    carries no expression to differentiate, and so does the one
-    ``to_prior_object`` produces for sequential updating. Those cannot use a
+    carries no expression to differentiate, and neither does a posterior that
+    ``to_prior_object`` makes from such a prior. Those cannot use a
     differentiating route at all, at any ``t``, and saying so is that route's
     job — blaming a singularity in an expression the prior does not have would
     send the caller looking for the wrong thing.
@@ -1138,28 +1261,27 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
 
     Notes
     -----
-    This is narrower than :func:`_check_moment_exists_at_origin` and does not
-    replace it. That one rejects an order whose moment does not exist, so no
-    route can serve it. This one rejects an order whose moment exists and
-    which *this* route cannot compute.
+    This is narrower than :func:`check_integral_exists` and does not replace
+    it. That one rejects an order whose moment does not exist, so no route can
+    serve it. This one rejects an order whose moment exists and which *this*
+    route cannot compute.
 
     Both fractional kernels integrate ``M^{(n+1)}`` against the
     fractional-integral weight, so both need that derivative at the evaluation
     point. Two things go wrong at the origin, and they are separable:
 
     - ``M^{(n+1)}(0) = E[Θ^{n+1}]`` is **infinite** for a heavy-tailed prior
-      once ``n+1`` reaches its bound. The fixed grid then truncates a
-      polynomial tail it cannot estimate and returns a plausible number:
-      against Pareto(α=3) it is right to 1.6e-14 at order 1.95, where
-      ``n+1 = 2``, and wrong by 1.8e-06 at order 2.011, where ``n+1 = 3``.
-      That step — not a smooth degradation — is why the condition is exact
-      rather than a tolerance. ``mpmath`` carries enough precision to absorb
-      this one and stays exact to ~1e-16, so it is not refused for it.
+      once ``n+1`` reaches its bound. The fixed grid then has a polynomial tail
+      it cannot sum: against Pareto(α=3) it is right to 5e-15 at order 1.95,
+      where ``n+1 = 2``, and at order 2.011, where ``n+1 = 3``, its own check
+      refuses the result after 16 s. ``mpmath`` carries enough precision to
+      absorb this one and stays exact to ~1e-16, so it is not refused for it.
 
     - ``M^{(n+1)}(0)`` is **nan** when the MGF has a removable singularity at
-      the origin, as the uniform and heaviside priors do. Both routes then
-      return nonsense without raising: against Uniform(0.5, 2) the relative
-      error is 6.0e+05 for ``scipy`` and 5.2e+149 for ``mpmath`` at order 1.5.
+      the origin, as the uniform prior's does. Both kernels then refuse as well,
+      ``mpmath`` after 4 s and with a message about convergence.
+
+    Refusing here is immediate and names the cause.
 
     ``method='auto'`` is unaffected by either, because the expectation route
     integrates ``θ^a p(θ)`` and never touches the MGF. It is exact to ~1e-16
@@ -1172,8 +1294,8 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
 
     value = _kernel_derivative_at_origin(order, prior)
     if value is None:
-        # No symbolic MGF to differentiate -- a backend-built prior, or the one
-        # `to_prior_object` produces. It cannot use this route at any `t`, so
+        # No symbolic MGF to differentiate -- a backend-built prior, or a
+        # posterior made from one. It cannot use this route at any `t`, so
         # the route's own failure is the accurate report and this guard has
         # nothing to add.
         return
@@ -1189,17 +1311,15 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
             f"'{name}': the fractional kernel needs the derivative "
             f"M^({n_plus_1})(0), and this prior's MGF has a removable "
             f"singularity at the origin, so that expression reads 0/0 there "
-            f"even though the value is finite. Both fractional routes return "
-            f"a wrong number rather than fail -- for Uniform(0.5, 2) at order "
-            f"1.5 the relative error is 6.0e+05 for 'scipy' and 5.2e+149 for "
-            f"'mpmath'. Use method='auto', which computes E[Theta^a] directly "
-            f"and never touches the MGF. Away from t = 0 this route is "
+            f"even though the value is finite. Use method='auto', which "
+            f"computes E[Theta^a] directly and never touches the MGF. Away from "
+            f"t = 0 this route is "
             f"unaffected."
         )
 
     # Infinite rather than nan: a genuine divergence of E[Theta^(n+1)].
     # `mpmath` absorbs this -- measured exact to 1.4e-16 against Pareto(alpha=3)
-    # at order 2.97, where the grid is wrong by 76% -- so it is not refused.
+    # at order 2.97 -- so it is not refused.
     if method == "mpmath":
         return
 
@@ -1209,8 +1329,7 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
         f"order {float(order)}: the fractional kernel needs M^({n_plus_1})(0) "
         f"= E[Theta^{n_plus_1}], which diverges because this prior's moments "
         f"are finite only below {limit}. The order itself is admissible -- "
-        f"E[Theta^{float(order)}] exists -- but this route cannot reach it, "
-        f"and it truncates the tail silently rather than failing. Use "
+        f"E[Theta^{float(order)}] exists -- but this route cannot reach it. Use "
         f"method='auto', which supplies the tail analytically, or "
         f"method='mpmath', which carries the precision to integrate it; both "
         f"are exact to ~1e-16 here. Away from t = 0 this route is unaffected."
@@ -1277,7 +1396,7 @@ def resolve_backend(
     ('integer', 'symbolic', 'symbolic')
     >>> resolve_backend(1.5, 'auto')
     ('fractional', 'scipy', 'symbolic')
-    >>> resolve_backend(1.5, 'bell')     # reinterpreted, with a warning
+    >>> resolve_backend(1.5, 'scipy', integer_method='bell')
     ('fractional', 'scipy', 'bell')
 
     Backend names are matched case-insensitively and returned canonicalised,
@@ -1438,8 +1557,9 @@ def mgfDerivative(
     This function respects the **symbol-numeric principle**: the return type
     depends only on whether unresolved symbols remain.
 
-    - If `order` contains symbolic variables, or if `t` is `None` or the
-      expression still has free symbols, a symbolic expression is returned.
+    - If `t` is `None` or the expression still has free symbols, a symbolic
+      expression is returned. An `order` that carries free symbols raises
+      `NotImplementedError`.
 
     - If `order`, `t`, and `u` (if applicable) are fully numeric, the derivative
       is evaluated numerically using the selected backend.
@@ -1458,7 +1578,7 @@ def mgfDerivative(
     reaches the expectation route — `method='auto'` with a concrete `t`, or
     `method='expectation'` — the whole array is one quadrature, because the
     order enters the integrand only through ``order * log(theta)`` and the
-    prior's density, which dominates the cost, does not depend on it at all.
+    prior's density does not depend on it.
     Otherwise each element is dispatched independently.
 
     Elements are not coerced. A fractional order stays fractional, `t` may be
@@ -1471,13 +1591,16 @@ def mgfDerivative(
         Derivative order(s). An array is evaluated as one batch on the
         expectation route and element by element otherwise; either way the
         answers are the same and are returned in the broadcast shape.
-        If a SymPy expression, the derivative is treated symbolically.
+        A SymPy order must be integer-valued.
     prior : MGFPrior
         Prior object providing symbolic and/or backend MGF/PDF representations.
     method : str, optional
         Derivative backend. For integer orders: `'symbolic'`, `'bell'`, `'jax'`.
-        For fractional orders: `'scipy'`, `'mpmath'`, `'symbolic'`.
-        Special value `'auto'` chooses the appropriate method automatically.
+        For fractional orders: `'scipy'`, `'mpmath'`, `'symbolic'`. For either:
+        `'expectation'`, which integrates `theta^a e^{t theta}` against the
+        prior's density. `'auto'`, the default, chooses `'expectation'` when `t`
+        is given; without `t` it chooses `'symbolic'`, which serves integer
+        orders only.
     t : float or array-like, optional
         Evaluation point(s) for the canonical variable `t`.
     simplify : bool, optional
@@ -1488,7 +1611,8 @@ def mgfDerivative(
     log : bool, optional
         If True, numeric outputs return `(log_abs, sign)` where `log_abs` is
         the natural logarithm of the absolute derivative and `sign` is ±1.
-        If False, return the ordinary derivative as a float.
+        If False, return the ordinary derivative as a float. A symbolic result
+        is the derivative itself in both cases.
     integer_method : str, optional
         For fractional orders: method for integer derivatives inside the
         fractional integrator (`'symbolic'`, `'bell'`, `'jax'`).
@@ -1501,15 +1625,17 @@ def mgfDerivative(
         points `(t, u)`.
     **kwargs : additional keyword arguments passed to the underlying backend.
         Only the names in `BACKEND_OPTIONS` are accepted; anything else raises
-        `TypeError`. For integer methods: `symbolic_timeout`, `cgf_method`.
-        For fractional methods: `tol`, and `dps` / `use_tan` for `'mpmath'`.
+        `TypeError`. For `'expectation'` and `'scipy'`: `tol`. For `'mpmath'`:
+        `dps`, `use_tan`. For `'bell'`: `symbolic_timeout`, `cgf_method`. For
+        `'symbolic'` at a fractional order: `timeout_seconds`. An option that
+        only another backend reads has no effect and gives a `UserWarning`.
 
     Returns
     -------
     sympy.Expr, tuple (log_abs, sign), or float / np.ndarray
-        - If `order` is symbolic or `t` is `None` or free symbols remain:
-          `sympy.Expr`, or — for an array-like `order` — an object array of
-          `sympy.Expr` in the shape of the request.
+        - If `t` is `None` or free symbols remain: `sympy.Expr`, or — for an
+          array-like `order` — an object array of `sympy.Expr` in the shape of
+          the request.
 
         - If numeric evaluation:
             - `log=True`: `(log_abs, sign)` (scalars or arrays).
@@ -1518,15 +1644,27 @@ def mgfDerivative(
         Array results carry the shape of the broadcast request, not a flattened
         or stacked one.
 
+    Raises
+    ------
+    ValueError
+        If the request is invalid: an order, `t` or `u` that is not a number,
+        a `t` at which the MGF diverges, or a fractional order without `t`.
+        Also if an explicit backend's result is known to be wrong: cancelled,
+        negative, zero, infinite or nan. The message then names
+        `method='auto'`.
+    NotImplementedError
+        If `order` carries free symbols, or if `method='symbolic'` finds no
+        closed form for a fractional order.
+    TypeError
+        If a keyword argument is no backend's option.
+
     Notes
     -----
 
     - The canonical symbols `t` and `u` are imported from `jumufraktiv.symbols`.
-    - The `'auto'` method chooses `'symbolic'` for integer orders (if available)
-      and `'scipy'` for fractional orders by default.
-
-    - For `method='symbolic'`, vectorisation over `t` is achieved by looping
-      over elements using `.subs().evalf()` to maintain accuracy (mpmath).
+    - An explicit `method` is never replaced. Differentiating an MGF can cancel
+      many digits, as it does for the uniform prior at high order; `'auto'`
+      integrates a positive function and cannot.
 
     Examples
     --------
@@ -1542,20 +1680,22 @@ def mgfDerivative(
 
     >>> # Incomplete MGF (complete=False) with vectorised (t, u)
     >>> t_vals = np.linspace(-1.0, 1.0, 5)
-    >>> u_vals = 2.0
-    >>> log_abs, sign = mgfDerivative(1.5, prior, method='mpmath',
-    ...                               t=t_vals, u=u_vals, complete=False, dps=60)
+    >>> log_abs, sign = mgfDerivative(1.5, prior, t=t_vals, u=2.0, complete=False)
+    >>> log_abs.shape
+    (5,)
 
     >>> # Multiple orders at once (array-like order). Fractional orders stay
     >>> # fractional; 1.5 gets the order-1.5 derivative, not the order-1 one.
     >>> orders = np.array([1.0, 1.5, 2.0])
-    >>> log_abs, sign = mgfDerivative(orders, prior, method='scipy', t=-1.0, log=True)
-    # Returns arrays of shape (3,) for log_abs and sign
+    >>> log_abs, sign = mgfDerivative(orders, prior, method='auto', t=-1.0, log=True)
+    >>> print(np.round(log_abs, 6))
+    [-1.268511 -1.453832 -1.556193]
 
     >>> # The shape of the request is the shape of the answer
     >>> orders = np.array([[0.5, 1.5], [1.9, 2.5]])
     >>> log_abs, sign = mgfDerivative(orders, prior, method='auto', t=-2.0, log=True)
-    # Returns arrays of shape (2, 2), not (4,)
+    >>> log_abs.shape
+    (2, 2)
     """
     # Before anything else, so a misspelled option is refused whether the order
     # is scalar or array-valued, and whether the request ends up symbolic.
@@ -1610,11 +1750,9 @@ def mgfDerivative(
         #
         # The expectation route takes the order as a broadcast dimension
         # alongside `t` and `u`, so an array of orders is one quadrature
-        # rather than one per element. That matters because the term this
-        # shares is the expensive one: profiling eight orders at a single
-        # point put 73% of the runtime inside the prior's density, across
-        # 4968 separate `logpdf` calls, and the density does not depend on
-        # the order at all -- only `order * log(theta)` does.
+        # rather than one per element. The orders share one scan of the prior's
+        # density and every later call to it: eight orders at one point make 11
+        # calls and take 2 ms together, against 74 calls and 12 ms one at a time.
         #
         # No grouping by backend is needed here, contrary to what the shape
         # of the problem suggests. The condition below is the same one
@@ -1636,14 +1774,19 @@ def mgfDerivative(
         ):
             from jumufraktiv.numeric_expectation import DEFAULT_TOL, expectationDeriv
 
-            for one_order, one_t in zip(order_arr.flat, t_arr.flat, strict=True):
-                _check_moment_exists_at_origin(float(one_order), prior, one_t)
+            orders = np.asarray(order_arr, dtype=float)
+            t_values = np.asarray(t_arr, dtype=float)
+            u_values = None if complete else np.asarray(u_arr, dtype=float)
+            _check_request(orders, prior, t_values, u_values, complete)
 
+            _warn_discarded_options(
+                requested_options, None, "expectation", "mgfDerivative"
+            )
             return expectationDeriv(
-                order=np.asarray(order_arr, dtype=float),
+                order=orders,
                 prior=prior,
-                t=np.asarray(t_arr, dtype=float),
-                u=None if complete else np.asarray(u_arr, dtype=float),
+                t=t_values,
+                u=u_values,
                 complete=complete,
                 log=log,
                 tol=kwargs.get("tol", DEFAULT_TOL),
@@ -1686,7 +1829,7 @@ def mgfDerivative(
     cgf_method = kwargs.pop("cgf_method", "auto")
     symbolic_timeout = kwargs.pop("symbolic_timeout", 600.0)
 
-    _check_moment_exists_at_origin(order, prior, t)
+    _check_request(order, prior, t, u, complete)
 
     requested_method = method.lower() if isinstance(method, str) else method
     order_type, method, integer_method = resolve_backend(
@@ -1706,17 +1849,18 @@ def mgfDerivative(
     # does: the Uniform prior at orders 12-30 with `t` near zero cancels
     # through 25-26 digits, losing the sign as well as the magnitude.
     #
-    # Accuracy is the whole of the argument, and it is bought with time: at a
-    # fractional order this route costs 3.5x to 24x more per evaluation point
-    # than `method='scipy'`, the fixed-grid kernel, worst at a single point and
-    # narrowing as the batch grows. A caller who knows their prior's CGF has
-    # one-signed derivatives -- gamma and exponential do -- can ask for `scipy`
-    # and keep the speed.
+    # Time is no reason to choose otherwise. `method='scipy'` takes about two
+    # thirds of the time of this route at a single point of a prior whose
+    # differentiated MGF is quick to evaluate, such as gamma (1.1 against
+    # 1.6 ms), and more than this route in every other case: 6 against 2 ms for
+    # ten such points, and 2 ms or more against 0.6 ms for one point of a
+    # uniform or Pareto prior.
     #
     # An explicit `method=` is never diverted -- only `auto` is.
     prefer_expectation = (
         requested_method == "auto"
         and t is not None
+        and not (isinstance(order, sp.Basic) and order.free_symbols)
         and prior is not None
         and expectation_is_available(prior)
     )
@@ -1798,31 +1942,9 @@ def mgfDerivative(
         # weighted integral -- and `numeric_fractionalDeriv_grid` applies it.
         # Interpolating in the order instead is neither exact nor cheaper, and
         # takes its sign from an endpoint.
-        if method == "scipy":
-            from jumufraktiv.numeric_fractionalDeriv_grid import fractionalDeriv_grid
-
-            # Only this route truncates the t = 0 tail; the `mpmath` branch
-            # below is exact there, and `auto` never arrives here because the
-            # expectation route was preferred above.
-            _check_fractional_kernel_at_origin(order, prior, t, "scipy")
-
-            return fractionalDeriv_grid(
-                order=order,
-                prior=prior,
-                t_points=t,
-                u_points=u,
-                complete=complete,
-                integer_method=integer_method,
-                log=log,
-                **{
-                    k: v
-                    for k, v in kwargs.items()
-                    if k in ROUTE_OPTIONS[("fractional", "scipy")]
-                },
-            )
-
-        # `mpmath` and `symbolic` keep their own routes. Forwarding only what
-        # the route reads keeps the warning above from being re-issued there.
+        #
+        # Forwarding only what the route reads keeps the warning above from
+        # being re-issued there.
         kwargs = {
             k: v
             for k, v in kwargs.items()
@@ -1836,7 +1958,11 @@ def mgfDerivative(
             simplify=simplify,
             complete=complete,
             log=log,
-            integer_method=integer_method,
+            integer_method=(
+                integer_method
+                if "integer_method" in ROUTE_OPTIONS[("fractional", method)]
+                else "symbolic"
+            ),
             u=u,
             **kwargs,
         )

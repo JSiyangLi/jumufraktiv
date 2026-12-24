@@ -349,7 +349,7 @@ def test_the_jax_uniform_whose_support_starts_at_zero(order, b, rate):
         ("heaviside", {"k": 0.5}, -1.0, 0.501),
     ],
 )
-@pytest.mark.parametrize("order", [1, 2, 3])
+@pytest.mark.parametrize("order", [0, 1, 2, 3])
 def test_jax_derivatives_far_into_the_lower_tail(name, params, t, u, order):
     """Below ``u`` a derivative gains a factor ``u``, and no ``1 / (beta - t)``."""
     prior = _prior(name, **params)
