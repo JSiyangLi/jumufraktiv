@@ -5,9 +5,9 @@ jumufraktiv
 Bayesian inference via fractional derivatives of prior moment-generating
 functions.
 
-.. image:: https://img.shields.io/pypi/pyversions/jumufraktiv.svg
-   :target: https://pypi.org/project/jumufraktiv/
-   :alt: Supported Python versions
+.. image:: https://img.shields.io/badge/python-3.10%2B-blue.svg
+   :target: https://www.python.org/
+   :alt: Python 3.10 or newer
 
 .. image:: https://img.shields.io/badge/license-MIT-blue.svg
    :target: https://github.com/JSiyangLi/jumufraktiv/blob/main/LICENSE
@@ -29,8 +29,9 @@ as
 
    L(\theta; y) = c(y)\, \theta^{a(y)} \exp\!\big(-b(y)\,\theta\big),
 
-where :math:`\big(a(y), b(y)\big)` is **jointly** minimal-sufficient for :math:`\theta` —
-neither component is sufficient on its own. The marginal likelihood is then a
+where :math:`\big(a(y), b(y)\big)` is **jointly** minimal-sufficient for :math:`\theta`.
+In general both components are needed. For each built-in likelihood, one of them is
+fixed by the sample size and the known parameters. The marginal likelihood is then a
 derivative of the prior MGF :math:`M`, of order :math:`a(y)`, evaluated at
 :math:`t = -b(y)`:
 
@@ -40,25 +41,26 @@ derivative of the prior MGF :math:`M`, of order :math:`a(y)`, evaluated at
 
 So the two components play different roles: :math:`a(y)` sets the order of
 differentiation and :math:`b(y)` the point of evaluation. When :math:`a(y)` is
-not an integer the derivative is fractional — the Liouville--Caputo definition of fractional derivatives are used extensively in this package. Everything else
+not an integer the derivative is fractional. This package uses the Liouville--Caputo
+definition of the fractional derivative. Everything else
 (density, CDF, quantiles, moments, predictive, MGF, sequential updating) follows from
 the same object. See the bibliography for more details on how these posterior quantities are analytically
 related to each other via fractional derivatives of the prior MGF, and how to compute them efficiently.
 
-The name of this package constitutes of two parts - "jumu", 矩母, means "moment-generating" in Chinese;
+The name of this package consists of two parts - "jumu", 矩母, means "moment-generating" in Chinese;
 "fraktiv", a newly-invented word by authors of this package, stands for "fractional derivatives".
 Together, "jumufraktiv" becomes "fractional derivatives of moment-generating (function)", the essential computation method of this package.
 Moreover, the word "jumufraktiv" sounds foreign in many languages, just like fractional derivatives and MGFs sound foreign in the world of Bayesian computation.
-In Chinese, although 矩母 is native, "fraktiv" is clearly a foreign word; in constrast, although "aktiv" is a native German word and "актив" is a Russian word, "jumu" and "Джуму" make this word sounds foreign in both languages; moreover, this word is clearly foreign in English.
+In Chinese, although 矩母 is native, "fraktiv" is clearly a foreign word; in contrast, although "aktiv" is a native German word and "актив" is a Russian word, "jumu" and "Джуму" make this word sound foreign in both languages; moreover, this word is clearly foreign in English.
 
 Installation
 ============
 
 .. code-block:: bash
 
-   pip install jumufraktiv
+   pip install git+https://github.com/JSiyangLi/jumufraktiv.git
 
-To work from a checkout:
+The package is not on PyPI yet. To work from a checkout:
 
 .. code-block:: bash
 
@@ -66,8 +68,8 @@ To work from a checkout:
    cd jumufraktiv
    pip install -e ".[dev]"
 
-Optional extras: ``docs`` (Sphinx), ``examples`` (notebook dependencies),
-``dev`` (tests and linting).
+Optional extras: ``docs`` (Sphinx), ``examples`` (what the notebooks and the
+example script need), ``dev`` (tests and linting).
 
 None of the extras are needed for the built-in priors, which run on the
 core dependencies alone.
@@ -86,8 +88,8 @@ Quick start
    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
    post = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
 
-   log_evidence = post.evidence()
-   log_density = post.post_density(0.5)
+   log_evidence = post.evidence()         # -6.096596
+   log_density = post.post_density(0.5)   # -2.043116
 
 Before you start
 ================
@@ -99,41 +101,68 @@ another package will serve you better.
    positive real line or a subset of it, but it must not include zero or
    negative values.
 
-2. **A supported likelihood.** Fourteen are built in. The name in the first
-   column is the string to pass as ``likelihood=``; the second column lists the
-   known parameters that likelihood needs as keyword arguments.
+2. **A supported likelihood.** Fourteen are built in. The first column is the
+   string to pass as ``likelihood=``. The second says what :math:`\theta` is, which
+   is the parameter your prior must describe. The third lists the known parameters
+   that the likelihood needs as keyword arguments.
 
-   ======================= =================
-   ``likelihood=``         known parameters
-   ======================= =================
-   ``"poisson"``           ``scale``
-   ``"laplace"``           ``mean``
-   ``"normal"``            ``mean``
-   ``"halfnormal"``        none
-   ``"rayleigh"``          none
-   ``"maxwell-boltzmann"`` none
-   ``"gamma"``             ``shape``
-   ``"inverse gamma"``     ``shape``
-   ``"levy"``              ``location``
-   ``"weibull"``           ``rho``
-   ``"burrxii"``           ``known_shape``
-   ``"pareto"``            ``scale``
-   ``"dagum"``             ``r``, ``s``
-   ``"gompertz"``          ``scale``
-   ======================= =================
+   ======================= ===================================================== ====================================
+   ``likelihood=``         :math:`\theta`                                        known parameters
+   ======================= ===================================================== ====================================
+   ``"poisson"``           rate per unit of exposure                             ``scale`` (exposure, 1.0 by default)
+   ``"laplace"``           rate, the reciprocal of the scale                     ``mean``
+   ``"normal"``            precision :math:`1/\sigma^2`                          ``mean``
+   ``"halfnormal"``        :math:`1/\sigma^2`                                    none
+   ``"rayleigh"``          :math:`1/\sigma^2`                                    none
+   ``"maxwell-boltzmann"`` :math:`1/(2\sigma^2)`, with :math:`\sigma` the scale  none
+   ``"gamma"``             rate                                                  ``shape``
+   ``"inverse gamma"``     :math:`\theta` in :math:`e^{-\theta/y}`               ``shape``
+   ``"levy"``              scale                                                 ``location``
+   ``"weibull"``           :math:`\theta` in :math:`e^{-\theta y^\rho}`          ``rho`` (shape)
+   ``"burrxii"``           shape :math:`k` in :math:`(1+y^c)^{-(k+1)}`           ``known_shape`` (:math:`c`)
+   ``"pareto"``            shape, the tail index                                 ``scale`` (lower limit of :math:`y`)
+   ``"dagum"``             shape :math:`q`, with CDF :math:`(1+(y/s)^{-r})^{-q}` ``r`` (shape), ``s`` (scale)
+   ``"gompertz"``          :math:`\theta` in :math:`e^{-\theta(e^{\beta y}-1)}`  ``scale`` (the rate :math:`\beta`)
+   ======================= ===================================================== ====================================
+
+   The package cannot detect a prior written for another parameter. A prior on
+   :math:`\sigma`, used where :math:`\theta` is :math:`1/\sigma^2`, gives a wrong
+   result and no error. SciPy's ``scale`` for the Gompertz distribution is
+   :math:`1/\beta`.
 
    Adding a fifteenth means writing a module under ``jumufraktiv/like_stats/``
    that supplies :math:`a(y)`, :math:`b(y)` and :math:`\log c(y)`, and
-   registering it — there is no runtime API for supplying those functions from
+   registering it. There is no runtime API for supplying those functions from
    caller code. Theorem 4.1 of the reference gives the test for whether a
    likelihood belongs to the family at all: it does if and only if it admits a
    gamma conjugate prior.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
    the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. Priors may come from the built-in dictionary
-   (``gamma``, ``pareto``, ``uniform``, ``heaviside``) or be supplied directly
-   as symbolic or callable MGF/PDF pairs.
+   are not supported. Five priors are built in, for
+   ``MGFPrior.from_registry(name, params={...})``:
+
+   ====================== ===================================== ======================================================================================
+   name                   density on :math:`\theta > 0`         ``params``
+   ====================== ===================================== ======================================================================================
+   ``"gamma"``            Gamma                                 ``alpha`` (shape), ``beta`` (rate)
+   ``"pareto"``           Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
+   ``"uniform"``          uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
+   ``"heaviside"``        1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
+   ``"broken power law"`` two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
+   ====================== ===================================== ======================================================================================
+
+   The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
+   on :math:`[g_1, g_2)` and to :math:`\theta^{-(\gamma_2+1)}` above :math:`g_2`.
+   In absolute value, each exponent is one larger than ``gamma1`` or ``gamma2``.
+
+   A missing, unknown or out-of-range parameter raises a ``ValueError``. The
+   evidence under the improper ``"heaviside"`` prior is defined only up to the
+   constant chosen for its density, which is 1 here.
+
+   You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
+   Its density must be zero outside its support, because the default method
+   integrates the density. The tutorial has an example.
 
 Citation
 ========
@@ -142,23 +171,24 @@ This package implements the methods of:
 
 Model evidence:
    Li, S.-Y., van Dyk, D. A., & Autenrieth, M. *Using fractional derivatives to
-   derive marginal densities.* [Biometrika] (2026).
+   derive marginal densities.* Biometrika (2026).
    `arXiv:2409.11167 <https://arxiv.org/abs/2409.11167>`_
 
 Posterior quantities:
-   Li, S.-Y., van Dyk, D. A., and Autenrieth, M. (2026a). *Beyond conjugacy: 
-   reconcieving analytic posterior quantities using moment-generating function.* 
-   [Manuscript available on request]
+   Li, S.-Y., van Dyk, D. A., and Autenrieth, M. (2026a). *Beyond conjugacy:
+   reconcieving analytic posterior quantities using moment-generating function.*
+   Manuscript available on request.
 
-Please cite the relevant papers above if you use ``jumufraktiv`` in published work. Machine-
-readable metadata is in ``CITATION.cff``.
+Please cite the relevant papers above if you use ``jumufraktiv`` in published work.
+``CITATION.cff`` has machine-readable metadata for the first of them.
 
-The derivative is the Liouville–Caputo fractional derivative with lower terminal
-at :math:`-\infty`. That terminal is essential rather than conventional: it is
+The derivative is the Liouville--Caputo fractional derivative with lower terminal
+at :math:`-\infty`. That terminal is essential, because it is
 what gives :math:`D^{a} e^{t\theta} = \theta^{a} e^{t\theta}`, and hence
 :math:`D^{a} M(t) = \mathbb{E}[\theta^{a} e^{t\theta}]`. It also means the
 operator reads :math:`M` only on :math:`(-\infty, t]`, so the method works for
-priors whose MGF exists only for some :math:`t \le 0`, such as the Pareto.
+priors whose MGF exists only for :math:`t \le 0`, such as the Pareto, or only for
+:math:`t < 0`, such as the improper heaviside prior.
 
 Status
 ======

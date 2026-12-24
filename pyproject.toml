@@ -42,10 +42,10 @@ classifiers = [
 # ---------------------------------------------------------------------------
 # Runtime dependencies.
 #
-# Every package below is imported at *import time* by shipped library code, so
-# each one is a hard requirement today. `pandas` is imported by all 14
-# `like_stats` modules, `mpmath` by the high-precision fractional backend, and
-# `jax` by `MGFPrior_class` and `root_finding`.
+# Every package below is imported when jumufraktiv is imported, so each one is a
+# hard requirement: `pandas` by the likelihood modules, `mpmath` by the
+# high-precision fractional backend, and `jax` by `MGFPrior_class` and
+# `root_finding`. CLAUDE.md records the decision to keep `jax` and `pandas`.
 # ---------------------------------------------------------------------------
 dependencies = [
     "numpy>=1.24",
@@ -119,14 +119,9 @@ addopts = [
     "-ra",
 ]
 markers = [
-    # A test earns this marker by costing more than about three seconds, which
-    # in this package always means real quadrature rather than anything
-    # avoidable. `pytest -m "not slow"` is the iteration loop; CI runs the full
-    # suite on one Python version and the quick pass on the rest, so no test is
-    # skipped everywhere.
-    #
-    # Marking is a scheduling decision, never a statement about importance:
-    # several of the slowest tests here are the most valuable in the suite.
+    # For tests that cost more than about three seconds. `pytest -m "not slow"` is
+    # the iteration loop. CI runs the full suite on one Python version and the
+    # quick pass on the rest, so no test is skipped everywhere.
     "slow: takes seconds of quadrature; excluded from the quick pass",
 ]
 filterwarnings = [
@@ -142,24 +137,18 @@ filterwarnings = [
 [tool.ruff]
 line-length = 88
 target-version = "py310"
-# The example notebooks are illustrative prose-with-code, not shipped library
-# code. Linting them mostly flags mathematical notation in comments, and
-# reformatting them would churn stored output cells for no benefit.
+# The notebooks are prose with code. Linting them mostly flags mathematical
+# notation in comments.
 extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 
-# Greek letters carry the mathematics in this package's docstrings, matching the
-# notation of the reference paper. Ruff flags them because they resemble Latin
-# letters -- alpha for a, rho for p, sigma for o, gamma for y -- which is the
-# right default for prose and the wrong one here.
-#
-# They are listed, and RUF001-003 stay on, because the same rules catch a
-# non-breaking hyphen in place of `-`, which defeats a grep for a message text.
+# Greek letters and the minus sign carry the mathematics in the docstrings. Naming
+# them here keeps RUF001-003 on for other look-alikes, such as a non-breaking
+# hyphen in an error message, which a text search cannot find.
 allowed-confusables = ["α", "ρ", "σ", "γ", "−"]
 
 [tool.ruff.lint.per-file-ignores]
-# Empty: the library is held to the same rules as `tests/`. An entry added here
-# is a new exemption and needs a reason beside it.
+# The library is held to the same rules as `tests/`. A new exemption needs a reason.
 "jumufraktiv/**" = []

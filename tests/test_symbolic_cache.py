@@ -116,14 +116,9 @@ def test_an_unhashable_expression_still_differentiates():
 # ==========================================================================
 # The compiled evaluation path
 # ==========================================================================
-# `expr.subs(t, value).evalf()` per point was 97.6% of the runtime of the
-# `scipy` fractional route: the fixed-grid kernel hands `mgfDerivative_integer`
-# an (n_nodes x n_points) array of shifted points, and it substituted into each
-# one separately -- 5,024 SymPy substitutions for two evaluation points.
-#
-# `CLAUDE.md` recorded the remedy under "Numerical policy", measured at ~6400x,
-# and it had never been applied. These tests pin the two things that make
-# applying it safe.
+# The fixed-grid kernel hands `mgfDerivative_integer` an (n_nodes x n_points)
+# array of shifted points, which is evaluated through a compiled function. These
+# tests pin the two things that make that safe.
 
 
 def test_a_compiled_expression_agrees_with_the_exact_one(gamma_prior):

@@ -142,11 +142,9 @@ def _exact_moment_ratio(density, low, high):
 
 
 def test_the_origin_is_exact_for_a_prior_whose_moment_exists():
-    """`sp.limit` is not the fix: it returns `oo` here, where the value is finite.
+    """At `r = b` the uniform posterior's formula reads 0/0, and its value is finite.
 
-    The uniform posterior's value at `r = b` is a perfectly ordinary number.
-    Substitution gives `nan` and SymPy's limit gives `oo`, so the origin routes
-    through the expectation backend, which integrates `E[Theta^a]` directly.
+    The origin goes to the expectation route, which integrates `E[Theta^a]`.
     """
     mp.mp.dps = 40
     expected = _exact_moment_ratio(

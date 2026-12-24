@@ -11,10 +11,12 @@ import sys
 # Add the repository root to the Python path
 sys.path.insert(0, os.path.abspath(".."))
 
+from jumufraktiv import __version__
+
 project = "jumufraktiv"
 copyright = "2026, Si-Yang Li, Josh Speagle"
 author = "Si-Yang Li, Josh Speagle"
-release = "0.1.0"
+release = __version__
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
@@ -41,7 +43,5 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
-# `html_theme` and `html_static_path` are both set above. Both were assigned a
-# second time here, and for `html_theme` the second assignment won -- so the
-# declared theme was inert, the `docs` extra installed sphinx-rtd-theme, and
-# every build shipped alabaster regardless.
+# `html_theme` and `html_static_path` are set above. A second assignment here would
+# override them.

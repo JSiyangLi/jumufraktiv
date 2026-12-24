@@ -3,15 +3,17 @@ Installation
 
 ``jumufraktiv`` requires Python 3.10 or newer.
 
-From PyPI
----------
+From GitHub
+-----------
 
 .. code-block:: bash
 
-   pip install jumufraktiv
+   pip install git+https://github.com/JSiyangLi/jumufraktiv.git
 
-From source
------------
+The package is not on PyPI yet.
+
+From a checkout
+---------------
 
 .. code-block:: bash
 
@@ -22,18 +24,18 @@ From source
 Optional extras
 ---------------
 
-Three extras are declared, and each is genuinely optional --- the package
-imports and computes without any of them.
+Three extras are declared. The package imports and computes without any of them.
 
 ``examples``
-   ``matplotlib`` and ``jupyter``, for the two notebooks under ``notebooks/``.
+   ``matplotlib``, ``jupyter`` and ``dynesty``, for the two notebooks under
+   ``notebooks/`` and the script under ``examples/``.
 
 ``docs``
    ``sphinx`` and ``sphinx-rtd-theme``, for building this documentation.
 
 ``dev``
-   ``pytest``, ``pytest-cov``, ``hypothesis``, ``ruff`` and ``docutils``, for
-   the test suite and the linter.
+   ``pytest``, ``pytest-cov``, ``hypothesis``, ``ruff``, ``docutils``, ``build``,
+   ``cffconvert`` and ``matplotlib``, for the test suite and the linter.
 
 .. code-block:: bash
 
@@ -46,5 +48,4 @@ Verifying the install
 
    python -c "import jumufraktiv; print(jumufraktiv.__version__)"
 
-The quick start in the README is executed by the test suite on every push, so
-if it runs for you the installation is sound.
+Then run the quick start in the README. CI runs it on every pull request.
