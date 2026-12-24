@@ -247,8 +247,11 @@ subdivides until every requested point meets the tolerance on its own.
   measured, and a point is refused where it exceeds `1e-2`.
 - It raises when it finds no mass, does not converge, or meets a density that is undefined
   or has underflowed under the mass.
-- An undeclared mode or gap narrower than a scan step, 0.25 in `log θ`, can be missed with
-  no sign. A prior with one must declare `breakpoints`.
+- An undeclared mode or gap narrower than a scan step, 0.25 in `log θ`, can be missed. A
+  prior with one must declare `breakpoints`. `_check_against_mgf` compares a hand-built
+  density with its MGF and reports most omissions. It allows for the rounding of the
+  caller's formula, and skips a point where that formula has no value. It cannot see a part
+  that is negligible at the points compared and matters at a high order.
 - Give it a log density where possible. `p(θ)` underflows in the tails.
 - At `t = 0` most of `E[Θᵃ]` can lie beyond the largest float64 when `a` is close to the
   tail index. `_add_tails` adds that mass from the measured power law. A longer integration

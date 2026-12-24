@@ -126,8 +126,10 @@ These fields describe the prior and are optional:
 ``breakpoints``
    Points inside the support where the density jumps or has a kink, or that
    separate its modes. A mode or a gap narrower than about a quarter of its own
-   position can be missed without a breakpoint, and nothing reports it. Put a
-   breakpoint on such a mode, or one on either side of it, and one at each end of
+   position can be missed without a breakpoint. The default method compares the
+   density with the MGF you supply and raises an error when a part is missing at
+   the points in use, but a part that matters only at a high order can still go
+   unseen. Put a breakpoint on such a mode, or one on either side of it, and one at each end of
    such a gap.
 
 ``mgf_finite_below``

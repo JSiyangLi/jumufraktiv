@@ -369,6 +369,9 @@ class _PosteriorPrior(MGFPrior):
         """Return this prior, which is compiled when it is built."""
         return self
 
+    def _mgf_source(self, t_val):
+        return self._base, t_val - self._rate
+
     def _logpdf(self, theta_val):
         """``log p(theta | y)``, elementwise."""
         return _posterior_log_density(
