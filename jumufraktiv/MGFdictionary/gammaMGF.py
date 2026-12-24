@@ -229,6 +229,7 @@ def gamma_factory(params):
         # E[Theta^a] = Gamma(a+alpha)/(beta^a Gamma(alpha)) is finite for every
         # a >= 0, so no order is inadmissible at t = 0.
         max_finite_moment=float("inf"),
+        support=(0.0, float("inf")),
         mgf=lambda t_val: (beta_val / (beta_val - t_val)) ** alpha_val,
         cgf=lambda t_val: alpha_val * (np.log(beta_val) - np.log(beta_val - t_val)),
         mgf_jax=lambda t_val: (beta_val / (beta_val - t_val)) ** alpha_val,

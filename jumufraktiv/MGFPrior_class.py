@@ -111,8 +111,9 @@ class MGFPrior:
 
     The fields divide into three groups. The *raw* fields — `name`, `mgf_sym`,
     `pdf_sym`, `mgf_backend`, `pdf_backend`, `params` — are what a caller
-    supplies. The two *domain* fields, `max_finite_moment` and
-    `mgf_finite_below`, declare where the prior's moments and MGF exist. The
+    supplies. The four *domain* fields are optional declarations:
+    `max_finite_moment` and `mgf_finite_below` say where the prior's moments and
+    MGF exist, `support` and `breakpoints` say where its density lives. The
     rest are *compiled* and are `None` until construction fills them in. Both
     routes produce the six `is_MGFPrior` requires — `mgf`, `cgf`, their
     `_jax` counterparts, `pdf_func` and `logpdf_func` — plus `cgf_sym`.
@@ -121,6 +122,14 @@ class MGFPrior:
     prior built by hand: `mgf_sym_out`, the MGF expression with `params`
     substituted. A hand-built prior keeps its own `mgf_sym` and needs no
     second copy.
+
+    `support` and `breakpoints` are read by ``method="auto"``, which integrates
+    the density, and are worth declaring on a hand-built prior. Without a
+    `support` the route scans ``theta`` from 1e-290 to 1e290 for the mass, and
+    raises if a density confined to a narrow interval escapes the scan. Without
+    `breakpoints` it can miss a mode that is narrower than about a tenth of its
+    own position, with no sign that it did. Such a mode needs a breakpoint on it,
+    or one on either side.
 
     The incomplete MGF is a fourth group and behaves differently again.
     `imgf`, `logimgf`, their `_jax` counterparts and `imgf_sym`, `logimgf_sym`
@@ -225,6 +234,16 @@ class MGFPrior:
     #: than pre-emptively rejecting.
     mgf_finite_below: float = float("inf")
 
+    #: Smallest interval outside which the density is zero, as
+    #: ``(lower, upper)`` with ``0 <= lower < upper`` and `upper` possibly
+    #: infinite. `None`, the default, means that it is not known.
+    support: tuple[float, float] | None = None
+
+    #: Points inside the support at which the density jumps or has a kink, or
+    #: which separate its modes. Each piece between them is integrated on its
+    #: own, so it should hold one mode.
+    breakpoints: tuple[float, ...] = ()
+
     # -----------------------------
     # compiled outputs
     # -----------------------------
@@ -243,6 +262,25 @@ class MGFPrior:
 
     #: `log M(t)`, set by both construction routes.
     cgf_sym: Any = None
+
+    def __post_init__(self):
+        """Convert `support` and `breakpoints` to floats and check them."""
+        lower, upper = 0.0, float("inf")
+        if self.support is not None:
+            lower, upper = (float(end) for end in self.support)
+            if not 0.0 <= lower < upper or math.isinf(lower):
+                raise ValueError(
+                    "support must be (lower, upper) with 0 <= lower < upper, "
+                    f"got {self.support!r}."
+                )
+            self.support = (lower, upper)
+
+        self.breakpoints = tuple(sorted({float(point) for point in self.breakpoints}))
+        if not all(lower < point < upper for point in self.breakpoints):
+            raise ValueError(
+                f"breakpoints must lie strictly inside the support ({lower:g}, "
+                f"{upper:g}), got {self.breakpoints!r}."
+            )
 
     # ============================================================
     # USER ROUTE: manual construction compiler
@@ -608,6 +646,8 @@ class MGFPrior:
             mgf_backend=None,  # not used
             pdf_backend=None,  # not used
             params=resolved,
+            support=spec.get("support"),
+            breakpoints=spec.get("breakpoints", ()),
         )
 
         # Directly assign the compiled functions (bypass as_MGFPrior)

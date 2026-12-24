@@ -199,6 +199,8 @@ def make_prior_spec(**kwargs):
         Must contain at least `mgf` and `cgf` callables.
         Typically also includes `mgf_sym`, `pdf_sym`, `mgf_jax`, `cgf_jax`,
         `pdf_func`, `logpdf_func`, `imgf` (for incomplete MGF), etc.
+        `support` and `breakpoints` are optional and tell the default route
+        where to integrate the density; see :class:`MGFPrior`.
 
     Returns
     -------
