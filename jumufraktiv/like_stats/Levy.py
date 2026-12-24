@@ -27,9 +27,22 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+def _inputs(data, location):
+    """Read the inputs, check the support and return ``y - mu``, of shape ``(n,)``."""
+    data_vals = _sample(data)
+    loc_vals = _known_parameter(location, len(data_vals), "location")
+    diff = data_vals - loc_vals
+    if np.any(diff <= 0):
+        raise ValueError(
+            "data values must be strictly greater than location for Lévy likelihood."
+        )
+    return diff
+
+
+@_finite_statistics("Lévy")
 def readyLevy(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     location: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -65,32 +78,10 @@ def readyLevy(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
+    diff = _inputs(data, location)
+    n = len(diff)
 
-    # ---- 2. Handle location ----
-    if _is_1d_dataframe(location):
-        loc_vals = _extract_1d(location, "location")
-        if len(loc_vals) != n:
-            raise ValueError("location must have same length as data or be scalar")
-    elif isinstance(location, (int, float)):
-        loc_vals = _extract_1d(np.full(n, float(location)), "location")
-    else:
-        loc_vals = _extract_1d(location, "location")
-        if len(loc_vals) != n:
-            raise ValueError("location must have same length as data or be scalar")
-
-    # ---- 3. Check support ----
-    diff = data_vals - loc_vals
-    if np.any(diff <= 0):
-        raise ValueError(
-            "data values must be strictly greater than location for Lévy likelihood."
-        )
-
-    # ---- 4. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = n / 2.0
     b = np.sum(1.0 / (2.0 * diff))
     # log_c = -(n/2) * log(2π) - (3/2) * Σ log(diff)
@@ -99,6 +90,7 @@ def readyLevy(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Lévy")
 def eachLevy(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     location: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -126,29 +118,8 @@ def eachLevy(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
-    n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
-
-    # ---- Handle location ----
-    if _is_1d_dataframe(location):
-        loc_vals = _extract_1d(location, "location")
-        if len(loc_vals) != n:
-            raise ValueError("location must have same length as data or be scalar")
-    elif isinstance(location, (int, float)):
-        loc_vals = _extract_1d(np.full(n, float(location)), "location")
-    else:
-        loc_vals = _extract_1d(location, "location")
-        if len(loc_vals) != n:
-            raise ValueError("location must have same length as data or be scalar")
-
-    # ---- Check support ----
-    diff = data_vals - loc_vals
-    if np.any(diff <= 0):
-        raise ValueError(
-            "data values must be strictly greater than location for Lévy likelihood."
-        )
+    diff = _inputs(data, location)
+    n = len(diff)
 
     # ---- Per-element statistics ----
     a_vals = np.full(n, 0.5)

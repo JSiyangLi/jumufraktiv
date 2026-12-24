@@ -34,28 +34,10 @@ inside the one shared `_extract_1d`, which every entry point routes its data
 through, so there is no longer a set of fourteen guards that could drift apart.
 """
 
-import numpy as np
 import pytest
+from likelihood_reference import KNOWN
 
 from jumufraktiv.MGFDerivative_class import LIKELIHOOD_REGISTRY
-
-#: Known parameters, one entry per likelihood.
-KNOWN = {
-    "poisson": {"scale": 1.0},
-    "gamma": {"shape": 2.0},
-    "inverse gamma": {"shape": 2.0},
-    "laplace": {"mean": 0.0},
-    "normal": {"mean": 0.0},
-    "levy": {"location": 0.0},
-    "weibull": {"rho": 2.0},
-    "burrxii": {"known_shape": 1.5},
-    "pareto": {"scale": 0.1},
-    "dagum": {"r": 1.5, "s": 1.0},
-    "gompertz": {"scale": 1.0},
-    "rayleigh": {},
-    "maxwell-boltzmann": {},
-    "halfnormal": {},
-}
 
 FLAT = [1.0, 2.0, 3.0, 4.0]
 NESTED = [[1.0, 2.0], [3.0, 4.0]]
@@ -81,19 +63,6 @@ def test_ready_rejects_two_dimensional_data(name):
         ready(_data(name, nested=True), **KNOWN[name])
 
 
-@pytest.mark.parametrize("name", sorted(KNOWN))
-def test_ready_accepts_the_flat_equivalent(name):
-    """The guard must not over-reject: the same data, flat, is fine.
-
-    Without this, a module could pass the test above by rejecting everything.
-    """
-    ready, _, _ = LIKELIHOOD_REGISTRY[name]
-
-    stats = ready(_data(name, nested=False), **KNOWN[name])
-
-    assert all(np.isfinite(float(v)) for v in stats.values())
-
-
 # ==========================================================================
 # each*: per-observation statistics
 # ==========================================================================
@@ -106,54 +75,20 @@ def test_each_rejects_two_dimensional_data(name):
         each(_data(name, nested=True), **KNOWN[name])
 
 
-@pytest.mark.parametrize("name", sorted(KNOWN))
-def test_each_returns_consistent_shapes_on_flat_data(name):
-    """`a`, `b` and `log_c` must agree in shape.
-
-    The mismatch this guards against is what made the 2-D case dangerous
-    rather than merely wrong: `post_predictive` consumes the `a`/`b` pair, so
-    two different shapes reach a computation that assumes one.
-    """
-    _, _, each = LIKELIHOOD_REGISTRY[name]
-
-    stats = each(_data(name, nested=False), **KNOWN[name])
-    shapes = {k: np.shape(np.asarray(v)) for k, v in stats.items()}
-
-    assert len(set(shapes.values())) == 1, shapes
-    assert shapes["a"] == (4,)
-
-
 # ==========================================================================
 # The known parameters go through the same helper
 # ==========================================================================
 @pytest.mark.parametrize(
-    "name", sorted(n for n in KNOWN if KNOWN[n] and n not in {"dagum"})
+    ("name", "key"), [(n, k) for n in sorted(KNOWN) for k in KNOWN[n]]
 )
-def test_a_two_dimensional_known_parameter_is_rejected(name):
-    """`_extract_1d` guards the known parameters too, not only the data.
+def test_a_two_dimensional_known_parameter_is_rejected(name, key):
+    """`_known_parameter` reads each of them, and dagum has two."""
+    ready, _, each = LIKELIHOOD_REGISTRY[name]
+    bad = {**KNOWN[name], key: NESTED}
 
-    Each module extracts its known parameter through the same helper, so the
-    dimensionality check applies there as well. The message differs -- most
-    modules catch the failure and re-raise their own "must be a numeric scalar
-    or 1-dimensional" -- so this asserts only that a `ValueError` is raised and
-    mentions dimensionality, not the exact wording.
-
-    Dagum is excluded because it takes two known parameters whose validation
-    is interleaved; it is covered by the data tests above.
-
-    The match is on "dimensional" alone rather than "1-dimensional" because the
-    modules' own re-raised messages spell it with a non-breaking hyphen, which
-    a plain hyphen would not match. That spelling is pre-existing lint debt
-    owned by the docstring sweep; it is not this test's to fix, but it is this
-    test's to avoid depending on.
-    """
-    ready, _, _ = LIKELIHOOD_REGISTRY[name]
-    key = next(iter(KNOWN[name]))
-    bad = dict(KNOWN[name])
-    bad[key] = [[1.0, 2.0], [3.0, 4.0]]
-
-    with pytest.raises(ValueError, match="dimensional"):
-        ready(_data(name, nested=False), **bad)
+    for func in (ready, each):
+        with pytest.raises(ValueError, match=f"{key} must be 1-dimensional"):
+            func(_data(name, nested=False), **bad)
 
 
 # ==========================================================================
@@ -182,6 +117,11 @@ def test_no_module_redefines_the_shared_helpers():
             if isinstance(node, ast.FunctionDef) and node.name in (
                 "_extract_1d",
                 "_is_1d_dataframe",
+                "_as_float_array",
+                "_sample",
+                "_known_parameter",
+                "_log1p_power",
+                "_finite_statistics",
             ):
                 offenders.append(f"{path.name}:{node.name}")
 

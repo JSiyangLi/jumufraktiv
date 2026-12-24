@@ -3,7 +3,7 @@ Rayleigh.py
 
 Functions for preparing Rayleigh likelihood statistics for MGF marginalisation.
 
-For a Rayleigh distribution with scale parameter σ, the density for y ≥ 0 is:
+For a Rayleigh distribution with scale parameter σ, the density for y > 0 is:
 
     f(y; σ) = (y / σ²) * exp(-y² / (2σ²))
 
@@ -29,9 +29,10 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d
+from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+@_finite_statistics("Rayleigh")
 def readyRayleigh(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
@@ -63,16 +64,14 @@ def readyRayleigh(
         If inputs are incompatible or contain invalid values.
     """
     # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     # ---- 2. Check positivity ----
     if np.any(data_vals <= 0):
         raise ValueError("data values must be positive for Rayleigh likelihood.")
 
-    # ---- 3. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = float(n)
     b = np.sum(data_vals**2) / 2.0
     log_c = np.sum(np.log(data_vals))
@@ -80,6 +79,7 @@ def readyRayleigh(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Rayleigh")
 def eachRayleigh(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
@@ -102,10 +102,8 @@ def eachRayleigh(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     if np.any(data_vals <= 0):
         raise ValueError("data values must be positive for Rayleigh likelihood.")

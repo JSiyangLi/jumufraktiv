@@ -18,103 +18,24 @@ with the left-hand side computed independently from `scipy.stats`.
 **Parameterisation is the whole difficulty.** Whether a likelihood is
 MGF-marginalisable is a property of the parameterisation, not of the family:
 Rayleigh factorises in the rate `theta = 1/sigma**2` and does not factorise in
-the scale `sigma`. So each entry below records exactly what `theta` is and how
+the scale `sigma`. So each entry of
+`likelihood_reference.REFERENCES` records exactly what `theta` is and how
 it maps onto scipy's arguments, and a mismatch there is far more likely than a
 defect in the module — see CLAUDE.md, "Parameterisation is part of the claim".
 
-That also makes these tests self-validating: a wrong mapping in the table below
+That also makes these tests self-validating: a wrong mapping in that table
 fails loudly rather than silently passing, because the reconstruction identity
 only holds when both sides speak of the same parameter.
 """
 
+import mpmath as mp
 import numpy as np
 import pytest
-from scipy import stats
+import sympy as sp
+from likelihood_reference import KNOWN, KNOWN_VECTORS, REFERENCES
 
-from jumufraktiv.MGFDerivative_class import LIKELIHOOD_REGISTRY
-
-# --------------------------------------------------------------------------
-# theta parameterisation and the matching scipy reference, per likelihood
-#
-# Each entry maps (y, theta) to an independent log-density. `known` holds the
-# parameters the package treats as fixed, and matches what is passed to `ready`.
-# --------------------------------------------------------------------------
-REFERENCES = {
-    "poisson": dict(
-        theta="Poisson rate; observation mean is scale * theta",
-        known={"scale": 1.0},
-        discrete=True,
-        logpdf=lambda y, th, k: stats.poisson.logpmf(y, mu=k["scale"] * th),
-    ),
-    "gamma": dict(
-        theta="Gamma rate; scipy takes scale = 1/theta",
-        known={"shape": 2.0},
-        logpdf=lambda y, th, k: stats.gamma.logpdf(y, a=k["shape"], scale=1.0 / th),
-    ),
-    "inverse gamma": dict(
-        theta="inverse-Gamma rate beta; scipy takes scale = theta",
-        known={"shape": 2.0},
-        logpdf=lambda y, th, k: stats.invgamma.logpdf(y, a=k["shape"], scale=th),
-    ),
-    "laplace": dict(
-        theta="Laplace rate = 1/scale",
-        known={"mean": 0.0},
-        logpdf=lambda y, th, k: stats.laplace.logpdf(y, loc=k["mean"], scale=1.0 / th),
-    ),
-    "normal": dict(
-        theta="precision = 1/sigma**2",
-        known={"mean": 0.0},
-        logpdf=lambda y, th, k: stats.norm.logpdf(y, loc=k["mean"], scale=th**-0.5),
-    ),
-    "levy": dict(
-        theta="Levy scale c; scipy takes scale = theta",
-        known={"location": 0.0},
-        logpdf=lambda y, th, k: stats.levy.logpdf(y, loc=k["location"], scale=th),
-    ),
-    "weibull": dict(
-        theta="rate on y**rho, i.e. scale**(-rho)",
-        known={"rho": 2.0},
-        logpdf=lambda y, th, k: stats.weibull_min.logpdf(
-            y, c=k["rho"], scale=th ** (-1.0 / k["rho"])
-        ),
-    ),
-    "burrxii": dict(
-        theta="Burr XII second shape (scipy `d`); scale is fixed at 1",
-        known={"known_shape": 1.5},
-        logpdf=lambda y, th, k: stats.burr12.logpdf(y, c=k["known_shape"], d=th),
-    ),
-    "pareto": dict(
-        theta="Pareto type-I tail index (scipy `b`)",
-        known={"scale": 0.1},
-        logpdf=lambda y, th, k: stats.pareto.logpdf(y, b=th, scale=k["scale"]),
-    ),
-    "dagum": dict(
-        theta="Dagum shape q; Dagum is Burr III, so scipy `burr` with d = theta",
-        known={"r": 1.5, "s": 1.0},
-        logpdf=lambda y, th, k: stats.burr.logpdf(y, c=k["r"], d=th, scale=k["s"]),
-    ),
-    "gompertz": dict(
-        # The kwarg is named `scale` but is a rate: scipy's scale is its reciprocal.
-        theta="Gompertz shape eta (scipy `c`); the `scale` kwarg is a rate beta",
-        known={"scale": 1.0},
-        logpdf=lambda y, th, k: stats.gompertz.logpdf(y, c=th, scale=1.0 / k["scale"]),
-    ),
-    "rayleigh": dict(
-        theta="1/sigma**2",
-        known={},
-        logpdf=lambda y, th, k: stats.rayleigh.logpdf(y, scale=th**-0.5),
-    ),
-    "maxwell-boltzmann": dict(
-        theta="1/(2 A**2); scipy takes scale = (2 theta)**-0.5",
-        known={},
-        logpdf=lambda y, th, k: stats.maxwell.logpdf(y, scale=(2.0 * th) ** -0.5),
-    ),
-    "halfnormal": dict(
-        theta="1/sigma**2",
-        known={},
-        logpdf=lambda y, th, k: stats.halfnorm.logpdf(y, scale=th**-0.5),
-    ),
-}
+from conftest import gamma_mgf_derivative_log
+from jumufraktiv.MGFDerivative_class import LIKELIHOOD_REGISTRY, MGFDerivative
 
 #: Orders of magnitude of theta, so an error that is a constant factor and one
 #: that is theta-dependent are distinguishable.
@@ -125,24 +46,28 @@ COUNT_DATA = [[2], [1, 3, 5], [0, 1, 2, 4, 7]]
 
 
 def _datasets(name):
-    return COUNT_DATA if REFERENCES[name]["discrete"] is True else CONTINUOUS_DATA
+    return COUNT_DATA if name == "poisson" else CONTINUOUS_DATA
 
 
-for _entry in REFERENCES.values():
-    _entry.setdefault("discrete", False)
+def _cases(name):
+    """Every ``(data, known)`` pair, the last with one known value per observation."""
+    datasets = _datasets(name)
+    cases = [(data, KNOWN[name]) for data in datasets]
+    if KNOWN_VECTORS[name]:
+        cases.append((datasets[1], KNOWN_VECTORS[name]))
+    return cases
 
 
-def _true_log_likelihood(name, data, theta):
-    """Independent log joint density, from scipy, in the module's theta."""
-    ref = REFERENCES[name]
-    return float(
-        np.sum(ref["logpdf"](np.asarray(data, dtype=float), theta, ref["known"]))
-    )
+def _true_log_densities(name, data, theta, known):
+    """Independent log density of each observation, from scipy."""
+    y = np.asarray(data, dtype=float)
+    known = {k: np.asarray(v) for k, v in known.items()}
+    return REFERENCES[name]["logpdf"](y, theta, known)
 
 
 def _reconstructed(stats_dict, theta):
     """log_c + a log(theta) - b theta, from the module's own statistics."""
-    return float(
+    return (
         stats_dict["log_c"] + stats_dict["a"] * np.log(theta) - stats_dict["b"] * theta
     )
 
@@ -162,58 +87,35 @@ def test_statistics_reconstruct_the_likelihood(name, theta):
 
     This is the MGF-marginalisable criterion itself, so a failure means either
     the module's statistics are wrong or the likelihood does not belong in the
-    family under this parameterisation.
+    family under this parameterisation. The identity is linear in the three
+    statistics, so holding at more than three values of theta fixes each of them.
     """
     ready, _, _ = LIKELIHOOD_REGISTRY[name]
 
-    for data in _datasets(name):
-        stats_dict = ready(data, **REFERENCES[name]["known"])
-        expected = _true_log_likelihood(name, data, theta)
+    for data, known in _cases(name):
+        expected = np.sum(_true_log_densities(name, data, theta, known))
 
-        assert _reconstructed(stats_dict, theta) == pytest.approx(
+        assert _reconstructed(ready(data, **known), theta) == pytest.approx(
             expected, rel=1e-10, abs=1e-10
-        ), f"{name} at theta={theta}, n={len(data)}"
+        ), f"{name} at theta={theta}, n={len(data)}, known={known}"
 
 
 @pytest.mark.parametrize("name", sorted(REFERENCES))
-def test_pointwise_statistics_reconstruct_each_observation(name):
+@pytest.mark.parametrize("theta", THETAS)
+def test_pointwise_statistics_reconstruct_each_observation(name, theta):
     """The per-element form must reconstruct each observation individually.
 
     `post_predictive` relies on this, and summing to the right total would not
     catch per-element statistics that are individually wrong.
     """
     _, _, each = LIKELIHOOD_REGISTRY[name]
-    ref = REFERENCES[name]
-    data = _datasets(name)[-1]
-    theta = 1.7
 
-    per_element = each(data, **ref["known"])
+    for data, known in _cases(name):
+        expected = _true_log_densities(name, data, theta, known)
 
-    for i, y in enumerate(data):
-        single = {k: np.asarray(v)[i] for k, v in per_element.items()}
-        expected = float(ref["logpdf"](float(y), theta, ref["known"]))
-
-        assert _reconstructed(single, theta) == pytest.approx(
+        assert _reconstructed(each(data, **known), theta) == pytest.approx(
             expected, rel=1e-10, abs=1e-10
-        ), f"{name} observation {i} (y={y})"
-
-
-@pytest.mark.parametrize("name", sorted(REFERENCES))
-def test_only_b_scales_with_theta(name):
-    """`a` and `log_c` must not depend on theta; only `-b*theta` may.
-
-    A statistic that smuggled a theta-dependence into `log_c` could still match
-    at a single theta, so the multi-theta check above needs this alongside it.
-    """
-    ready, _, _ = LIKELIHOOD_REGISTRY[name]
-    data = _datasets(name)[1]
-
-    first = ready(data, **REFERENCES[name]["known"])
-    again = ready(data, **REFERENCES[name]["known"])
-
-    assert first["a"] == again["a"]
-    assert first["b"] == again["b"]
-    assert first["log_c"] == again["log_c"]
+        ), f"{name} at theta={theta}, known={known}"
 
 
 @pytest.mark.parametrize("name", sorted(REFERENCES))
@@ -225,8 +127,8 @@ def test_a_is_non_negative(name):
     """
     ready, _, _ = LIKELIHOOD_REGISTRY[name]
 
-    for data in _datasets(name):
-        assert ready(data, **REFERENCES[name]["known"])["a"] >= 0.0
+    for data, known in _cases(name):
+        assert ready(data, **known)["a"] >= 0.0
 
 
 @pytest.mark.parametrize("name", sorted(REFERENCES))
@@ -239,5 +141,209 @@ def test_b_is_non_negative(name):
     """
     ready, _, _ = LIKELIHOOD_REGISTRY[name]
 
-    for data in _datasets(name):
-        assert ready(data, **REFERENCES[name]["known"])["b"] >= 0.0
+    for data, known in _cases(name):
+        assert ready(data, **known)["b"] >= 0.0
+
+
+# ==========================================================================
+# The symbolic normalising constants
+# ==========================================================================
+#: The symbol each constant uses where it differs from the keyword argument.
+SYMBOL_OF = {
+    "poisson": {"scale": "s"},
+    "gamma": {"shape": "alpha"},
+    "inverse gamma": {"shape": "alpha"},
+    "levy": {"location": "mu"},
+    "gompertz": {"scale": "beta"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(REFERENCES))
+def test_the_symbolic_constant_evaluates_to_log_c(name):
+    """`cX()` with the data substituted must be the constant `readyX` returns."""
+    ready, c_func, _ = LIKELIHOOD_REGISTRY[name]
+    data, known = _cases(name)[-1]
+    n_obs = len(data)
+
+    values = {"y": data}
+    for key, vector in known.items():
+        values[SYMBOL_OF.get(name, {}).get(key, key)] = np.broadcast_to(vector, n_obs)
+
+    n = sp.Symbol("n", integer=True, positive=True)
+    expr = c_func().subs(n, n_obs).doit()
+    expr = expr.subs(
+        {
+            entry: sp.nsimplify(values[str(entry.base)][int(entry.indices[0]) - 1])
+            for entry in expr.atoms(sp.Indexed)
+        }
+    )
+
+    assert float(sp.log(expr).evalf(30)) == pytest.approx(
+        float(ready(data, **known)["log_c"]), rel=1e-12
+    )
+
+
+# ==========================================================================
+# Data at the ends of the floating-point range
+# ==========================================================================
+def _exact_statistics(name, y, known):
+    """`b` and `log c` of one observation, from the formulas at 700 digits."""
+    y = mp.mpf(y)
+    known = {k: mp.mpf(v) for k, v in known.items()}
+    if name == "burrxii":
+        c = known["known_shape"]
+        b = mp.log1p(y**c)
+        return b, mp.log(c) + (c - 1) * mp.log(y) - b
+    if name == "dagum":
+        r, s = known["r"], known["s"]
+        return mp.log1p((s / y) ** r), mp.log(r / y) - mp.log1p((y / s) ** r)
+    if name == "gompertz":
+        beta = known["scale"]
+        return mp.expm1(beta * y), mp.log(beta) + beta * y
+    if name == "pareto":
+        return mp.log(y / known["scale"]), -mp.log(y)
+    raise ValueError(name)
+
+
+@pytest.mark.parametrize(
+    ("name", "y", "known"),
+    [
+        ("burrxii", 1e44, {"known_shape": 8.0}),
+        ("burrxii", 1e200, {"known_shape": 2.0}),
+        ("dagum", 1e-20, {"r": 20.0, "s": 1.5}),
+        ("dagum", 1e20, {"r": 20.0, "s": 1.5}),
+        # The quotient y/s leaves the range of a float, and its power does not.
+        ("dagum", 1e200, {"r": 0.01, "s": 1e-200}),
+        ("dagum", 1e-200, {"r": 0.01, "s": 1e200}),
+        ("pareto", 1e300, {"scale": 1e-300}),
+    ],
+)
+def test_statistics_survive_an_intermediate_overflow(name, y, known):
+    """A power or quotient too large for a float, inside a logarithm that is not."""
+    ready, _, each = LIKELIHOOD_REGISTRY[name]
+    with mp.workdps(700):
+        exact = [float(v) for v in _exact_statistics(name, y, known)]
+
+    aggregated, per_element = ready([y], **known), each([y], **known)
+
+    assert [aggregated["b"], aggregated["log_c"]] == pytest.approx(exact, rel=1e-14)
+    assert [per_element["b"][0], per_element["log_c"][0]] == pytest.approx(
+        exact, rel=1e-14
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "y", "known"),
+    [
+        ("burrxii", 1e44, {"known_shape": 8.0}),
+        ("burrxii", 1e200, {"known_shape": 2.0}),
+        ("dagum", 1e-20, {"r": 20.0, "s": 1.0}),
+    ],
+)
+def test_the_evidence_survives_an_intermediate_overflow(gamma_prior, name, y, known):
+    with mp.workdps(700):
+        b, log_c = (float(v) for v in _exact_statistics(name, y, known))
+
+    posterior = MGFDerivative(gamma_prior, data=[y], likelihood=name, **known)
+
+    assert float(posterior.evidence()) == pytest.approx(
+        log_c + float(gamma_mgf_derivative_log(1.0, -b)), rel=1e-12
+    )
+
+
+@pytest.mark.parametrize("y", [1e-17, 1e-12, 1e-7, 1e-3, 1.0, 40.0])
+@pytest.mark.parametrize(
+    ("name", "known"),
+    [("burrxii", {"known_shape": 1.9}), ("gompertz", {"scale": 0.6})],
+)
+def test_a_small_b_keeps_its_digits(name, known, y):
+    """`log(1 + x)` and `exp(x) - 1` lose a small `x` to rounding.
+
+    A `b` rounded to 0 also moves the evaluation point to the origin, where a
+    heavy-tailed prior may have no derivative of the required order.
+    """
+    ready, _, each = LIKELIHOOD_REGISTRY[name]
+    with mp.workdps(50):
+        exact = float(_exact_statistics(name, y, known)[0])
+
+    assert ready([y], **known)["b"] == pytest.approx(exact, rel=1e-14, abs=0.0)
+    assert each([y], **known)["b"][0] == pytest.approx(exact, rel=1e-14, abs=0.0)
+
+
+@pytest.mark.parametrize("gap", [0.0, 1e-14, 1e-9, 1e-3, 1.0, 1e6])
+def test_a_pareto_observation_just_above_its_scale(gap):
+    """The quotient ``y / sigma`` is 1 to rounding, and ``b`` is its logarithm."""
+    y, sigma = 1000.0 * (1.0 + gap), 1000.0
+    ready, _, each = LIKELIHOOD_REGISTRY["pareto"]
+    with mp.workdps(50):
+        exact = float(mp.log(mp.mpf(y) / mp.mpf(sigma)))
+
+    assert ready([y], scale=sigma)["b"] == pytest.approx(exact, rel=1e-14, abs=0.0)
+    assert each([y], scale=sigma)["b"][0] == pytest.approx(exact, rel=1e-14, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ("name", "y", "known"),
+    [
+        ("burrxii", 1e-12, {"known_shape": 19.3}),
+        ("dagum", 1e12, {"r": 19.3, "s": 1.5}),
+    ],
+)
+def test_a_steep_power_keeps_its_digits(name, y, known):
+    """Forming the power as `exp(c log y)` multiplies the rounding of `log y` by `c`."""
+    ready, _, each = LIKELIHOOD_REGISTRY[name]
+    with mp.workdps(700):
+        exact = float(_exact_statistics(name, y, known)[0])
+
+    assert ready([y], **known)["b"] == pytest.approx(exact, rel=1e-14, abs=0.0)
+    assert each([y], **known)["b"][0] == pytest.approx(exact, rel=1e-14, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "y", "known"),
+    [
+        ("gompertz", "Gompertz", 800.0, {"scale": 1.5}),
+        ("weibull", "Weibull", 1e200, {"rho": 2.0}),
+        ("normal", "Normal", 1e200, {"mean": 0.7}),
+        ("halfnormal", "Half-Normal", 1e200, {}),
+        ("rayleigh", "Rayleigh", 1e200, {}),
+        ("maxwell-boltzmann", "Maxwell-Boltzmann", 1e200, {}),
+        ("inverse gamma", "Inverse-Gamma", 1e-310, {"shape": 1.7}),
+        ("levy", "Lévy", 1e-310, {"location": 0.0}),
+        ("gamma", "Gamma", 2.0, {"shape": 1e306}),
+        ("laplace", "Laplace", 1.7e308, {"mean": -1.7e308}),
+        ("poisson", "Poisson", 1e306, {"scale": 2.5}),
+        ("burrxii", "Burr Type XII", 1e10, {"known_shape": 1e307}),
+        ("dagum", "Dagum", 1e10, {"r": 1e307, "s": 1.5}),
+    ],
+)
+def test_a_statistic_too_large_for_a_float_is_refused(name, label, y, known):
+    """Returning it as infinity would make the evidence `-inf` without an error."""
+    ready, _, each = LIKELIHOOD_REGISTRY[name]
+    # An ordinary second observation: one bad entry is enough.
+    data = [3.0, y]
+
+    for func in (ready, each):
+        with pytest.raises(ValueError, match=f"{label} statistic .* overflows"):
+            func(data, **known)
+
+
+@pytest.mark.parametrize("shape", [1.9, 1e3, 1e8, 1e14])
+@pytest.mark.parametrize("y", [1e-3, 0.999, 1 - 1e-12, 1 + 1e-12, 2.0, 1e6])
+def test_a_burr_constant_with_a_steep_shape(y, shape):
+    """``(c - 1) log(y)`` and ``log(1 + y**c)`` cancel for y > 1.
+
+    Close to 1, a steep shape multiplies any rounding of y itself.
+    """
+    ready, _, each = LIKELIHOOD_REGISTRY["burrxii"]
+    with mp.workdps(60):
+        c, log_y = mp.mpf(shape), mp.log(mp.mpf(y))
+        exponent = c * log_y
+        # log(1 + e^x), split so that neither side overflows.
+        softplus = max(exponent, 0) + mp.log1p(mp.exp(-abs(exponent)))
+        exact = float(mp.log(c) + (c - 1) * log_y - softplus)
+
+    scale = max(1.0, abs(exact))
+    for statistics in (ready, each):
+        log_c = float(np.sum(statistics([y], known_shape=shape)["log_c"]))
+        assert abs(log_c - exact) < 1e-13 * scale

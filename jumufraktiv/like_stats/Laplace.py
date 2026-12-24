@@ -25,9 +25,10 @@ import numpy as np
 import pandas as pd
 import sympy as sp
 
-from jumufraktiv.like_stats._common import _extract_1d, _is_1d_dataframe
+from jumufraktiv.like_stats._common import _finite_statistics, _known_parameter, _sample
 
 
+@_finite_statistics("Laplace")
 def readyLaplace(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -64,26 +65,13 @@ def readyLaplace(
         If inputs are incompatible or contain invalid values.
     """
     # ---- 1. Extract data as 1D array ----
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     # ---- 2. Handle mean ----
-    # Check if mean is a 1-column DataFrame
-    if _is_1d_dataframe(mean):
-        mean_vals = _extract_1d(mean, "mean")
-        if len(mean_vals) != n:
-            raise ValueError("mean must have same length as data or be scalar")
-    elif isinstance(mean, (int, float)):
-        mean_vals = _extract_1d(np.full(n, float(mean)), "mean")
-    else:
-        # Try to treat as array-like
-        mean_vals = _extract_1d(mean, "mean")
-        if len(mean_vals) != n:
-            raise ValueError("mean must have same length as data or be scalar")
+    mean_vals = _known_parameter(mean, n, "mean")
 
-    # ---- 3. Compute sufficient statistics ----
+    # ---- Compute sufficient statistics ----
     a = float(n)  # n
     b = np.sum(np.abs(data_vals - mean_vals))  # Σ |y_i - μ|
     log_c = n * math.log(0.5)  # n * log(1/2)
@@ -91,6 +79,7 @@ def readyLaplace(
     return {"a": a, "b": b, "log_c": log_c}
 
 
+@_finite_statistics("Laplace")
 def eachLaplace(
     data: pd.DataFrame | pd.Series | list | np.ndarray,
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
@@ -116,22 +105,11 @@ def eachLaplace(
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
     """
-    data_vals = _extract_1d(data)
+    data_vals = _sample(data)
     n = len(data_vals)
-    if n == 0:
-        raise ValueError("data must be non-empty")
 
     # ---- Handle mean ----
-    if _is_1d_dataframe(mean):
-        mean_vals = _extract_1d(mean, "mean")
-        if len(mean_vals) != n:
-            raise ValueError("mean must have same length as data or be scalar")
-    elif isinstance(mean, (int, float)):
-        mean_vals = _extract_1d(np.full(n, float(mean)), "mean")
-    else:
-        mean_vals = _extract_1d(mean, "mean")
-        if len(mean_vals) != n:
-            raise ValueError("mean must have same length as data or be scalar")
+    mean_vals = _known_parameter(mean, n, "mean")
 
     # ---- Per-element statistics ----
     a_vals = np.ones(n, dtype=float)
