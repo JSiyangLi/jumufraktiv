@@ -73,13 +73,18 @@ class PosteriorTable:
     def _log_tail(self, s, cell, upper):
         """Log probability above or below `s`, one point of each given cell."""
         rows = self._rows[cell]
-        z = s - self._offset[rows]
-        left, width = self._left[cell], self._width[cell]
+        # The width is measured from `edges`, so that it is exactly 0 at the end of
+        # the cell. The offset would add rounding, and with it some probability.
         if upper:
-            start, width, beyond = z, left + width - z, self.log_sf[cell + 1]
+            start = s - self._offset[rows]
+            end = np.minimum(self.edges[cell] + self._width[cell], self.edges[cell + 1])
+            width = end - s
+            beyond = self.log_sf[cell + 1]
         else:
-            start, width, beyond = left, z - left, self.log_cdf[cell]
-        # `z` carries the rounding of `s`, and can lie just outside its cell.
+            start = self._left[cell]
+            width = s - self.edges[cell]
+            beyond = self.log_cdf[cell]
+        # `s` can lie outside the cell nearest to it.
         rest = self._integrand.panels(start, np.maximum(width, 0.0), rows)
         with np.errstate(divide="ignore"):
             part = np.log(rest / self._total)

@@ -826,6 +826,21 @@ def test_quantiles_next_to_the_start_of_the_support(name, params, edge):
     assert post.post_cdf(edge + gap, log=False) == pytest.approx(1e-9, rel=1e-3)
 
 
+def test_no_probability_is_added_at_the_end_of_a_cell():
+    """A rounding there exceeds the probability of an extreme quantile."""
+    for start in np.geomspace(0.01, 1e3, 40):
+        params = {"gamma1": 0.5, "gamma2": 2.5, "g1": start, "g2": 3 * start}
+        prior = MGFPrior.from_registry("broken power law", params=params)
+        post = MGFDerivative(prior, [1, 2, 3], likelihood="poisson", scale=1 / start)
+        table = post._posterior_table
+        cells = np.arange(table.edges.size - 1)
+
+        below = table._log_tail(table.edges[:-1], cells, upper=False)
+        np.testing.assert_array_equal(below, table.log_cdf[:-1])
+        above = table._log_tail(table.edges[1:], cells, upper=True)
+        np.testing.assert_array_equal(above, table.log_sf[1:])
+
+
 @pytest.mark.parametrize(
     ("name", "params"), [("uniform", (0.5, 2.0)), ("heaviside", (0.5,))]
 )
