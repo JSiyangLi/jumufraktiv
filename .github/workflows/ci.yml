@@ -24,15 +24,18 @@ jobs:
       - name: Install ruff
         run: pip install "ruff>=0.6"
 
-      # The library carries an itemised lint-debt baseline in pyproject.toml;
-      # `tests/` carries no exemptions and must stay clean.
+      # No directory carries an exemption; see `per-file-ignores` in
+      # pyproject.toml.
       - name: Lint
         run: ruff check .
 
       # The whole tree, as of PR 14d. `ruff format` was held back through the
       # audit so a reformat could not bury the diffs of the changes being
       # reviewed; there is nothing left to bury.
+      #
+      # Runs even if the lint step failed, so one push reports both.
       - name: Check formatting
+        if: ${{ !cancelled() }}
         run: ruff format --check .
 
   # Every test runs on every push, but the expensive ones run once rather than

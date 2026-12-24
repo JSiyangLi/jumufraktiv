@@ -95,7 +95,7 @@ def _log_upper_gamma_negative_order_small(a, z):
     """
     z = np.asarray(z, dtype=float)
     if abs(a + round(-a)) < 1e-10 and a <= -1.0:
-        n = int(round(-a)) + 1
+        n = round(-a) + 1
         return a * np.log(z) + np.log(expn(n, z))
     m = int(np.floor(-a)) + 1
     b = a + m
@@ -139,9 +139,7 @@ def _log_mgf_from_expint(t_arr, gamma1_val, gamma2_val, g1_val, g2_val):
     larger = np.maximum(l_e1a, l_e1b)
     smaller = np.minimum(l_e1a, l_e1b)
     log_term1 = math.log(gamma1_val) + larger + np.log1p(-np.exp(smaller - larger))
-    log_term2 = (
-        math.log(gamma2_val) + log_ratio + _log_expint(1.0 + gamma2_val, z2)
-    )
+    log_term2 = math.log(gamma2_val) + log_ratio + _log_expint(1.0 + gamma2_val, z2)
     return np.logaddexp(log_term1, log_term2)
 
 
@@ -227,11 +225,13 @@ def broken_power_law_mgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
 # Numeric PDF / log-PDF
 # ============================================================
 def _broken_power_law_coefficients(gamma1_val, gamma2_val, g1_val, g2_val):
-    """Return ``(A, B)`` with ``p(theta) = A theta^{-(gamma1+1)} + B theta^{-(gamma2+1)}``."""
+    """Return the constants ``(A, B)`` of the two power-law pieces.
+
+    The density is ``A theta^{-(gamma1 + 1)}`` below the break and
+    ``B theta^{-(gamma2 + 1)}`` above it.
+    """
     coeff1 = gamma1_val * g1_val**gamma1_val
-    coeff2 = (
-        gamma2_val * g2_val ** (gamma2_val - gamma1_val) * g1_val**gamma1_val
-    )
+    coeff2 = gamma2_val * g2_val ** (gamma2_val - gamma1_val) * g1_val**gamma1_val
     return coeff1, coeff2
 
 
@@ -279,10 +279,9 @@ def broken_power_law_logpdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val):
 def broken_power_law_mgf_symbolic():
     """Symbolic MGF of the broken power-law prior."""
     ratio = (g1 / g2) ** gamma1
-    return (
-        gamma1 * (expint(1 + gamma1, -g1 * t) - ratio * expint(1 + gamma1, -g2 * t))
-        + gamma2 * ratio * expint(1 + gamma2, -g2 * t)
-    )
+    return gamma1 * (
+        expint(1 + gamma1, -g1 * t) - ratio * expint(1 + gamma1, -g2 * t)
+    ) + gamma2 * ratio * expint(1 + gamma2, -g2 * t)
 
 
 def broken_power_law_pdf_symbolic():
@@ -305,14 +304,17 @@ def broken_power_law_imgf_symbolic(u_sym):
     first_full = gamma1 * (
         expint(1 + gamma1, -g1 * t) - ratio * expint(1 + gamma1, -g2 * t)
     )
-    second_full = gamma2 * ratio * expint(1 + gamma2, -g2 * t)
     first_partial = gamma1 * (
         expint(1 + gamma1, -g1 * t)
         - (g1 / u_sym) ** gamma1 * expint(1 + gamma1, -u_sym * t)
     )
-    second_partial = gamma2 * ratio * (
-        expint(1 + gamma2, -g2 * t)
-        - (g2 / u_sym) ** gamma2 * expint(1 + gamma2, -u_sym * t)
+    second_partial = (
+        gamma2
+        * ratio
+        * (
+            expint(1 + gamma2, -g2 * t)
+            - (g2 / u_sym) ** gamma2 * expint(1 + gamma2, -u_sym * t)
+        )
     )
     return sp.Piecewise(
         (0, u_sym <= g1),
@@ -380,22 +382,18 @@ def broken_power_law_logimgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_va
             upper_first = np.minimum(u_in, g2_val)
             z_upper_first = s * upper_first
             l_first_a = log_e(1.0 + gamma1_val, z1)
-            l_first_b = (
-                gamma1_val * (math.log(g1_val) - np.log(upper_first))
-                + log_e(1.0 + gamma1_val, z_upper_first)
+            l_first_b = gamma1_val * (math.log(g1_val) - np.log(upper_first)) + log_e(
+                1.0 + gamma1_val, z_upper_first
             )
             larger = np.maximum(l_first_a, l_first_b)
             smaller = np.minimum(l_first_a, l_first_b)
             log_first = (
-                math.log(gamma1_val)
-                + larger
-                + np.log1p(-np.exp(smaller - larger))
+                math.log(gamma1_val) + larger + np.log1p(-np.exp(smaller - larger))
             )
 
             values = log_first
             above_break = u_in > g2_val
             if np.any(above_break):
-                s_b = s[above_break]
                 z2_b = z2[above_break]
                 zub = zu[above_break]
                 l_second_a = (
@@ -411,9 +409,7 @@ def broken_power_law_logimgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_va
                 )
                 larger_b = np.maximum(l_second_a, l_second_b)
                 smaller_b = np.minimum(l_second_a, l_second_b)
-                log_second = (
-                    larger_b + np.log1p(-np.exp(smaller_b - larger_b))
-                )
+                log_second = larger_b + np.log1p(-np.exp(smaller_b - larger_b))
                 values = np.where(above_break, np.logaddexp(values, log_second), values)
             out[inside] = values
         result[live] = out
@@ -443,9 +439,7 @@ def _log_upper_gamma_positive_order(a_val, z):
         out = np.log(gammaincc(a_arr, z_arr)) + gammaln(a_arr)
     underflow = ~np.isfinite(out) | (out < -700.0)
     if np.any(underflow):
-        out[underflow] = _log_upper_gamma_asymptotic(
-            a_arr[underflow], z_arr[underflow]
-        )
+        out[underflow] = _log_upper_gamma_asymptotic(a_arr[underflow], z_arr[underflow])
     return float(out[0]) if np.ndim(z) == 0 else out
 
 
@@ -511,7 +505,6 @@ def broken_power_law_log_mgf_derivative(
                 "E[Theta ** a] diverges for a >= gamma2; derivative at t = 0 "
                 "does not exist"
             )
-        ratio = (g1_val / g2_val) ** gamma1_val
         with np.errstate(divide="ignore", invalid="ignore"):
             first = np.where(
                 a_zero == gamma1_val,
@@ -520,9 +513,15 @@ def broken_power_law_log_mgf_derivative(
                 / (a_zero - gamma1_val),
             )
             second = g2_val ** (a_zero - gamma2_val) / (gamma2_val - a_zero)
-            moment = gamma1_val * g1_val**gamma1_val * first + (
-                gamma2_val * g2_val ** (gamma2_val - gamma1_val) * g1_val**gamma1_val
-            ) * second
+            moment = (
+                gamma1_val * g1_val**gamma1_val * first
+                + (
+                    gamma2_val
+                    * g2_val ** (gamma2_val - gamma1_val)
+                    * g1_val**gamma1_val
+                )
+                * second
+            )
         out[at_zero] = np.log(moment)
 
     live = ~at_zero
@@ -539,9 +538,7 @@ def broken_power_law_log_mgf_derivative(
             l_upper = np.empty_like(aa)
             pos = aa > 0.0
             if np.any(pos):
-                l_lower[pos] = _log_upper_gamma_positive_order(
-                    aa[pos], z_lower[pos]
-                )
+                l_lower[pos] = _log_upper_gamma_positive_order(aa[pos], z_lower[pos])
                 l_upper[pos] = _log_upper_gamma_positive_order(aa[pos], z_upper[pos])
             if np.any(~pos):
                 for a_val in np.unique(a[~pos]):
@@ -566,9 +563,7 @@ def broken_power_law_log_mgf_derivative(
                 l_g2[mask] = _log_upper_gamma_any_order(
                     float(a_val - gamma2_val), z2[mask]
                 )
-        l_second = (
-            math.log(gamma2_val) + log_ratio + gamma2_val * np.log(z2) + l_g2
-        )
+        l_second = math.log(gamma2_val) + log_ratio + gamma2_val * np.log(z2) + l_g2
         out[live] = np.logaddexp(l_first, l_second) - a * np.log(c)
 
     return float(out.ravel()[0]) if scalar else out.reshape(order_arr.shape)
@@ -604,9 +599,7 @@ def broken_power_law_imgf_jax(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_v
     )
 
 
-def broken_power_law_logimgf_jax(
-    t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val
-):
+def broken_power_law_logimgf_jax(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val):
     """JAX-compatible log incomplete MGF: raises ``NotImplementedError``."""
     raise NotImplementedError(
         "The broken power-law log incomplete MGF has no JAX implementation; "
