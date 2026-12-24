@@ -14,11 +14,19 @@ reads the density and never touches the MGF, so the prior it produces is exactly
 what that route consumes.
 """
 
+import sys
+
+import mpmath as mp
 import numpy as np
 import pytest
+import sympy as sp
+from scipy.stats import gamma, nbinom
 
 from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
+from jumufraktiv import symbolic_integerDeriv
 from jumufraktiv.MGFDerivative_class import MGFDerivative
+from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.symbols import t, theta
 
 
 def _evidence(posterior):
@@ -146,3 +154,263 @@ def test_the_conjugate_update_lands_on_the_known_posterior(gamma_prior):
         assert updated.post_density(point, log=True) == pytest.approx(
             float(gamma_dist.logpdf(point, a=shape, scale=1.0 / rate)), rel=1e-6
         )
+
+
+# --------------------------------------------------------------------------
+# Large counts
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "stages",
+    [
+        [[200], [0]],
+        [[300], [310]],
+        [[160, 150], [3]],
+        [[90, 100], [5], [20]],
+        [[4000], [3900], [4100]],
+    ],
+)
+def test_large_counts_match_the_closed_form_at_every_stage(gamma_prior, stages):
+    """theta**a leaves the range of float64 for counts of this size."""
+    scale = 0.7
+    posterior = MGFDerivative(gamma_prior, stages[0], "poisson", scale=scale)
+    shape, rate = ALPHA + sum(stages[0]), BETA + scale * len(stages[0])
+
+    for new in stages[1:]:
+        posterior = posterior.update(new, scale=scale)
+        expected = nbinom.logpmf(new, shape, rate / (rate + scale)).sum()
+        assert posterior.evidence() == pytest.approx(expected, rel=1e-10)
+        shape, rate = shape + sum(new), rate + scale * len(new)
+
+    points = shape / rate * np.array([0.9, 1.0, 1.1])
+    assert posterior.post_density(points) == pytest.approx(
+        gamma.logpdf(points, shape, scale=1 / rate), abs=1e-9
+    )
+
+
+def test_the_default_route_does_not_differentiate_the_mgf(gamma_prior, monkeypatch):
+    """The cost of the derivative grows with the count, and nothing here uses it."""
+    orders = []
+    original = symbolic_integerDeriv.cached_diff
+
+    def recording(expr, symbol, order):
+        orders.append(order)
+        return original(expr, symbol, order)
+
+    monkeypatch.setattr(symbolic_integerDeriv, "cached_diff", recording)
+
+    posterior = MGFDerivative(gamma_prior, [12], "poisson", scale=0.7)
+    updated = posterior.update([9], scale=0.7)
+    updated.evidence()
+    updated.post_predictive([3, 8], scale=0.7)
+    updated.post_density(4.0)
+    updated.post_cdf(4.0)
+    assert orders == []
+
+    # The expression is still there for whoever asks.
+    assert updated._deriv_is_symbolic
+    assert updated.prior.mgf_sym.free_symbols == {t}
+    assert orders == [12]
+
+
+def test_the_symbolic_forms_of_the_new_prior():
+    """Order 40 cancels in the uniform MGF; the density must not inherit that."""
+    prior = MGFPrior.from_registry("uniform", {"a": 0.5, "b": 2.0})
+    posterior = MGFDerivative(prior, [40], "poisson", scale=1.3)
+    new_prior = posterior.update([1], scale=1.3).prior
+
+    with mp.workdps(30):
+        norm = mp.quad(lambda x: x**40 * mp.exp(-1.3 * x), [0.5, 1.5, 2])
+        expected = float(mp.mpf("1.7") ** 40 * mp.exp(-1.3 * 1.7) / norm)
+    assert float(new_prior.pdf_sym.subs(theta, 1.7)) == pytest.approx(
+        expected, rel=1e-10
+    )
+    assert new_prior.pdf_sym.subs(theta, 2.1) == 0
+
+
+def test_the_symbolic_mgf_after_two_updates(gamma_prior):
+    posterior = MGFDerivative(gamma_prior, [2, 1], "poisson", scale=0.7)
+    new_prior = posterior.update([4], scale=0.7).update([3], scale=0.7).prior
+    shape, rate = ALPHA + 7, BETA + 3 * 0.7
+
+    for point in (-2.0, 0.0, 1.5):
+        expected = (rate / (rate - point)) ** shape
+        assert float(new_prior.mgf_sym.subs(t, point)) == pytest.approx(expected)
+        assert float(new_prior.mgf(point)) == pytest.approx(expected)
+        assert float(new_prior.cgf(point)) == pytest.approx(np.log(expected))
+
+
+def test_a_long_sequence_stays_as_cheap_as_a_short_one():
+    """The density is reached through the same number of calls after 40 updates."""
+    depths = []
+
+    def density(x, xp, **params):
+        frame, depth = sys._getframe(), 0
+        while frame is not None:
+            frame, depth = frame.f_back, depth + 1
+        depths.append(depth)
+        return 1.4 * xp.exp(-1.4 * x)
+
+    prior = MGFPrior(
+        mgf_backend=lambda x, xp, **params: 1.4 / (1.4 - x), pdf_backend=density
+    ).as_MGFPrior()
+    posterior = MGFDerivative(prior, [1], "poisson", scale=0.7)
+
+    def depth_of_density():
+        depths.clear()
+        posterior.post_density(1.1)
+        return max(depths)
+
+    posterior = posterior.update([2], scale=0.7)
+    early = depth_of_density()
+    for _ in range(40):
+        posterior = posterior.update([2], scale=0.7)
+
+    assert depth_of_density() == early
+    assert posterior.post_density(1.1) == pytest.approx(
+        gamma.logpdf(1.1, 1 + 1 + 82, scale=1 / (1.4 + 42 * 0.7)), abs=1e-9
+    )
+
+
+# --------------------------------------------------------------------------
+# Half-integer orders
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("likelihood", "known"),
+    [
+        ("halfnormal", {}),
+        ("normal", {"mean": 0.4}),
+        ("levy", {"location": 0.3}),
+        ("maxwell-boltzmann", {}),
+    ],
+)
+def test_a_half_integer_posterior_takes_an_even_number_of_points(
+    gamma_prior, likelihood, known
+):
+    """The new order is whole, and the prior it meets has no symbolic MGF."""
+    first, second = [1.0, 2.0, 3.0], [1.5, 2.5]
+    staged = MGFDerivative(gamma_prior, first, likelihood, **known)
+    updated = staged.update(second, **known)
+    batch = MGFDerivative(gamma_prior, first + second, likelihood, **known)
+
+    assert staged.evidence() + updated.evidence() == pytest.approx(
+        batch.evidence(), abs=1e-9
+    )
+
+    # A count likelihood on the same rate also has a whole order.
+    counted = staged.update([3], likelihood="poisson", scale=0.7)
+    shape, rate = ALPHA + staged.a, BETA + staged.b
+    assert counted.evidence() == pytest.approx(
+        nbinom.logpmf(3, shape, rate / (rate + 0.7)), abs=1e-9
+    )
+
+
+# --------------------------------------------------------------------------
+# Domain of the MGF and of the moments
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("likelihood", ["poisson", "halfnormal"])
+def test_the_mgf_bound_moves_with_every_update(gamma_prior, likelihood):
+    known = {"scale": 0.7} if likelihood == "poisson" else {}
+    posterior = MGFDerivative(gamma_prior, [1, 2, 3], likelihood, **known)
+    shape, rate = ALPHA + posterior.a, BETA + posterior.b
+
+    for new in ([5, 7], [1], [2, 2]):
+        posterior = posterior.update(new, likelihood=likelihood, **known)
+        shape, rate = shape + posterior.a, rate + posterior.b
+
+        for above in (rate * 1.001, 10 * rate):
+            with pytest.raises(ValueError, match="does not exist"):
+                posterior.post_mgf(above)
+        below = 0.6 * rate
+        assert posterior.post_mgf(below) == pytest.approx(
+            shape * np.log(rate / (rate - below)), rel=1e-9
+        )
+
+
+def test_moments_at_the_origin_after_an_update():
+    """With b = 0 the posterior keeps a power-law tail, lighter by a."""
+    prior = MGFPrior.from_registry("pareto", {"alpha": 3.2, "xi": 0.8})
+    known = {"mean": 1.5}
+    posterior = MGFDerivative(prior, [1.5], "laplace", **known).update([1.5], **known)
+
+    # E[theta**2] / E[theta] for a Pareto prior, and the factor 1 / 2 of c(y).
+    assert posterior.evidence() == pytest.approx(
+        np.log(0.8 * (3.2 - 1) / (3.2 - 2) / 2), abs=1e-9
+    )
+    assert posterior.prior.max_finite_moment == pytest.approx(2.2)
+    assert posterior.update([1.5], **known).evidence() == pytest.approx(
+        np.log(0.8 * (3.2 - 2) / (3.2 - 3) / 2), abs=1e-9
+    )
+    with pytest.raises(ValueError):
+        posterior.update([1.5, 1.5], **known)
+    assert posterior.update([1.5, 1.7], **known).prior.max_finite_moment < 2
+
+
+def test_free_hyperparameters_keep_the_bounds():
+    alpha = sp.Symbol("alpha", positive=True, real=True)
+    prior = MGFPrior(
+        mgf_sym=(3 / (3 - t)) ** alpha,
+        pdf_sym=3**alpha * theta ** (alpha - 1) * sp.exp(-3 * theta) / sp.gamma(alpha),
+        mgf_finite_below=3.0,
+    ).as_MGFPrior()
+    posterior = MGFDerivative(prior, [1, 2], "poisson", method="symbolic", scale=0.7)
+
+    new_prior = posterior.to_prior_object()
+
+    assert new_prior.mgf_finite_below == pytest.approx(4.4)
+    updated = posterior.update([4], scale=0.7)
+    assert float(updated.evidence().subs(alpha, 2.5)) == pytest.approx(
+        nbinom.pmf(4, 5.5, 4.4 / 5.1), rel=1e-9
+    )
+
+
+# --------------------------------------------------------------------------
+# What the updated posterior offers
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("likelihood", ["poisson", "halfnormal"])
+def test_cdf_quantile_interval_and_sample_survive_updates(gamma_prior, likelihood):
+    known = {"scale": 0.7} if likelihood == "poisson" else {}
+    posterior = MGFDerivative(gamma_prior, [1, 2, 3], likelihood, **known)
+    shape, rate = ALPHA + posterior.a, BETA + posterior.b
+    for new in ([5, 7], [1]):
+        posterior = posterior.update(new, likelihood=likelihood, **known)
+        shape, rate = shape + posterior.a, rate + posterior.b
+    exact = gamma(shape, scale=1 / rate)
+
+    points = exact.ppf([1e-6, 0.2, 0.9])
+    assert posterior.post_cdf(points) == pytest.approx(exact.logcdf(points), rel=1e-8)
+    assert posterior.post_quantile(0.3) == pytest.approx(exact.ppf(0.3), rel=1e-6)
+    assert posterior.post_interval(0.8) == pytest.approx(
+        exact.ppf([0.1, 0.9]), rel=1e-6
+    )
+    samples = np.asarray(posterior.post_sample(4, rng=11))
+    assert samples.shape == (4,)
+    assert np.all((exact.cdf(samples) > 0) & (exact.cdf(samples) < 1))
+
+
+@pytest.mark.parametrize("method", ["auto", "symbolic"])
+def test_the_cdf_of_an_updated_pareto_posterior(method):
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+    posterior = MGFDerivative(prior, [1, 2], "poisson", method=method, scale=0.7)
+    updated = posterior.update([3], scale=0.7)
+
+    def mass(upper):
+        return mp.quad(lambda x: x ** (6 - 3.5) * mp.exp(-2.1 * x), [0.8, 1, upper])
+
+    expected = float(mass(1.7) / mass(mp.inf))
+    assert updated.post_cdf(1.7, log=False) == pytest.approx(expected, rel=1e-8)
+    assert updated.post_cdf(0.7, log=False) == 0.0
+
+
+def test_the_incomplete_mgf_of_the_new_prior(gamma_prior):
+    posterior = MGFDerivative(gamma_prior, [2, 1], "poisson", scale=0.7)
+    new_prior = posterior.update([4], scale=0.7).prior
+    shape, rate = ALPHA + 3, BETA + 1.4
+
+    point, upper = -0.9, 1.1
+    expected = shape * np.log(rate / (rate - point)) + gamma.logcdf(
+        upper, shape, scale=1 / (rate - point)
+    )
+    assert new_prior.logimgf(point, upper) == pytest.approx(expected, rel=1e-9)
+    assert new_prior.imgf(point, upper) == pytest.approx(np.exp(expected), rel=1e-9)
+    with pytest.raises(NotImplementedError, match="JAX"):
+        new_prior.imgf_jax(point, upper)

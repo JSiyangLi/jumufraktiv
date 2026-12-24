@@ -52,7 +52,37 @@ import numpy as np
 import sympy as sp
 
 from jumufraktiv.registry import PRIOR_REGISTRY, get_prior
+from jumufraktiv.special import LAMBDIFY_NAMESPACE
 from jumufraktiv.symbols import t, theta
+
+
+def _log_density_expression(pdf_sym):
+    """The log of a symbolic density, with its powers and exponentials taken out.
+
+    Parameters
+    ----------
+    pdf_sym : sympy.Expr
+        Density in the canonical symbol `theta`, possibly a `Piecewise`.
+
+    Returns
+    -------
+    sympy.Expr
+        ``a*log(theta) - b*theta + ...`` where the density is a product, so that
+        it stays finite where ``theta**a`` leaves the range of float64.
+    """
+
+    def log_of(expr):
+        if expr == 0:
+            return -sp.oo
+        expanded = sp.N(sp.expand_log(sp.log(expr)))
+        # Splitting off a factor of unknown sign can leave log(-1).
+        return sp.log(expr) if expanded.has(sp.I) else expanded
+
+    folded = sp.piecewise_fold(pdf_sym)
+    if isinstance(folded, sp.Piecewise):
+        return sp.Piecewise(*((log_of(expr), cond) for expr, cond in folded.args))
+    return log_of(folded)
+
 
 # ============================================================
 # Core container
@@ -229,8 +259,9 @@ class MGFPrior:
 
         Two construction modes are supported:
             1. **Symbolic mode**: if both `mgf_sym` and `pdf_sym` are provided,
-            they are lambdified to NumPy and JAX functions. The CGF is derived
-            as `log(mgf_sym)`.
+            the values in `params` are substituted for the symbols of the same
+            name, and the expressions are lambdified to NumPy and JAX functions.
+            The CGF is derived as `log(mgf_sym)`.
             2. **Backend mode**: if both `mgf_backend` and `pdf_backend` are provided,
             they are wrapped to accept a backend parameter (`xp=np` or `xp=jnp`),
             and the CGF and log-PDF are derived numerically.
@@ -259,7 +290,8 @@ class MGFPrior:
           callables with signature `(x, xp, **params)` where `x` is the evaluation
           point and `xp` is either `numpy` or `jax.numpy`.
 
-        - The `params` dictionary (if provided) is passed to the backend functions.
+        - The `params` dictionary (if provided) is copied. The backend mode
+          passes it to the backend functions.
 
         Examples
         --------
@@ -273,30 +305,55 @@ class MGFPrior:
         >>> prior.mgf(-0.5)
         0.4444444444444444
 
-        >>> # Backend mode
+        >>> # Backend mode, for an exponential prior with rate 1
         >>> def mgf_backend(x, xp, **params):
-        ...     return xp.exp(x)
+        ...     return 1 / (1 - x)
         >>> def pdf_backend(x, xp, **params):
         ...     return xp.exp(-x)
         >>> prior = MGFPrior(mgf_backend=mgf_backend, pdf_backend=pdf_backend)
         >>> prior = prior.as_MGFPrior()
-        >>> float(prior.mgf(0.0))
-        1.0
+        >>> float(prior.mgf(-1.0))
+        0.5
         """
+        if self.params is not None:
+            self.params = dict(self.params)
+
         # ----------------------------------------------------
         # CASE 1: symbolic input (both must be provided)
         # ----------------------------------------------------
         if self.mgf_sym is not None and self.pdf_sym is not None:
+            if self.params:
+                self.mgf_sym, self.pdf_sym = (
+                    expr.subs(
+                        {
+                            sym: self.params[sym.name]
+                            for sym in expr.free_symbols
+                            if sym.name in self.params
+                        }
+                    )
+                    for expr in (self.mgf_sym, self.pdf_sym)
+                )
             self.cgf_sym = sp.log(self.mgf_sym)
 
-            self.mgf = sp.lambdify(t, self.mgf_sym, modules="numpy")
-            self.cgf = sp.lambdify(t, self.cgf_sym, modules="numpy")
+            modules = [LAMBDIFY_NAMESPACE, "scipy", "numpy"]
+            self.mgf = sp.lambdify(t, self.mgf_sym, modules=modules)
+            self.cgf = sp.lambdify(t, self.cgf_sym, modules=modules)
 
             self.mgf_jax = sp.lambdify(t, self.mgf_sym, modules="jax")
             self.cgf_jax = sp.lambdify(t, self.cgf_sym, modules="jax")
 
-            self.pdf_func = sp.lambdify(theta, self.pdf_sym, modules="numpy")
-            self.logpdf_func = lambda x: np.log(self.pdf_func(x))
+            self.pdf_func = sp.lambdify(theta, self.pdf_sym, modules=modules)
+            log_pdf = sp.lambdify(
+                theta, _log_density_expression(self.pdf_sym), modules=modules
+            )
+
+            def logpdf_symbolic(x):
+                # A Piecewise evaluates every branch at every point, including
+                # those where the branch is not selected.
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    return log_pdf(x)
+
+            self.logpdf_func = logpdf_symbolic
 
             return self
 
@@ -321,8 +378,12 @@ class MGFPrior:
             def pdf_math(x):
                 return self.pdf_backend(x, xp=np, **params)
 
+            def logpdf_math(x):
+                with np.errstate(divide="ignore"):
+                    return np.log(pdf_math(x))
+
             self.pdf_func = pdf_math
-            self.logpdf_func = lambda x: np.log(pdf_math(x))
+            self.logpdf_func = logpdf_math
 
             return self
 
@@ -546,7 +607,7 @@ class MGFPrior:
             pdf_sym=pdf_sym,
             mgf_backend=None,  # not used
             pdf_backend=None,  # not used
-            params=params,
+            params=resolved,
         )
 
         # Directly assign the compiled functions (bypass as_MGFPrior)
@@ -571,6 +632,10 @@ class MGFPrior:
         obj.logimgf_sym = logimgf_sym
 
         return obj
+
+    def _mgf_symbols(self):
+        """Free symbols of the symbolic MGF, or `None` if there is none."""
+        return None if self.mgf_sym is None else self.mgf_sym.free_symbols
 
     # ============================================================
     # VALIDATION

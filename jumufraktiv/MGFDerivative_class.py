@@ -76,6 +76,7 @@ from jumufraktiv.like_stats.Poisson import cPoisson, eachPoisson, readyPoisson
 from jumufraktiv.like_stats.Rayleigh import cRayleigh, eachRayleigh, readyRayleigh
 from jumufraktiv.like_stats.Weibull import cWeibull, eachWeibull, readyWeibull
 from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.numeric_expectation import expectation_is_available
 from jumufraktiv.root_finding import solve_root
 
 # `q` is deliberately absent. The moment methods take a parameter named `q`
@@ -278,6 +279,160 @@ def _unknown_kwargs_message(
 
 
 # ============================================================
+# A posterior in the form of a prior
+# ============================================================
+class _PosteriorPrior(MGFPrior):
+    """The posterior of a numeric `MGFDerivative`, usable as a prior.
+
+    After any number of updates the posterior is still the first prior times
+    ``theta**order * exp(-rate * theta)``, divided by a constant. This class
+    keeps that prior and the three numbers, so its density stays in log space
+    and costs the same however long the sequence is.
+
+    The symbolic MGF and density, and what is compiled from them, are built when
+    they are first read. The MGF is a derivative of order ``order``, which takes
+    seconds to minutes at an order of a few hundred, and the default route
+    integrates the density without it.
+    """
+
+    # Fields of `MGFPrior` that a cached property below supplies.
+    _ON_REQUEST = ("mgf_sym", "pdf_sym", "cgf_sym", "mgf_jax", "cgf_jax")
+
+    def __init__(self, posterior):
+        base, order, rate = posterior.prior, posterior.a, posterior.b
+        log_norm = posterior.log_abs
+        if log_norm is None:
+            log_norm = float(np.log(posterior.value))
+        if isinstance(base, _PosteriorPrior):
+            order = order + base._order
+            rate = rate + base._rate
+            log_norm = log_norm + base._log_norm
+            base = base._base
+
+        self._posterior = posterior
+        self._base = base
+        self._order = order
+        self._rate = rate
+        self._log_norm = log_norm
+
+        super().__init__(
+            name="posterior_prior",
+            params=posterior.params,
+            # exp(-rate * theta) makes every moment finite.
+            max_finite_moment=(
+                float("inf") if rate > 0 else base.max_finite_moment - order
+            ),
+            mgf_finite_below=base.mgf_finite_below + rate,
+            mgf=lambda t_val: posterior.post_mgf(t_val, log=False),
+            cgf=lambda t_val: posterior.post_mgf(t_val, log=True),
+            pdf_func=lambda theta_val: np.exp(self._logpdf(theta_val)),
+            logpdf_func=self._logpdf,
+        )
+        # `MGFPrior.__init__` set these to None, which would hide the properties.
+        for field in self._ON_REQUEST:
+            del self.__dict__[field]
+
+        if base.has_iMGF():
+            self.logimgf = self._logimgf
+            self.imgf = lambda t_val, u_val: np.exp(self._logimgf(t_val, u_val))
+            self.imgf_jax = self.logimgf_jax = self._no_jax_imgf
+
+    def _logpdf(self, theta_val):
+        """``log p(theta | y)``, elementwise."""
+        theta_val = np.asarray(theta_val, dtype=float)
+        inside = ~((theta_val <= 0.0) | (theta_val == np.inf))  # nan stays nan
+        safe = np.where(inside, theta_val, 1.0)
+        if self._base.logpdf_func is not None:
+            log_prior = self._base.logpdf_func(safe)
+        else:
+            with np.errstate(divide="ignore"):
+                log_prior = np.log(self._base.pdf_func(safe))
+        log_density = (
+            log_prior + self._order * np.log(safe) - self._rate * safe - self._log_norm
+        )
+        return np.where(inside, log_density, -np.inf)[()]
+
+    def _logimgf(self, t_val, u_val):
+        """``log E[exp(t * theta); theta <= u]`` under the posterior."""
+        log_abs, _ = mgfDerivative(
+            order=self._order,
+            prior=self._base,
+            t=np.asarray(t_val, dtype=float)[()] - self._rate,
+            u=u_val,
+            complete=False,
+        )
+        return log_abs - self._log_norm
+
+    @staticmethod
+    def _no_jax_imgf(t_val, u_val):
+        raise NotImplementedError(
+            "The incomplete MGF of a posterior used as a prior has no JAX "
+            "implementation. Use method='auto' or method='expectation'."
+        )
+
+    def _mgf_symbols(self):
+        return {t} if self._posterior._deriv_is_symbolic else None
+
+    def _normalised_derivative(self, complete):
+        """The symbolic (incomplete) MGF, or `None` if the base prior has none."""
+        if not self._posterior._deriv_is_symbolic:
+            return None
+        derivative = mgfDerivative(
+            order=self._order,
+            prior=self._base,
+            method="symbolic",
+            t=None,
+            simplify=self._posterior.simplify,
+            complete=complete,
+            log=False,
+            int_tol=self._posterior._deriv_kwargs.get("int_tol", 1e-12),
+        )
+        return derivative.subs(t, t - self._rate) * sp.exp(-self._log_norm)
+
+    @functools.cached_property
+    def mgf_sym(self):
+        return self._normalised_derivative(complete=True)
+
+    @functools.cached_property
+    def pdf_sym(self):
+        if not self._posterior._deriv_is_symbolic:
+            return None
+        return (
+            self._base.pdf_sym
+            * theta**self._order
+            * sp.exp(-self._rate * theta)
+            * sp.exp(-self._log_norm)
+        )
+
+    @functools.cached_property
+    def cgf_sym(self):
+        return None if self.mgf_sym is None else sp.log(self.mgf_sym)
+
+    @functools.cached_property
+    def mgf_jax(self):
+        if self.mgf_sym is None:
+            return None
+        return sp.lambdify(t, self.mgf_sym, modules="jax")
+
+    @functools.cached_property
+    def cgf_jax(self):
+        if self.cgf_sym is None:
+            return None
+        return sp.lambdify(t, self.cgf_sym, modules="jax")
+
+    @functools.cached_property
+    def imgf_sym(self):
+        return self._normalised_derivative(complete=False) if self.has_iMGF() else None
+
+    @functools.cached_property
+    def logimgf_sym(self):
+        return None if self.imgf_sym is None else sp.log(self.imgf_sym)
+
+    def has_iMGF(self) -> bool:
+        return self._base.has_iMGF()
+
+
+# ============================================================
 # Core class
 # ============================================================
 # The `Attributes` section below is the only documentation these seven have:
@@ -470,7 +625,13 @@ class MGFDerivative:
         -----
         Which case applies is asked of `resolve_backend`, so this method does
         not need to know the backend matrix — that stays in the dispatch layer,
-        as the layer rule requires.
+        as the layer rule requires. The exception is ``method="auto"`` with a
+        prior that has no symbolic MGF: there is nothing to differentiate, and
+        the thunk reaches the expectation route, which needs only the density.
+
+        Under ``method="auto"`` the expression is built when `_deriv` is first
+        read, because the cost of differentiating grows with the order and a
+        numeric evaluation point does not use the result.
 
         The thunk is built either way. Holding a symbolic representation and
         evaluating numerically through the dispatcher are not alternatives:
@@ -488,31 +649,41 @@ class MGFDerivative:
 
         self._deriv_numeric = self._deferred_derivative()
 
-        if resolved_method == "symbolic":
-            self._deriv = mgfDerivative(
-                order=self.a,
-                prior=self.prior,
-                method=self.method,
-                t=None,
-                u=None,
-                simplify=self.simplify,
-                complete=True,
-                log=False,
-                **self._deriv_kwargs,
-            )
-        else:
-            self._deriv = self._deriv_numeric
+        automatic = self.method.lower() == "auto"
+        mgf_symbols = self.prior._mgf_symbols()
 
         # Do I have an unevaluated symbolic derivative function representation
         # DM(t)? It tells you whether you can work with it symbolically.
-        self._deriv_is_symbolic = isinstance(self._deriv, sp.Expr)
+        self._deriv_is_symbolic = resolved_method == "symbolic" and not (
+            automatic and mgf_symbols is None
+        )
 
         # Whether substituting a number for `t` leaves a number. False when the
         # prior's hyperparameters are unbound, in which case the answer stays
         # symbolic and no numeric backend could produce it.
-        self._deriv_is_bound = self._deriv_is_symbolic and self._deriv.free_symbols <= {
-            t
-        }
+        if automatic and self._deriv_is_symbolic and mgf_symbols == {t}:
+            self._deriv_is_bound = True
+        else:
+            self._deriv_is_bound = (
+                self._deriv_is_symbolic and self._deriv.free_symbols <= {t}
+            )
+
+    @functools.cached_property
+    def _deriv(self):
+        """``D^a M(t)`` as an expression in `t`, or the thunk if there is none."""
+        if not self._deriv_is_symbolic:
+            return self._deriv_numeric
+        return mgfDerivative(
+            order=self.a,
+            prior=self.prior,
+            method=self.method,
+            t=None,
+            u=None,
+            simplify=self.simplify,
+            complete=True,
+            log=False,
+            **self._deriv_kwargs,
+        )
 
     def _deferred_derivative(self):
         """Return a thunk evaluating ``D^a M`` at a `t` supplied later.
@@ -1387,9 +1558,7 @@ class MGFDerivative:
         except Exception as e:
             raise RuntimeError(f"Symbolic predictive computation failed: {e}") from e
 
-    def post_predictive(
-        self, new_data, log=True, individual=True, int_tol: float = 1e-12, **kwargs
-    ):
+    def post_predictive(self, new_data, log=True, individual=True, **kwargs):
         """
         Compute the posterior predictive density (or log-density) for new data.
 
@@ -1417,9 +1586,6 @@ class MGFDerivative:
         individual : bool, optional
             If True (default), return the density of each new data point.
             If False, return the joint density of all of them.
-        int_tol : float, optional
-            A derivative order closer than this to a whole number is treated
-            as that whole number.
         **kwargs : additional arguments passed to the likelihood's
             `ready_func` or `each_func`.
             For example, `scale` for Poisson or `shape` for Gamma.
@@ -1443,6 +1609,9 @@ class MGFDerivative:
             observation gives a symbolic differentiation order, which SymPy
             cannot use. This is an (undesired) property of the construction
             rather than a gap in one backend, so no `method` avoids it.
+        RuntimeError
+            If a density comes out negative or undefined, which is a numerical
+            failure of the chosen `method`.
 
         Notes
         -----
@@ -1451,7 +1620,13 @@ class MGFDerivative:
             p(y_new | y) = c(y_new) * D^{a(y_new)} M_{post}(t) |_{t = -b(y_new)}
 
         where `M_{post}` is the posterior MGF, and `c`, `a`, `b` are the likelihood
-        statistics.
+        statistics. It is computed from the prior's MGF, as::
+
+            c(y_new) * D^{a + a(y_new)} M(-b - b(y_new)) / D^a M(-b)
+
+        The order ``a + a(y_new)`` can be an integer where `a` is not. The
+        `'scipy'` and `'mpmath'` methods take fractional orders only, so such an
+        observation is evaluated with `integer_method`.
 
         With a symbolic posterior and `individual=True`, an array `new_data` is
         evaluated one element at a time -- a full symbolic derivative per
@@ -1551,83 +1726,52 @@ class MGFDerivative:
         b_vals = np.atleast_1d(np.asarray(stats["b"], dtype=float)).ravel()
         log_c_vals = np.atleast_1d(np.asarray(stats["log_c"], dtype=float)).ravel()
 
-        log_pred_vals = np.full(a_vals.shape, -np.inf, dtype=float)
-        sign_pred_vals = np.ones(a_vals.shape, dtype=float)
-
-        # An integer order is taken from the posterior MGF itself: it is
-        # already normalised, so the derivative is a lower-order integer
-        # derivative of `M_post` rather than a combined-order derivative of
-        # the prior MGF.
-        integer_order = np.abs(a_vals - np.round(a_vals)) < int_tol
-        resolved = np.zeros(a_vals.shape, dtype=bool)
-
-        if np.any(integer_order) and self._deriv_is_symbolic:
-            post_prior = self.to_prior_object()
-            idx = np.flatnonzero(integer_order)
-            log_abs_num, sign_num = mgfDerivative(
-                order=np.round(a_vals[idx]).astype(int),
-                prior=post_prior,
-                method=self.method,
-                t=-b_vals[idx],
-                simplify=self.simplify,
-                complete=True,
-                log=True,
-                **self._deriv_kwargs,
-            )
-            log_pred_vals[idx] = log_c_vals[idx] + np.atleast_1d(log_abs_num)
-            sign_pred_vals[idx] = np.atleast_1d(sign_num)
-            resolved[idx] = True
-
-        remaining = ~resolved
-        if np.any(remaining):
-            a_comb = self.a + a_vals[remaining]
-            b_comb = self.b + b_vals[remaining]
-            log_abs_num, sign_num = mgfDerivative(
-                order=a_comb,
-                prior=self.prior,
-                method=self.method,
-                t=-b_comb,
-                simplify=self.simplify,
-                complete=True,
-                log=True,
-                **self._deriv_kwargs,
-            )
-            log_denom = self.log_abs if self.log else float(np.log(abs(self.value)))
-            log_pred_vals[remaining] = (
-                log_c_vals[remaining] + np.atleast_1d(log_abs_num) - log_denom
-            )
-            sign_pred_vals[remaining] = np.atleast_1d(sign_num) * (
-                self._sign if self._sign is not None else 1
+        log_abs_num, sign_num = self._combined_derivative(
+            self.a + a_vals, -(self.b + b_vals)
+        )
+        if np.any(sign_num < 0) or np.any(np.isnan(log_abs_num)):
+            raise RuntimeError(
+                "The posterior predictive density became negative or undefined "
+                f"with method='{self.method}' -- numerical issue. Use "
+                "method='auto'."
             )
 
-        if individual:
-            if scalar_input:
-                if log:
-                    return float(log_pred_vals[0])
-                else:
-                    return (
-                        0.0
-                        if log_pred_vals[0] == -np.inf
-                        else sign_pred_vals[0] * np.exp(log_pred_vals[0])
-                    )
-            else:
-                if log:
-                    return log_pred_vals
-                else:
-                    result = sign_pred_vals * np.exp(log_pred_vals)
-                    result[log_pred_vals == -np.inf] = 0.0
-                    return result
-        else:
-            log_pred_joint = np.sum(log_pred_vals)
-            if log:
-                return log_pred_joint
-            else:
-                sign_prod = np.prod(sign_pred_vals)
-                return (
-                    0.0
-                    if log_pred_joint == -np.inf
-                    else sign_prod * np.exp(log_pred_joint)
+        log_denom = self.log_abs
+        if log_denom is None:
+            log_denom = float(np.log(self.value))
+        log_pred_vals = log_c_vals + log_abs_num - log_denom
+        result = log_pred_vals if log else np.exp(log_pred_vals)
+
+        return float(result[0]) if scalar_input or not individual else result
+
+    def _combined_derivative(self, orders, t_values):
+        """``(log_abs, sign)`` of the prior's MGF derivatives, one per pair."""
+        log_abs = np.empty(orders.shape, dtype=float)
+        sign = np.empty(orders.shape, dtype=float)
+
+        # Orders that a fractional-only backend refuses.
+        int_tol = self._deriv_kwargs.get("int_tol", 1e-12)
+        whole = np.zeros(orders.shape, dtype=bool)
+        if self.method.lower() in {"scipy", "mpmath"}:
+            whole = np.abs(orders - np.round(orders)) < int_tol
+        integer_method = self._deriv_kwargs.get("integer_method", "symbolic")
+
+        for chosen, method, options in (
+            (~whole, self.method, self._deriv_kwargs),
+            (whole, integer_method, {"int_tol": int_tol}),
+        ):
+            if np.any(chosen):
+                log_abs[chosen], sign[chosen] = mgfDerivative(
+                    order=orders[chosen],
+                    prior=self.prior,
+                    method=method,
+                    t=t_values[chosen],
+                    simplify=self.simplify,
+                    complete=True,
+                    log=True,
+                    **options,
                 )
+        return log_abs, sign
 
     # ========================================================
     # POSTERIOR MGF
@@ -2584,34 +2728,33 @@ class MGFDerivative:
         Convert the current posterior distribution into a prior object.
 
         This method constructs a :class:`MGFPrior` object that can be used
-        as a prior in a subsequent sequential update. It first attempts to create
-        a **symbolic** prior by extracting the symbolic MGF and PDF from the
-        current posterior (via `post_mgf` and `post_density`). The posterior MGF
-        is expressed in terms of the canonical variable `r` and then substituted
-        with `t` to become a prior MGF. The posterior PDF is expressed in terms
-        of the canonical `theta`.
-
-        If the posterior's derivative is not symbolic, or the MGF and PDF do not
-        both come back as expressions, it falls back to a **numeric** backend
-        prior that wraps the numeric `post_mgf` and `post_density` methods.
+        as a prior in a subsequent sequential update.
 
         Returns
         -------
         MGFPrior
-            A prior object representing the posterior distribution. The prior's MGF
-            and PDF are derived from the current posterior.
+            A prior object representing the posterior distribution.
 
         Notes
         -----
 
-        - This method uses the canonical symbols `r`, `t`, and `theta` from
-          `jumufraktiv.symbols` for symbolic manipulation.
+        - The posterior density is ``p(θ) θ^a exp(-b θ) / D^a M(-b)``. For a
+          numeric posterior the new prior evaluates it in log space from the
+          original prior's log density, over any number of updates.
 
-        - The symbolic route requires that the posterior derivative is symbolic
-          (`self._deriv_is_symbolic is True`).
+        - The new prior carries symbolic forms, in the canonical symbols `t` and
+          `theta`, when the posterior derivative is symbolic
+          (`self._deriv_is_symbolic is True`). They are built when first read.
+          Without them only `method='auto'` and `method='expectation'` can use
+          the new prior.
 
-        - The numeric fallback works for any posterior, but the resulting prior
-          cannot be used in symbolic computations.
+        - The new prior has an incomplete MGF, and with it `post_cdf`,
+          `post_quantile`, `post_interval` and `post_sample`, when the original
+          prior has one and the posterior is numeric. A posterior with free
+          hyperparameters gives a prior without one.
+
+        - `mgf_finite_below` moves up by `b`. All moments are finite once
+          ``b > 0``; at ``b = 0`` `max_finite_moment` falls by `a`.
 
         Examples
         --------
@@ -2632,42 +2775,21 @@ class MGFDerivative:
         -9.752685
         """
 
-        if self._deriv_is_symbolic:
-            # A failure in the symbolic route propagates. It must not be caught
-            # and turned into a fall-through to the numeric route below, which
-            # would hand back a silently different kind of prior in place of
-            # reporting the bug.
-            mgf_sym_expr = self.post_mgf(r, log=False)
-            # posterior MGF of r becomes the prior MGF of t
-            mgf_sym_expr = mgf_sym_expr.subs(r, t)
-            pdf_sym_expr = self.post_density(theta, log=False)  # use canonical theta
+        if not self._is_symbolic and expectation_is_available(self.prior):
+            return _PosteriorPrior(self)
 
-            if isinstance(mgf_sym_expr, sp.Expr) and isinstance(pdf_sym_expr, sp.Expr):
-                return MGFPrior(
-                    name="posterior_prior_symbolic",
-                    mgf_sym=mgf_sym_expr,
-                    pdf_sym=pdf_sym_expr,
-                    params=self.params,
-                ).as_MGFPrior()
-
-        # ---- Backend (numeric) route ----
-        #
-        # `log=False`, not `log=self.log`. These callbacks are the prior's
-        # *density* and *MGF*, and the container expects p(theta) rather than
-        # log p(theta). Passing a log-scale value here yields a prior whose
-        # "density" can be negative, and nothing downstream can detect it,
-        # because a log density is a perfectly well-formed float.
-        def mgf_backend(t_val, xp=np, **params):
-            return self.post_mgf(t_val, log=False)
-
-        def pdf_backend(theta_val, xp=np, **params):
-            return self.post_density(theta_val, log=False)
-
+        # Free hyperparameters, or a prior that was never compiled: the
+        # posterior's expressions are all there is to build from.
         return MGFPrior(
-            name="posterior_prior",
-            mgf_backend=mgf_backend,
-            pdf_backend=pdf_backend,
+            name="posterior_prior_symbolic",
+            # posterior MGF of r becomes the prior MGF of t
+            mgf_sym=self.post_mgf(r, log=False).subs(r, t),
+            pdf_sym=self.post_density(theta, log=False),
             params=self.params,
+            max_finite_moment=(
+                float("inf") if self.b > 0 else self.prior.max_finite_moment - self.a
+            ),
+            mgf_finite_below=self.prior.mgf_finite_below + self.b,
         ).as_MGFPrior()
 
     def update(self, new_data, **kwargs):
@@ -2701,6 +2823,9 @@ class MGFDerivative:
                 Defaults to current setting.
 
             - Other arguments are passed to the new `MGFDerivative` constructor.
+              The likelihood's known parameters given at construction are not
+              carried over, so pass them again: without `scale`, a Poisson
+              update uses ``scale=1.0``.
 
         Returns
         -------
@@ -2745,9 +2870,9 @@ class MGFDerivative:
         # ----------------------------------------------------
         # Which backends can serve a sequential update
         # ----------------------------------------------------
-        # `to_prior_object` builds the updated prior from this one, and its
-        # numeric route returns a prior carrying `pdf_backend`/`mgf_backend`
-        # and no `mgf_sym`/`cgf_sym`. Every DIFFERENTIATING backend needs the
+        # `to_prior_object` builds the updated prior from this one, and gives it
+        # no `mgf_sym`/`cgf_sym` when this posterior has no symbolic
+        # derivative. Every DIFFERENTIATING backend needs the
         # prior's symbolic MGF or CGF, so an explicit `method=` naming one of
         # them cannot update from a numeric posterior. That is a limit of those
         # backends, not of updating, and it is reported here rather than

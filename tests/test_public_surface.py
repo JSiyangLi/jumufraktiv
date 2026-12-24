@@ -7,10 +7,17 @@ extra advertised a capability that no code path provided.
 
 import pathlib
 
+import mpmath as mp
 import numpy as np
 import pytest
+import sympy as sp
+from scipy.stats import gamma
+from sympy.functions.special.error_functions import expint
 
+from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
+from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.symbols import param, t, theta, u
 
 #: Known parameters, one entry per likelihood. Eleven of the fourteen take at
 #: least one; the three with an empty entry need none. That split is not
@@ -438,3 +445,186 @@ def test_a_module_docstring_names_its_own_file():
         "a module docstring opens by naming a file that is not its own:\n"
         + "\n".join(offenders)
     )
+
+
+# --------------------------------------------------------------------------
+# Priors built by hand
+# --------------------------------------------------------------------------
+def _gamma_expressions():
+    alpha, beta = param("alpha"), param("beta")
+    return {
+        "mgf_sym": (beta / (beta - t)) ** alpha,
+        "pdf_sym": beta**alpha
+        / sp.gamma(alpha)
+        * theta ** (alpha - 1)
+        * sp.exp(-beta * theta),
+    }
+
+
+def test_params_reach_every_compiled_form():
+    params = {"alpha": 2.5, "beta": 1.4}
+    prior = MGFPrior(**_gamma_expressions(), params=params).as_MGFPrior()
+
+    assert prior.mgf_sym.free_symbols == {t}
+    assert prior.pdf_sym.free_symbols == {theta}
+    assert prior.mgf(-0.6) == pytest.approx((1.4 / 2.0) ** 2.5)
+    assert prior.cgf(-0.6) == pytest.approx(2.5 * np.log(1.4 / 2.0))
+    assert float(prior.mgf_jax(-0.6)) == pytest.approx((1.4 / 2.0) ** 2.5)
+    points = np.array([0.2, 3.0])
+    assert prior.pdf_func(points) == pytest.approx(
+        gamma.pdf(points, 2.5, scale=1 / 1.4)
+    )
+
+    posterior = MGFDerivative(prior, [1, 2], "poisson", scale=0.7)
+    assert not posterior.is_symbolic
+    assert posterior.post_density(points) == pytest.approx(
+        gamma.logpdf(points, 5.5, scale=1 / 2.8)
+    )
+
+
+def test_editing_the_callers_params_does_not_change_a_prior():
+    params = {"alpha": sp.Integer(3), "beta": 1.4}
+    registered = MGFPrior.from_registry("gamma", params)
+    by_hand = MGFPrior(**_gamma_expressions(), params=params).as_MGFPrior()
+    rate = {"rate": 1.4}
+    backend = MGFPrior(
+        mgf_backend=lambda x, xp, rate: rate / (rate - x),
+        pdf_backend=lambda x, xp, rate: rate * xp.exp(-rate * x),
+        params=rate,
+    ).as_MGFPrior()
+
+    params["alpha"] = 9.0
+    rate["rate"] = 5.0
+
+    assert registered.params == {"alpha": 3.0, "beta": 1.4}
+    assert type(registered.params["alpha"]) is float
+    assert by_hand.params["alpha"] == 3
+    assert backend.mgf(-0.6) == pytest.approx(0.7)
+    assert backend.pdf_func(0.5) == pytest.approx(1.4 * np.exp(-0.7))
+
+
+@pytest.mark.parametrize("shape", [2, 3.5, 400])
+def test_a_symbolic_density_is_evaluated_in_log_space(shape):
+    prior = MGFPrior(
+        **_gamma_expressions(), params={"alpha": shape, "beta": 1.4}
+    ).as_MGFPrior()
+    points = np.array([1e-200, 0.3, 40.0, 1e4])
+
+    assert prior.logpdf_func(points) == pytest.approx(
+        gamma.logpdf(points, shape, scale=1 / 1.4), rel=1e-12
+    )
+    # D^a M(t) for a Gamma prior, at an order where theta**a overflows.
+    log_abs, _ = mgfDerivative(5000, prior, t=-1.0)
+    with mp.workdps(30):
+        expected = mp.loggamma(shape + 5000) - mp.loggamma(shape)
+        expected += shape * mp.log(1.4) - (shape + 5000) * mp.log(2.4)
+    assert log_abs == pytest.approx(float(expected), rel=1e-12)
+
+
+def test_the_log_density_of_a_piecewise_prior():
+    """Both factors of the first branch are negative on part of the line."""
+    pdf = sp.Piecewise(
+        (6 * (theta - 2) * (1 - theta), (theta > 1) & (theta < 2)), (0, True)
+    )
+    prior = MGFPrior(mgf_sym=sp.exp(1.5 * t), pdf_sym=pdf).as_MGFPrior()
+
+    assert prior.logpdf_func(np.array([1.2, 1.7])) == pytest.approx(
+        np.log([6 * 0.8 * 0.2, 6 * 0.3 * 0.7])
+    )
+    assert np.all(np.isneginf(prior.logpdf_func(np.array([0.5, 2.5]))))
+
+
+def test_a_mgf_written_with_expint_can_be_called():
+    """NumPy has no exponential integral, and SciPy's takes whole orders only."""
+    prior = MGFPrior(
+        mgf_sym=1.7 * expint(2.7, -0.6 * t),
+        pdf_sym=sp.Piecewise((1.7 * 0.6**1.7 / theta**2.7, theta >= 0.6), (0, True)),
+    ).as_MGFPrior()
+
+    expected = float(1.7 * mp.expint(2.7, 0.9))
+    assert prior.mgf(-1.5) == pytest.approx(expected, rel=1e-12)
+    assert prior.cgf(-1.5) == pytest.approx(np.log(expected), rel=1e-12)
+
+
+def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
+    """It has no expression to differentiate, and the default needs none."""
+    prior = MGFPrior(
+        mgf_backend=lambda x, xp, **params: 1.4 / (1.4 - x),
+        pdf_backend=lambda x, xp, **params: 1.4 * xp.exp(-1.4 * x),
+    ).as_MGFPrior()
+
+    posterior = MGFDerivative(prior, [1, 2], "poisson", scale=0.7)
+
+    # 1.4 * Gamma(4) / 2.8**4 * 0.7**3 / 2!
+    assert posterior.evidence() == pytest.approx(np.log(1.4 * 6 / 2.8**4 * 0.7**3 / 2))
+    with pytest.raises(ValueError, match="symbolic MGF"):
+        MGFDerivative(prior, [1, 2], "poisson", scale=0.7, method="symbolic")
+
+
+# --------------------------------------------------------------------------
+# The symbolic and numeric forms of a registry prior
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "params", "edges"),
+    [
+        ("gamma", {"alpha": 1.7, "beta": 0.6}, []),
+        ("uniform", {"a": 0.4, "b": 3.1}, [0.4, 3.1]),
+        ("heaviside", {"k": 0.7}, [0.7]),
+        ("pareto", {"alpha": 2.5, "xi": 0.8}, [0.8]),
+        (
+            "broken power law",
+            {"gamma1": 0.9, "gamma2": 2.4, "g1": 0.3, "g2": 1.6},
+            [0.3, 1.6],
+        ),
+    ],
+)
+def test_the_symbolic_density_has_the_support_of_the_numeric_one(name, params, edges):
+    prior = MGFPrior.from_registry(name, params)
+    points = [0.05, 1.0, 7.0] + [e * f for e in edges for f in (0.999, 1.001)]
+
+    symbolic = [float(prior.pdf_sym.subs(theta, x)) for x in points]
+
+    assert symbolic == pytest.approx(prior.pdf_func(np.array(points)), rel=1e-10)
+
+
+def test_the_pareto_log_density_far_into_the_tail():
+    prior = MGFPrior.from_registry("pareto", {"alpha": 50.0, "xi": 1.3})
+    points = np.array([1.2, 1.3, 1e7, 1e300, np.inf])
+
+    with mp.workdps(30):
+        expected = [
+            float(mp.log(50) + 50 * mp.log(1.3) - 51 * mp.log(x)) for x in points[1:4]
+        ]
+
+    assert prior.logpdf_func(points) == pytest.approx([-np.inf, *expected, -np.inf])
+    assert prior.logpdf_func(2.0) == pytest.approx(
+        np.log(50) + 50 * np.log(1.3) - 51 * np.log(2)
+    )
+    assert np.isnan(prior.logpdf_func(np.nan))
+
+
+def test_the_symbolic_pareto_incomplete_mgf_starts_at_xi():
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+
+    assert prior.imgf_sym.subs({t: -1.1, u: 0.5}) == 0
+    assert prior.imgf_sym.subs({t: -1.1, u: 0.8}) == 0
+    expected = mp.quad(
+        lambda x: 2.5 * mp.mpf("0.8") ** 2.5 / x**3.5 * mp.exp(-1.1 * x), [0.8, 1.9]
+    )
+    assert float(prior.imgf_sym.subs({t: -1.1, u: 1.9})) == pytest.approx(
+        float(expected), rel=1e-10
+    )
+
+
+@pytest.mark.parametrize("method", ["auto", "symbolic"])
+def test_the_pareto_median_does_not_depend_on_the_backend(method):
+    """The search for it steps below the support."""
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+    posterior = MGFDerivative(prior, [1, 0], "poisson", scale=0.7, method=method)
+
+    median = posterior.post_quantile(0.5)
+
+    def mass(upper):
+        return mp.quad(lambda x: x**-2.5 * mp.exp(-1.4 * x), [0.8, 1, upper])
+
+    assert float(mass(median) / mass(mp.inf)) == pytest.approx(0.5, abs=1e-6)
