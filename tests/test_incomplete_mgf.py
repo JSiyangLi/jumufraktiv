@@ -130,13 +130,8 @@ def test_the_incomplete_mgf_matches_quadrature(name, t_value):
             assert got == pytest.approx(float(expected), rel=1e-10)
 
 
-# The default route is left out for the broken power law: it integrates across
-# the jump at `g2`, which costs it digits at some truncation points.
 CDF_CASES = [
-    (name, method)
-    for name in sorted(PRIORS)
-    for method in ("auto", "symbolic", "bell")
-    if (name, method) != ("broken power law", "auto")
+    (name, method) for name in sorted(PRIORS) for method in ("auto", "symbolic", "bell")
 ]
 
 

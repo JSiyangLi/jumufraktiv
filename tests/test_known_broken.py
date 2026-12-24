@@ -794,8 +794,8 @@ def test_the_symbolic_backend_refuses_an_alternating_cgf_it_cannot_compute(order
     """`a = sum(y)` for several likelihoods, so order 30 is ordinary use.
 
     Differentiating an MGF whose CGF alternates in sign gives a sum whose
-    leading digits cancel, and the loss is in the stored float coefficients
-    rather than the arithmetic -- so no evaluator at any precision recovers it.
+    leading digits cancel, and the loss is in the stored float coefficients, so
+    evaluating the same expression at a higher precision does not recover it.
     This route used to return values wrong by 2.0e-06 at order 16, 1.8e-02 at
     20 and a factor of 5.4e+09 at 30, all without complaint.
 

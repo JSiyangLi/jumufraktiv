@@ -2,18 +2,18 @@
 numeric_integerDeriv_Bell.py
 
 Compute integer derivatives of MGFs via Bell polynomials.
-Uses suggest_method_integerDeriv() with a low-order test to decide between
-symbolic (SymPy) and numeric (JAX). Falls back to JAX if symbolic fails
-or exceeds a user-specified timeout.
+Uses suggest_symbolic(), a low-order test, to decide between
+symbolic (SymPy) and numeric (JAX) derivatives of the CGF. A symbolic path that
+exceeds its time budget raises TimeoutError.
 """
 
 import logging
 import math
-import sys
 import time
 
 import jax
 import jax.numpy as jnp
+import mpmath as mp
 import numpy as np
 import sympy as sp
 from jax import grad
@@ -21,8 +21,12 @@ from jax.experimental import jet
 
 from jumufraktiv.logsum import logminus
 from jumufraktiv.MGFPrior_class import MGFPrior
-from jumufraktiv.numeric_symbolic_decision import suggest_method_integerDeriv
-from jumufraktiv.symbolic_cache import cached_diff
+from jumufraktiv.numeric_symbolic_decision import suggest_symbolic
+from jumufraktiv.symbolic_cache import (
+    cached_diff,
+    cached_mpmath_function,
+    widen_floats,
+)
 
 # Must run before any JAX array is created, not before JAX is imported, so it
 # belongs below the import block rather than wedged among the imports.
@@ -40,19 +44,10 @@ def cgf_derivatives_jet(cgf_func, t, order):
     series_in = ((1.0,) + (0.0,) * (order - 1),)
     _, derivs = jet.jet(cgf_func, (t,), series_in)
 
-    log_abs = []
-    signs = []
-    eps = sys.float_info.epsilon
-    for d in derivs[:order]:
-        val = d
-        is_zero = jnp.abs(val) < eps
-
-        log_abs_i = jnp.where(is_zero, -jnp.inf, jnp.log(jnp.abs(val)))
-
-        sign_i = jnp.where(is_zero, 1, jnp.where(val >= 0, 1, -1))
-
-        log_abs.append(log_abs_i)
-        signs.append(sign_i)
+    # No threshold below which a cumulant counts as zero: the k-th scales as
+    # theta^k, so its size depends on the unit theta is measured in.
+    log_abs = [jnp.log(jnp.abs(val)) for val in derivs[:order]]
+    signs = [jnp.where(val >= 0, 1, -1) for val in derivs[:order]]
     return log_abs, signs
 
 
@@ -61,17 +56,13 @@ def cgf_derivatives_grad(cgf_func, t, order):
     log_abs = []
     signs = []
     f = cgf_func
-    eps = sys.float_info.epsilon
     for _ in range(1, order + 1):
         # Only the iteration count matters: each pass differentiates `f` once
         # more, so the k-th cumulant is the k-th nested gradient.
         f = grad(f)
         val = f(t)
-        is_zero = jnp.abs(val) < eps
-        log_abs_i = jnp.where(is_zero, -jnp.inf, jnp.log(jnp.abs(val)))
-        sign_i = jnp.where(is_zero, 1, jnp.where(val >= 0, 1, -1))
-        log_abs.append(log_abs_i)
-        signs.append(sign_i)
+        log_abs.append(jnp.log(jnp.abs(val)))
+        signs.append(jnp.where(val >= 0, 1, -1))
     return log_abs, signs
 
 
@@ -111,7 +102,7 @@ def _cgf_derivatives_jax_scalar(cgf_func, t, order, cgf_mode):
 # ======================================================================
 def bell_polynomial_log_batched(logv, vsign):
     """
-    Compute ``log |B_n|`` and sign for a batch of cumulant derivative vectors.
+    Compute the Bell polynomials ``B_0..B_n`` for a batch of cumulant vectors.
 
     Parameters
     ----------
@@ -122,10 +113,11 @@ def bell_polynomial_log_batched(logv, vsign):
 
     Returns
     -------
-    log_abs : np.ndarray, shape (batch_size,)
-        ``log |B_n|`` for each batch element.
-    sign : np.ndarray, shape (batch_size,)
-        sign of B_n for each batch element.
+    logB, signB : np.ndarray, shape (n + 1, batch_size)
+        ``log |B_k|`` and its sign for k = 0..n.
+    log_error : np.ndarray, shape (n + 1, batch_size)
+        Log of the accumulated rounding error of ``B_k``, in units of the
+        rounding of one operation, for cumulants exact to rounding.
     """
     n, batch = logv.shape
     if logv.shape != vsign.shape:
@@ -134,6 +126,7 @@ def bell_polynomial_log_batched(logv, vsign):
     # Initialize logB[0..n] and signB[0..n]
     logB = np.full((n + 1, batch), -np.inf, dtype=float)
     signB = np.ones((n + 1, batch), dtype=int)
+    log_error = np.full((n + 1, batch), -np.inf, dtype=float)
     logB[0, :] = 0.0
 
     for i in range(1, n + 1):
@@ -155,35 +148,193 @@ def bell_polynomial_log_batched(logv, vsign):
             pos_sum = np.where(pos_mask, np.logaddexp(pos_sum, term_log), pos_sum)
             neg_sum = np.where(neg_mask, np.logaddexp(neg_sum, term_log), neg_sum)
 
-        # Combine pos_sum and neg_sum to get logB[i] and signB[i]
-        both_inf = np.isneginf(pos_sum) & np.isneginf(neg_sum)
-        pos_only = np.isneginf(neg_sum) & ~np.isneginf(pos_sum)
-        neg_only = np.isneginf(pos_sum) & ~np.isneginf(neg_sum)
-        both_finite = ~np.isneginf(pos_sum) & ~np.isneginf(neg_sum)
+            # Each term is rounded once and carries the error of B_{i-k}.
+            log_error[i] = np.logaddexp(
+                log_error[i],
+                np.logaddexp(term_log, log_coeff + logv[k - 1] + log_error[i - k]),
+            )
 
-        logB[i, both_inf] = -np.inf
-        signB[i, both_inf] = 1
+        # B_i is the difference of the two sums, with the sign of the larger one.
+        negative = neg_sum > pos_sum
+        larger = np.where(negative, neg_sum, pos_sum)
+        smaller = np.where(negative, pos_sum, neg_sum)
+        with np.errstate(invalid="ignore"):
+            difference = logminus(larger, smaller)
+        logB[i] = np.where(np.isneginf(smaller), larger, difference)
+        signB[i] = np.where(negative, -1, 1)
 
-        logB[i, pos_only] = pos_sum[pos_only]
-        signB[i, pos_only] = 1
+    return logB, signB, log_error
 
-        logB[i, neg_only] = neg_sum[neg_only]
-        signB[i, neg_only] = -1
 
-        if np.any(both_finite):
-            a = pos_sum[both_finite]
-            b = neg_sum[both_finite]
-            # Ensure a >= b for logminus; if not, swap
-            swap = a < b
-            a_swapped = np.where(swap, b, a)
-            b_swapped = np.where(swap, a, b)
-            # Compute log(exp(a) - exp(b))
-            log_diff = logminus(a_swapped, b_swapped)
-            sign_val = np.where(swap, -1, 1)
-            logB[i, both_finite] = log_diff
-            signB[i, both_finite] = sign_val
+#: Decimal digits a symbolic cumulant is evaluated with, one after the other
+#: until two agree. A cancelling one of order k loses about
+#: ``k * log10(1 / |t theta|)`` digits.
+_CUMULANT_DIGITS = (40, 80, 160, 320, 360)
 
-    return logB[n, :], signB[n, :]
+#: Relative step ``h`` of :func:`probe_points`. Large enough to change how the
+#: arithmetic rounds. The third difference of an exact ``log D^n M`` is of order
+#: ``h**3`` times the third cumulant of ``t Theta``, far below
+#: :data:`_MAX_LOG_NOISE` for a shape parameter up to about 1e7.
+_PROBE_STEP = 2.0**-17
+
+#: Rounding noise, in nats, above which a result counts as wrong.
+_MAX_LOG_NOISE = 1e-8
+
+
+def probe_points(t_flat):
+    """Return ``t (1 + k h)`` for k = 0, -1, 1, 2, concatenated."""
+    steps = 1.0 + _PROBE_STEP * np.array([0.0, -1.0, 1.0, 2.0])
+    return np.outer(steps, t_flat).ravel()
+
+
+def keep_if_smooth(log_abs, sign):
+    """
+    Reduce values at :func:`probe_points` to those at ``t``, dropping noise.
+
+    Parameters
+    ----------
+    log_abs, sign : np.ndarray, shape (4 * n_points,)
+        A derivative of the MGF at the probe points.
+
+    Returns
+    -------
+    log_abs, sign : np.ndarray, shape (n_points,)
+        `log_abs` is nan where the values are not all positive or do not lie on
+        a smooth curve, as those of ``E[Theta^n e^{t Theta}]`` do.
+    """
+    at, before, after, last = np.reshape(log_abs, (4, -1))
+    positive = np.all(np.reshape(sign, (4, -1)) > 0, axis=0)
+    with np.errstate(invalid="ignore"):
+        third_difference = last - 3.0 * after + 3.0 * at - before
+        # Independent noise in the four values enters it times sqrt(20).
+        smooth = np.abs(third_difference) < math.sqrt(20.0) * _MAX_LOG_NOISE
+    log_abs = np.where(np.isneginf(at) | (smooth & positive), at, np.nan)
+    return log_abs, np.ones(at.shape, dtype=int)
+
+
+def _combine_cumulants(cgf_t, logv, vsign):
+    """
+    Return ``D^n M(t)`` from ``log M(t)`` and the cumulants of order 1..n.
+
+    The log is ``nan`` where fewer than eight digits survive the recursion or
+    the result is negative. Where ``M(t)`` is zero, so are its derivatives.
+    """
+    with np.errstate(invalid="ignore"):
+        logB, signB, log_error = bell_polynomial_log_batched(logv, vsign)
+        relative_error = log_error[-1] - logB[-1] + math.log(np.finfo(float).eps)
+        accurate = relative_error < math.log(1e-8)
+    log_abs = np.where(accurate & (signB[-1] > 0), cgf_t + logB[-1], np.nan)
+    log_abs = np.where(np.isneginf(cgf_t), -np.inf, log_abs)
+    return log_abs, np.ones(log_abs.shape, dtype=int)
+
+
+def derivative_from_cgf(cgf_func, t_flat, u_flat, order, cgf_mode="auto"):
+    """
+    Compute ``D^order M`` from a JAX function for ``log M``.
+
+    Parameters
+    ----------
+    cgf_func : callable
+        ``log M`` as a JAX function of ``t``, or of ``(t, u)`` when `u_flat` is
+        given.
+    t_flat : np.ndarray, shape (n_points,)
+        Evaluation points.
+    u_flat : np.ndarray, shape (n_points,), or None
+        Truncation points of the incomplete MGF.
+    order : int
+        Derivative order.
+    cgf_mode : {'auto', 'jet', 'grad'}, optional
+        How to differentiate `cgf_func`.
+
+    Returns
+    -------
+    log_abs, sign : np.ndarray, shape (n_points,)
+        `log_abs` is nan where the result is known to be wrong.
+    """
+    points = (jnp.asarray(probe_points(t_flat)),)
+    if u_flat is not None:
+        points += (jnp.asarray(np.tile(u_flat, 4)),)
+
+    def scalar_cumulants(t_val, *u_val):
+        log_abs, sign = _cgf_derivatives_jax_scalar(
+            lambda x: cgf_func(x, *u_val), t_val, order, cgf_mode
+        )
+        return cgf_func(t_val, *u_val), jnp.array(log_abs), jnp.array(sign)
+
+    # Vectorise over points, then transpose to (order, batch)
+    cgf_t, logv, vsign = jax.vmap(scalar_cumulants)(*points)
+    return keep_if_smooth(
+        *_combine_cumulants(np.asarray(cgf_t), np.asarray(logv).T, np.asarray(vsign).T)
+    )
+
+
+def _evaluate_exactly(expr, symbols, points):
+    """Evaluate an expression at each point, whatever cancels in it.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        Expression whose floats are held to the most of `_CUMULANT_DIGITS`.
+    symbols : tuple of sympy.Symbol
+        Its arguments.
+    points : tuple of numpy.ndarray, each of shape (n_points,)
+        Their values.
+
+    Returns
+    -------
+    numpy.ndarray, shape (n_points,)
+        ``nan`` where the digits run out, or the value is no real number.
+
+    Raises
+    ------
+    ValueError
+        If `expr` has a symbol that is not an argument.
+
+    Notes
+    -----
+    An evaluation with twice the digits shows whether the last one had enough,
+    unless a sum cancels entirely in both, which the compiled function refuses.
+    SymPy's ``evalf`` chooses its own precision, and can return a wrong number
+    without a sign of it: the second cumulant of a half-normal prior at
+    ``t = -20`` comes out as 0.99979 in place of 0.00246.
+    """
+    left = expr.free_symbols - set(symbols)
+    if left:
+        raise ValueError(f"Free symbols remain: {left}")
+    function = cached_mpmath_function(expr, symbols)
+    values = np.full(points[0].shape, np.nan)
+    for index, point in enumerate(zip(*points, strict=True)):
+        coarse = mp.nan
+        for digits in _CUMULANT_DIGITS:
+            fine = _in_digits(function, point, digits)
+            # Two zeros may both be a sum that cancelled entirely.
+            settled = fine != 0 or digits == _CUMULANT_DIGITS[-1]
+            if settled and abs(fine - coarse) <= 1e-15 * abs(fine):
+                values[index] = float(fine)
+                break
+            coarse = fine
+    return values
+
+
+def _in_digits(function, point, digits):
+    """Call `function` in mpmath arithmetic, or return nan where it has no value.
+
+    That is 0/0, a complex number, or a function that mpmath does not have. A
+    denominator can also vanish for want of digits.
+    """
+    with mp.workdps(digits):
+        try:
+            value = function(*(mp.mpf(value) for value in point))
+        except (ZeroDivisionError, ValueError, TypeError, NameError):
+            return mp.nan
+    return value if isinstance(value, (mp.mpf, int, float)) else mp.nan
+
+
+def _in_batch_shape(log_abs, sign, batch_shape):
+    """Reshape flat results, and return Python numbers for a scalar request."""
+    if batch_shape == ():
+        return float(log_abs.item()), int(sign.item())
+    return log_abs.reshape(batch_shape), sign.reshape(batch_shape)
 
 
 # ===== main function =====
@@ -216,7 +367,8 @@ def integerDeriv_numeric_bell(
     order : int
         Derivative order.
     symbolic_timeout : float, optional
-        Timeout for symbolic computation.
+        Time budget in seconds for the symbolic path. It is checked before each
+        order, so the order in progress always finishes.
     cgf_mode : str, optional
         'auto', 'jet', 'grad', or 'symbolic'.
     complete : bool, optional
@@ -233,42 +385,31 @@ def integerDeriv_numeric_bell(
 
     If either is array-like:
         (log_abs_array, sign_array)  # np.ndarray with broadcasted shape
+
+    `log_abs` is nan at a point where the result is known to be wrong, because
+    the cumulants or the recursion that combines them have cancelled.
     """
     if order < 0:
         raise ValueError("Order must be non-negative.")
 
+    cgf_mode = cgf_mode.lower()
     valid_modes = {"auto", "symbolic", "jet", "grad"}
-    if cgf_mode.lower() not in valid_modes:
+    if cgf_mode not in valid_modes:
         raise ValueError(f"Invalid cgf_mode. Must be one of {valid_modes}.")
 
     # ------------------------------------------------------------
     # 1. Broadcast t and u to a common batch shape
     # ------------------------------------------------------------
-    t_arr = np.asarray(t)
-    if complete:
-        if u is not None:
-            raise ValueError("u must be None when complete=True")
-        scalar_input = t_arr.ndim == 0
-        if scalar_input:
-            batch_shape = ()
-            t_flat = np.array([float(t_arr)])
-            u_flat = None
-            n_points = 1
-        else:
-            batch_shape = t_arr.shape
-            t_flat = t_arr.astype(float).ravel()
-            u_flat = None
-            n_points = t_flat.size
-    else:
-        if u is None:
-            raise ValueError("u must be provided when complete=False")
-        u_arr = np.asarray(u)
-        t_broad, u_broad = np.broadcast_arrays(t_arr, u_arr)
-        scalar_input = t_broad.ndim == 0
-        batch_shape = t_broad.shape
-        t_flat = t_broad.astype(float).ravel()
-        u_flat = u_broad.astype(float).ravel()
-        n_points = t_flat.size
+    if complete and u is not None:
+        raise ValueError("u must be None when complete=True")
+    if not complete and u is None:
+        raise ValueError("u must be provided when complete=False")
+    t_arr, u_flat = np.asarray(t, dtype=float), None
+    if not complete:
+        t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u, dtype=float))
+        u_flat = u_arr.ravel()
+    batch_shape, t_flat = t_arr.shape, t_arr.ravel()
+    n_points = t_flat.size
 
     # ------------------------------------------------------------
     # 2. Select symbolic expression and numeric function
@@ -307,11 +448,7 @@ def integerDeriv_numeric_bell(
             cgf_vals = np.array(
                 [cgf_func(t_flat[i], u_flat[i]) for i in range(n_points)]
             )
-        cgf_vals = cgf_vals.reshape(batch_shape)
-        if scalar_input:
-            return float(cgf_vals.item()), 1
-        else:
-            return cgf_vals, np.ones_like(cgf_vals, dtype=int)
+        return _in_batch_shape(cgf_vals, np.ones(n_points, dtype=int), batch_shape)
 
     # ------------------------------------------------------------
     # 3. Extract symbol 't' (and 'u' for symbolic)
@@ -332,22 +469,14 @@ def integerDeriv_numeric_bell(
     # ------------------------------------------------------------
     # 4. Decision: symbolic vs numeric
     # ------------------------------------------------------------
-    if cgf_mode.lower() == "symbolic":
+    if cgf_mode == "symbolic":
         use_symbolic = True
-    elif cgf_mode.lower() in ("jet", "grad"):
+    elif cgf_mode in ("jet", "grad"):
         use_symbolic = False
         logger.debug("cgf_mode=%r forces the numeric (JAX) path.", cgf_mode)
     else:
         if cgf_expr is not None:
-            decision = suggest_method_integerDeriv(
-                cgf_expr,
-                t_sym,
-                order,
-                test_order=min(order, 2),
-                timeout=1.0,
-                return_decision=True,
-            )
-            use_symbolic = decision["recommend_symbolic"]
+            use_symbolic = suggest_symbolic(cgf_expr, t_sym, order)
             logger.debug(
                 "Chose the %s path.", "symbolic" if use_symbolic else "numeric (JAX)"
             )
@@ -366,13 +495,13 @@ def integerDeriv_numeric_bell(
                 subs_dict[sym] = float(params[sym.name])
         cgf_expr_num = cgf_expr.subs(subs_dict)
 
-        # Build substitution dictionaries for each point once
-        subs_list = []
-        for idx in range(n_points):
-            subs_local = {t_sym: t_flat[idx]}
-            if not complete:
-                subs_local[u_sym] = u_flat[idx]
-            subs_list.append(subs_local)
+        # A cumulant of a prior with bounded support is a small difference of
+        # large terms at small t. Many digits recover it, if the coefficients
+        # carry them through the differentiation.
+        cgf_expr_num = widen_floats(cgf_expr_num, _CUMULANT_DIGITS[-1])
+        symbols, points = (t_sym,), (t_flat,)
+        if not complete:
+            symbols, points = (t_sym, u_sym), (t_flat, u_flat)
 
         logv_list = []
         vsign_list = []
@@ -386,104 +515,24 @@ def integerDeriv_numeric_bell(
 
             deriv_expr = cached_diff(cgf_expr_num, t_sym, k)
 
-            vals_k = np.zeros(n_points)
-            for idx in range(n_points):
-                val_sub = deriv_expr.subs(subs_list[idx]).evalf()
-                if val_sub.free_symbols:
-                    raise ValueError(
-                        f"Free symbols remain for point {idx}: {val_sub.free_symbols}"
-                    )
-                vals_k[idx] = float(val_sub)
-
-            abs_vals = np.abs(vals_k)
-            log_abs_k = np.where(
-                abs_vals > sys.float_info.epsilon, np.log(abs_vals), -np.inf
-            )
-            sign_k = np.where(vals_k >= 0, 1, -1)
-            logv_list.append(log_abs_k)
-            vsign_list.append(sign_k)
+            vals_k = _evaluate_exactly(deriv_expr, symbols, points)
+            with np.errstate(divide="ignore"):
+                logv_list.append(np.log(np.abs(vals_k)))
+            vsign_list.append(np.where(vals_k >= 0, 1, -1))
 
         logv = np.stack(logv_list, axis=0)
         vsign = np.stack(vsign_list, axis=0)
 
         # Evaluate CGF using pre-substituted expression
-        cgf_t = np.zeros(n_points)
-        for idx in range(n_points):
-            cgf_val = cgf_expr_num.subs(subs_list[idx]).evalf()
-            if cgf_val.free_symbols:
-                raise ValueError(f"Free symbols remain for CGF at point {idx}")
-            cgf_t[idx] = float(cgf_val)
+        cgf_t = _evaluate_exactly(cgf_expr_num, symbols, points)
 
-        log_abs_B, sign_B = bell_polynomial_log_batched(logv, vsign)
-        log_abs_deriv = cgf_t + log_abs_B
-        log_abs_deriv = log_abs_deriv.reshape(batch_shape)
-        sign_B = sign_B.reshape(batch_shape)
-
-        if scalar_input:
-            return float(log_abs_deriv.item()), int(sign_B.item())
-        else:
-            return log_abs_deriv, sign_B
+        log_abs, sign = _combine_cumulants(cgf_t, logv, vsign)
 
     # ------------------------------------------------------------
     # 6. Numeric (JAX) path -- tuple-vectorised, no Python loops
     # ------------------------------------------------------------
-    if not use_symbolic:
+    else:
         logger.debug("Evaluating on the tuple-vectorised JAX path.")
+        log_abs, sign = derivative_from_cgf(cgf_func, t_flat, u_flat, order, cgf_mode)
 
-        # Prepare JAX arrays
-        t_vals = jnp.asarray(t_flat)
-        if complete:
-            # Scalar cumulants for complete MGF (unary)
-            def scalar_cumulants(t_val, _):
-                log_abs, sign = _cgf_derivatives_jax_scalar(
-                    cgf_func, t_val, order, cgf_mode
-                )
-                return jnp.array(log_abs), jnp.array(sign)
-
-            u_vals = jnp.zeros_like(t_vals)  # dummy, unused
-        else:
-            u_vals = jnp.asarray(u_flat)
-
-            # Scalar cumulants for incomplete MGF (bind u)
-            def scalar_cumulants(t_val, u_val):
-                def unary(x):
-                    return cgf_func(x, u_val)
-
-                log_abs, sign = _cgf_derivatives_jax_scalar(
-                    unary, t_val, order, cgf_mode
-                )
-                return jnp.array(log_abs), jnp.array(sign)
-
-        # Vectorise over points
-        vmapped = jax.vmap(scalar_cumulants)
-        logv, vsign = vmapped(t_vals, u_vals)
-
-        # Transpose to (order, batch)
-        logv = jnp.transpose(logv)
-        vsign = jnp.transpose(vsign)
-
-        # Batched Bell
-        log_abs_B, sign_B = bell_polynomial_log_batched(
-            np.asarray(logv), np.asarray(vsign)
-        )
-
-        # Compute CGF values via vmap (no Python loop)
-        if complete:
-            cgf_vec = jax.vmap(cgf_func)
-            cgf_t = cgf_vec(t_vals)
-        else:
-            cgf_vec = jax.vmap(cgf_func)
-            cgf_t = cgf_vec(t_vals, u_vals)
-
-        cgf_t = np.asarray(cgf_t)
-
-        log_abs_deriv = cgf_t + log_abs_B
-        log_abs_deriv = log_abs_deriv.reshape(batch_shape)
-        sign_B = sign_B.reshape(batch_shape)
-
-        if scalar_input:
-            return float(log_abs_deriv.item()), int(sign_B.item())
-        else:
-            return log_abs_deriv, sign_B
-
-    raise RuntimeError("No path executed.")
+    return _in_batch_shape(log_abs, sign, batch_shape)

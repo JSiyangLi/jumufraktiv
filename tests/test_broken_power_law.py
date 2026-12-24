@@ -395,18 +395,36 @@ def dispatched(order, t, p, method, **kwargs):
 
 @pytest.mark.parametrize(
     ("p", "method"),
-    [
-        (ORDINARY, "auto"),
-        (ORDINARY, "bell"),
-        (INTEGER, "bell"),
-        *((p, "symbolic") for p in PARAMETERS),
-    ],
+    [(p, method) for p in PARAMETERS for method in ("auto", "symbolic", "bell")],
 )
 @pytest.mark.parametrize("order", [1, 2, 5])
 def test_integer_orders(p, order, method):
     t = -0.8 / p[2]
     assert dispatched(order, t, p, method) == pytest.approx(
         log_exact(order, t, p), abs=1e-9
+    )
+
+
+@pytest.mark.parametrize(
+    ("order", "t", "p"),
+    [
+        (2, -0.02, ORDINARY),
+        (1, -1.0, NARROW),
+        (1.5, -0.01517, (0.5, 1.4999, 1.0, 6.5586)),
+    ],
+)
+def test_auto_resolves_the_jump_at_the_break(order, t, p):
+    """The density jumps by gamma2 / gamma1 at g2, inside the quadrature range."""
+    assert dispatched(order, t, p, "auto") == pytest.approx(
+        log_exact(order, t, p), abs=1e-9
+    )
+
+
+@pytest.mark.parametrize("g1", [1e-14, 1e13])
+def test_auto_does_not_depend_on_the_unit_of_theta(g1):
+    p = (0.8, 2.2, g1, 30.0 * g1)
+    assert dispatched(1, -1.0 / g1, p, "auto") == pytest.approx(
+        log_exact(1, -1.0 / g1, p), abs=1e-8
     )
 
 
