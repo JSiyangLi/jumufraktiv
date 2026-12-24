@@ -22,6 +22,7 @@ import pytest
 from canonical import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
 
 from jumufraktiv.MGFDerivative_class import MGFDerivative
+from jumufraktiv.MGFLinearModel_class import MGFLinearModel
 from jumufraktiv.MGFPrior_class import MGFPrior
 
 
@@ -44,6 +45,7 @@ def _doctest_namespace(doctest_namespace):
     doctest_namespace["sp"] = _sp
     doctest_namespace["MGFPrior"] = MGFPrior
     doctest_namespace["MGFDerivative"] = MGFDerivative
+    doctest_namespace["MGFLinearModel"] = MGFLinearModel
     doctest_namespace["prior"] = prior
     doctest_namespace["gamma_prior"] = prior
     doctest_namespace["deriv"] = deriv

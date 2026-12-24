@@ -91,6 +91,40 @@ Quick start
    log_evidence = post.evidence()         # -6.096596
    log_density = post.post_density(0.5)   # -2.043116
 
+Regression and random effects
+=============================
+
+The parameter of each observation may be a known multiple of :math:`\theta`, as
+in a rate regression with exposures. Pass the multiples as ``parameter_scale``,
+one per observation:
+
+.. code-block:: python
+
+   from jumufraktiv import MGFDerivative, MGFPrior
+
+   prior = MGFPrior.from_registry("inverse gaussian", params={"mu": 1.0, "lam": 4.0})
+   post = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson",
+                        parameter_scale=[0.5, 1.0, 2.0])
+
+   log_predictive = post.post_predictive(4, parameter_scale=1.5)
+
+With several independent latent parameters, ``MGFLinearModel`` takes the
+observation-level parameters to be a linear transformation of them,
+:math:`\beta = d + R\,\Theta`, with a known non-negative ``design`` matrix
+:math:`R` and ``offset`` :math:`d`. Each column of the design below is one group:
+
+.. code-block:: python
+
+   from jumufraktiv import MGFLinearModel, MGFPrior
+
+   prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
+   design = [[1.0, 0.0], [2.0, 0.0], [0.0, 1.0], [0.0, 0.5]]
+   model = MGFLinearModel(prior, data=[1, 3, 0, 2], design=design)
+
+   log_evidence = model.evidence()
+   group = model.posterior(0)                      # an MGFDerivative
+   probability = model.post_ratio_cdf(0, 1, 1.0)   # P(Theta_0 <= Theta_1 | y)
+
 Before you start
 ================
 

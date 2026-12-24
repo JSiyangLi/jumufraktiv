@@ -59,25 +59,42 @@ class PosteriorTable:
             values[ascending]
             for values in (panels.left, panels.width, panels.rows, panels.integrals())
         )
-        self.edges = np.append(start[ascending], np.max(start + panels.width))
+        # A cell can end before the next one starts, at a gap in the support.
+        self._ends = start[ascending] + self._width
+        self.edges = np.append(start[ascending], np.max(self._ends))
         # Only the outermost ends of the support can have a tail.
         below, above = tail.max(axis=1)
         self._total = below + cells.sum() + above
-        self._below = below / self._total
+        self._below, self._above = below / self._total, above / self._total
         cells /= self._total
         with np.errstate(divide="ignore"):
             self.log_cdf = np.log(np.cumsum(np.append(self._below, cells)))
-            above = np.append(above / self._total, cells[::-1])
+            above = np.append(self._above, cells[::-1])
             self.log_sf = np.log(np.cumsum(above)[::-1])
+
+    def _cell(self, theta):
+        """Each `theta` as ``log(theta / theta0)``, and the cell nearest to it."""
+        with np.errstate(divide="ignore"):
+            s = np.log(theta / self._theta0)
+        cell = np.searchsorted(self.edges, s) - 1
+        return s, np.clip(cell, 0, self._left.size - 1)
+
+    def _nodes(self, left, width, rows):
+        """Quadrature nodes of panels in ``z``, and the probability at each."""
+        z = left + width * RULE_NODES[:, None]
+        mass = np.exp(self._integrand.exponent(z, rows))
+        mass *= RULE_WEIGHTS[:, None] * width / self._total
+        return z, mass
 
     def _log_tail(self, s, cell, upper):
         """Log probability above or below `s`, one point of each given cell."""
         rows = self._rows[cell]
+        s = np.clip(s, self.edges[0], self._ends[cell])
         # The width is measured from `edges`, so that it is exactly 0 at the end of
         # the cell. The offset would add rounding, and with it some probability.
         if upper:
             start = s - self._offset[rows]
-            end = np.minimum(self.edges[cell] + self._width[cell], self.edges[cell + 1])
+            end = np.minimum(self._ends[cell], self.edges[cell + 1])
             width = end - s
             beyond = self.log_sf[cell + 1]
         else:
@@ -146,15 +163,48 @@ class PosteriorTable:
         RuntimeError
             If the tail continues beyond the table.
         """
-        s = np.log(theta / self._theta0)
+        s, cell = self._cell(theta)
         if np.isfinite(self.log_sf[-1]) and np.any(s > self.edges[-1]):
             raise RuntimeError(
                 "The upper tail of the posterior extends beyond the largest "
                 "float64, so its probability cannot be integrated."
             )
-        s = np.clip(s, self.edges[0], self.edges[-1])
-        cell = np.clip(np.searchsorted(self.edges, s) - 1, 0, self._left.size - 1)
         return self._log_tail(s, cell, upper=True)
+
+    def cdf(self, theta):
+        """Posterior probability below each `theta`, any shape."""
+        if max(self._below, self._above) > 1e-13:
+            raise ValueError(
+                "part of the posterior lies outside the range of a float64"
+            )
+        s, cell = self._cell(np.ravel(theta))
+        return np.exp(self._log_tail(s, cell, upper=False)).reshape(np.shape(theta))
+
+    def ratio_cdf(self, other, ratio):
+        """``P(X / Y <= ratio)`` for this posterior's X and the Y of `other`."""
+        if not ratio > 0.0:
+            return np.nan if np.isnan(ratio) else 0.0
+        if ratio == np.inf:
+            return 1.0
+        # The CDF of X is smooth between the values of Y at the ends of its cells.
+        splits = (
+            np.append(self.edges, self._ends)
+            + np.log(self._theta0)
+            - np.log(other._theta0)
+        )
+        splits -= np.log(ratio)
+        splits = splits[(splits > other.edges[0]) & (splits < other.edges[-1])]
+        edges = np.unique(np.concatenate([other.edges, other._ends, splits]))
+        left, width = edges[:-1], np.diff(edges)
+        cell = np.searchsorted(other.edges, left, side="right") - 1
+        covered = left < other._ends[cell]
+        left, width, rows = left[covered], width[covered], other._rows[cell[covered]]
+        offset = other._offset[rows]
+        z, mass = other._nodes(left - offset, width, rows)
+        with np.errstate(over="ignore"):
+            below = self.cdf(ratio * other._theta0 * np.exp(z + offset))
+        # The ratio is 0 where Y lies beyond the largest float64.
+        return min(float(np.sum(mass * below)) + other._above, 1.0)
 
     def moments_about_mean(self, max_order):
         """
@@ -176,9 +226,7 @@ class PosteriorTable:
         ValueError
             If rounding leaves fewer than about three digits of a moment.
         """
-        z = self._left + self._width * RULE_NODES[:, None]
-        mass = np.exp(self._integrand.exponent(z, self._rows))
-        mass *= RULE_WEIGHTS[:, None] * self._width / self._total
+        z, mass = self._nodes(self._left, self._width, self._rows)
         lost = np.sum(mass.sum(axis=0) * self._rounding[self._rows])
 
         # In units of theta0 and measured from it, so that a narrow posterior

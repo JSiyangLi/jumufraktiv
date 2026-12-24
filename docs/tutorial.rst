@@ -176,6 +176,50 @@ the known parameter ``scale`` gives the same evidence and posterior. For the
 other likelihoods the known parameters mean something else, and
 ``parameter_scale`` always multiplies :math:`\theta`.
 
+Several latent parameters
+-------------------------
+
+``MGFLinearModel`` covers models in which the parameters of the observations are
+a linear transformation of independent positive latent parameters,
+
+.. math::
+
+   \beta = d + R\,\Theta, \qquad \beta_j = d_j + \sum_i R_{ji}\,\Theta_i .
+
+The design matrix :math:`R` and the offset :math:`d` are known and non-negative.
+Each latent parameter has its own prior, or they share one. In the simplest case
+every observation depends on one latent parameter, and each column of the design
+is a group:
+
+.. code-block:: python
+
+   from jumufraktiv import MGFLinearModel
+
+   design = [[1.0, 0.0], [2.0, 0.0], [0.0, 1.0], [0.0, 0.5]]
+   model = MGFLinearModel(prior, data=[1, 3, 0, 2], design=design)
+
+   model.evidence()                    # log p(y)
+   model.posterior(0)                  # MGFDerivative for the first group
+   model.post_raw_moment([1, -1])      # log E[Theta_0 / Theta_1 | y]
+   model.post_ratio_cdf(0, 1, 1.0)     # P(Theta_0 / Theta_1 <= 1 | y)
+
+An observation may also depend on several latent parameters, with or without an
+offset, when its derivative order :math:`a_j` is a whole number:
+
+.. code-block:: python
+
+   shared = MGFLinearModel(prior, data=[1, 3, 0, 2],
+                           design=[[1, 0], [1, 1], [0, 1], [2, 1]],
+                           offset=[0.0, 0.5, 0.0, 0.0])
+   shared.evidence()
+
+An observation with a fractional order may have an offset when no other
+observation ties its latent parameter to a second one. A fractional order on an
+observation that depends on two or more latent parameters is refused. A set of
+shared observations is refused as well when its orders are too large, because the
+size of the calculation grows as the product, over the parameters they share, of
+the total order that involves each.
+
 Choosing a differentiation backend
 ----------------------------------
 

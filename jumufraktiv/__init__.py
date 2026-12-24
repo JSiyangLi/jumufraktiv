@@ -28,6 +28,7 @@ from .derivativeDispatch import (
     mgfDerivative_integer,
 )
 from .MGFDerivative_class import MGFDerivative
+from .MGFLinearModel_class import MGFLinearModel
 from .MGFPrior_class import MGFPrior
 from .registry import (
     failed_prior_modules,
@@ -40,6 +41,7 @@ from .registry import (
 #: re-exports read as intentional rather than as unused imports.
 __all__ = [
     "MGFDerivative",
+    "MGFLinearModel",
     "MGFPrior",
     "__version__",
     "failed_prior_modules",

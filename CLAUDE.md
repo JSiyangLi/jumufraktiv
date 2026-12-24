@@ -131,7 +131,8 @@ them.
 | Beside the layers | Holds |
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
-| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails and quantile brackets |
+| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split |
+| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
@@ -144,6 +145,8 @@ them.
   `PosteriorTable`, which integrates the posterior density with the panels of
   `numeric_expectation`. A central moment as a difference of raw moments, and an upper tail
   as `1 − CDF`, lose their digits, and no backend offers those integrals.
+- `MGFLinearModel` reads a prior's closed form `log_mgf_derivative` where there is one, and
+  asks `mgfDerivative` otherwise.
 - `derivativeDispatch` reads priors through the `MGFPrior` interface only. It must not know
   which distribution it is handling.
 - Priors never import from the inference layer.
