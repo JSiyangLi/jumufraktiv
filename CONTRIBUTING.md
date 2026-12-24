@@ -1,8 +1,9 @@
 # Contributing to jumufraktiv
 
-Thank you for your interest. This document covers what you need to work on the
-package; `CLAUDE.md` covers *why* the code is shaped the way it is, and is worth
-reading before changing any of the mathematics.
+Thank you for your interest. This document covers the workflow: setting up, running the
+checks, writing tests, adding a likelihood or a prior, and opening a pull request.
+`CLAUDE.md` covers the design: the operator, the layers, the backends and the numerical
+rules. Read it before changing any of the mathematics.
 
 ## Getting set up
 
@@ -15,140 +16,135 @@ pip install -e ".[dev]"
 ## The commands
 
 ```bash
-pytest                           # the full suite
-pytest -m "not slow" -x -q       # the quick pass, for the iteration loop
+pytest -m "not slow" -x -q       # the quick pass, while working
+pytest                           # the full suite, before committing
 ruff check --no-cache .          # lint
-ruff format --check .           # formatting, whole tree
+ruff format --check .            # formatting, whole tree
 
-# The docstring examples. Run from the repository root: the fixture supplying
-# `deriv` and `prior` lives in the root conftest.py precisely because this
-# command collects from jumufraktiv/ and never loads tests/conftest.py.
-pytest --doctest-modules jumufraktiv/MGFDerivative_class.py \
-                         jumufraktiv/MGFPrior_class.py
+# The docstring examples, from the repository root.
+pytest --doctest-modules jumufraktiv
 
-# The documentation.
+# The documentation. CI runs the same command.
 pip install -e ".[docs]"
-python -m sphinx -b html docs docs/_build/html
+python -m sphinx -W -E -b html docs docs/_build/html
 ```
 
-**Run the quick pass while working and the full suite before committing.** A
-test earns the `slow` marker by costing more than about three seconds, which in
-this package always means real quadrature. Marking is a scheduling decision and
-never a statement about importance — several of the slowest tests are the most
-valuable in the suite.
+- A test earns the `slow` marker by costing more than about three seconds. The marker
+  schedules a test and says nothing about its importance. CI runs the full suite on one
+  Python version and the quick pass on the others.
+- Run long suites in the background, and one at a time. The quadrature is single-threaded,
+  and two suites on a small machine slow each other down.
+- Ruff's cache is keyed on file contents. Adding a file can change how an import is
+  classified in a file whose text did not change, so use `--no-cache` after adding or moving
+  one.
+- `-W` makes a Sphinx warning an error, and `-E` reads every page again. Sphinx skips
+  unchanged pages otherwise, and with them their warnings.
 
-Two habits, learned the expensive way: run long suites in the background rather
-than blocking on them, and do not run two at once. The quadrature is
-single-threaded but the box is usually small, so concurrent runs make each other
-slower and the timings meaningless.
+**The notebooks and the example script are run by hand.** The suite checks that every
+notebook cell parses, that no output is stored and that no retired name is used. Run both
+notebooks after changing anything they exercise, with `pip install -e ".[examples]"`:
 
-**After adding or moving a file, run `ruff check --no-cache .`.** Ruff's cache
-is keyed on file contents, and isort's first-party detection is not a function
-of file contents — adding a file can reclassify an import in files whose text
-did not change, and a cached run will not notice.
+```bash
+python -c "
+import nbformat, pathlib
+from nbclient import NotebookClient
+for path in sorted(pathlib.Path('notebooks').glob('*.ipynb')):
+    nb = nbformat.read(path, as_version=4)
+    NotebookClient(nb, timeout=1800, allow_errors=True,
+                   resources={'metadata': {'path': 'notebooks/'}}).execute()
+    bad = [(i, o['ename']) for i, c in enumerate(nb.cells)
+           for o in c.get('outputs', []) if o.get('output_type') == 'error']
+    print(path.name, bad)
+"
+```
+
+`allow_errors=True` lets the run continue past a failing cell, so all failures are listed.
+The cells that demonstrate a refusal catch it, so a clean run lists none. Commit notebooks
+without output.
 
 ## Writing tests
 
-**Assert mathematics, not recorded output.** A Gamma prior has a closed-form
-MGF and all of its derivatives; a Gamma prior against a Poisson likelihood is
-conjugate, so the entire posterior is a known Gamma. `tests/conftest.py` exposes
-those references and most of the suite compares against them. A test that merely
-pins today's number cannot tell a refactor from a regression.
+**Assert mathematics.** A test that repeats the number printed today cannot tell a
+refactoring from a regression. A Gamma prior has a closed-form MGF and all of
+its derivatives, and with a Poisson likelihood it is conjugate, so the whole posterior is a
+known Gamma. `tests/conftest.py` holds those references. `tests/likelihood_reference.py`
+holds independent densities for the fourteen likelihoods.
 
-**Never validate one of the package's paths against another.** An acceptable
-reference is a closed form you write out yourself, or `mpmath` at high precision
-with the density written out separately in the test. This matters more than it
-sounds: several defects in this package survived for a long time because two
-paths agreed with each other and both were wrong.
+**Never validate one of the package's paths against another.** An acceptable reference is a
+closed form you write out yourself, or `mpmath` at high precision with the density written
+out in the test. Two paths of the package can agree and both be wrong.
 
-**Confirm a new test fails against the unfixed code** before trusting that it
-passes against the fixed one. This has caught two false records in recent work,
-both times an `xfail` that fired on a `NameError` from a missing import rather
-than on the defect it claimed to document. After adding an `xfail`, read *why*
-it xfailed — do not count `x` characters.
+**Confirm that a new test fails without the fix**, and read why it fails. A missing import
+also makes a test fail.
 
-## Known-broken defects
+**Use values that are not defaults.** A parameter tested only at its default value does not
+show that the parameter is passed on. Use a Poisson `scale` other than 1.0, for instance.
 
-`tests/test_known_broken.py` holds an executable record of every defect that is
-known and not yet repaired. Each test asserts the **correct** behaviour and
-carries `xfail(strict=True)`, so the suite stays green while the defect exists —
-and the moment a change fixes one, the test XPASSes and *fails* the build. That
-is deliberate: it forces the fix to be recorded there and in `CLAUDE.md`. If you
-repair something, expect a red build and remove the marker. Do not weaken the
-assertion.
+**Never loosen a tolerance, change a seed or weaken an assertion to get a pass.**
+
+A known defect that cannot be repaired yet goes into `tests/test_known_broken.py`. The test
+asserts the correct behaviour and is marked `xfail(strict=True)`. The change that repairs
+the defect makes the test pass, which fails the build, so remove the marker in the same
+change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
 
 ## Adding a likelihood
 
-Each `like_stats/X.py` exports exactly three functions:
-
-- `readyX(data, **kwargs) -> {'a', 'b', 'log_c'}` — aggregated over the sample
-- `eachX(data, **kwargs) -> {'a', 'b', 'log_c'}` — per-element arrays
-- `cX() -> sympy.Expr` — the symbolic normalising constant
-
-Take data and every known parameter through `like_stats/_common.py::_extract_1d`
-rather than re-implementing the checks; fourteen byte-identical copies are
-exactly how four modules came to be missing a dimensionality check while ten had
-it. Register the new likelihood in `LIKELIHOOD_REGISTRY` **and** in the README's
-table, which a test checks.
-
-Whether a likelihood belongs to the family at all is a property of the
-**parameterisation**, not of the distribution: Rayleigh is in the family in the
-rate and not in the scale. State the parameterisation in the module docstring.
-Theorem 4.1 of the reference gives the criterion — a likelihood is
-MGF-marginalisable if and only if it admits a gamma conjugate prior.
+1. Check that the likelihood belongs to the family in the parameter you treat as `θ`. It
+   does if and only if it admits a gamma conjugate prior (Theorem 4.1 of the reference).
+   Rayleigh is in the family in the rate `1/σ²` and not in the scale `σ`.
+2. Write `like_stats/X.py` with `readyX`, `eachX` and `cX`. The "Likelihoods" section of
+   `CLAUDE.md` gives their contracts and the shared input handling in `_common.py`. State
+   the parameterisation in the module docstring.
+3. Register it in `LIKELIHOOD_REGISTRY` and add a row to the README's table, which a test
+   compares with the registry.
+4. Add its density and known parameters to `tests/likelihood_reference.py`.
 
 ## Adding a prior
 
-A module in `MGFdictionary/` registers itself with `@register_prior("name")` and
-returns `make_prior_spec(...)`. Discovery is automatic for any filename
-containing `MGF`. Declare `max_finite_moment` and `mgf_finite_below` rather than
-letting them default: both are properties of the prior that the inference layer
-cannot work out for itself, and both exist because a prior that inherited a
-silent default returned wrong numbers without an error.
+1. Write a module in `MGFdictionary/` whose filename contains `MGF`, with a factory
+   decorated by `@register_prior("name")`. It reads its hyperparameters with
+   `read_hyperparameters` and returns `make_prior_spec(...)`.
+2. Declare `max_finite_moment`, `mgf_finite_below`, `support` and, where the density jumps
+   or has several modes, `breakpoints`. The "Priors" section of `CLAUDE.md` defines them.
+3. Make the symbolic density zero outside the support.
+4. Add a row to the README's table and an entry to `PRIOR_PARAMS` in `tests/canonical.py`.
 
 ## Style
 
-- **Imports** are fully qualified within the package:
-  `from jumufraktiv.symbols import t`.
-- **Docstrings** are NumPyDoc, rendered by Sphinx. They carry the contract and
-  any limitation that is still true. They do not carry the repository's own
-  history — no PR numbers, no "this used to…", no before/after tables. Those
-  belong in the commit message. Rationale that prevents a regression goes in a
-  short inline comment next to the code it protects.
-- **Diagnostics** use `logging` and `warnings`, never `print`. A test enforces
-  this. Use `warnings.warn(..., stacklevel=2)` when the caller's result is
-  affected, and `logger.debug` when recording which branch was taken.
-- **Catch narrowly.** Never let a broad `except` turn a real failure into a
-  warning or a silently wrong number.
+The conventions for docstrings, comments, diagnostics and errors are in `CLAUDE.md`, under
+"Conventions". Docstrings are NumPyDoc and describe the code as it is. The history of a
+change belongs in the commit message and in `CHANGELOG.md`.
 
 ## Pull requests
 
-Descriptions are written for the reviewer, not the author. The people reviewing
-this repository are experts in the statistics and the numerical analysis and are
-not necessarily fluent in its Python internals, so:
+Add a line to `CHANGELOG.md` for anything a user can see, and give values before and after
+when a result changes.
 
-- open with what changed for someone *using* the package, not with the private
-  method that was wrong;
-- introduce every internal term on first use;
-- say what a number means before showing it — state the reference and what
-  counts as agreement;
-- name the mechanism, not just the symptom;
-- flag what you did **not** fix, and why, in the same voice as the rest.
+Write the description for the reviewer. The reviewers are experts in the statistics and the
+numerical analysis, and are not necessarily fluent in the Python internals.
 
-Mathematical statements are held to the standard of the paper. `(a(y), b(y))` is
-*jointly* sufficient — never "the sufficient statistic `a(y)`" — and the
-operator is the Liouville–Caputo derivative with lower terminal −∞, because that
-is what the reference calls it.
+- Open with what changed for someone using the package.
+- Introduce every internal term on first use.
+- Say what a number means before showing it: state the reference and what counts as
+  agreement.
+- Name the mechanism as well as the symptom.
+- Say what you did not fix, and why.
+- Write in full sentences, and keep mathematical statements as precise as the paper's. The
+  pair `(a(y), b(y))` is jointly sufficient, and the operator is the Liouville–Caputo
+  derivative with lower terminal −∞.
+
+The same applies to commit messages, at proportionate length.
 
 ## Reporting a discrepancy in a likelihood
 
-All fourteen `like_stats` modules have been checked by the package's author. A
-discrepancy found against an external reference is therefore far more likely a
-parameterisation mismatch on your side than a defect, and the burden of proof
-sits with the checker. Before reporting one: re-derive the factorisation by
-hand, confirm which parameter the module treats as `θ`, and confirm your
-reference is expressed in that same parameter. Report only what survives that,
-and say explicitly which parameterisation was used on both sides.
+The package's author has checked all fourteen `like_stats` modules, so a discrepancy with an
+external reference is most often a difference in parameterisation. Before reporting one:
+
+1. Derive the factorisation by hand.
+2. Confirm which parameter the module treats as `θ`.
+3. Confirm that your reference is expressed in that parameter.
+
+Report what remains, and say which parameterisation you used on both sides.
 
 ## Licence
 

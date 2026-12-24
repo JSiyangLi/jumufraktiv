@@ -70,11 +70,9 @@ def test_post_density_is_zero_below_the_support(poisson_posterior, theta):
     """The density vanishes off the support rather than producing NaN.
 
     `post_quantile` evaluates this as the derivative for its Newton step and
-    can propose a non-positive point. The old code took `log(theta)` there and
-    emitted "invalid value encountered in log", which the suite's
-    `filterwarnings = ["error"]` escalates to an exception while ordinary users
-    see only a warning and a NaN -- the harness-versus-user divergence that
-    CLAUDE.md records as a recurring hazard.
+    can propose a non-positive point. Taking `log(theta)` there is an exception
+    under the suite's `filterwarnings = ["error"]`, and only a warning and a NaN
+    for a user.
     """
     assert poisson_posterior.post_density(theta, log=False) == pytest.approx(0.0)
     assert poisson_posterior.post_density(theta, log=True) == -np.inf

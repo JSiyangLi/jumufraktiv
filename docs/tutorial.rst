@@ -15,9 +15,10 @@ as
    L(\theta; y) = c(y)\, \theta^{a(y)} \exp\!\big(-b(y)\,\theta\big),
 
 where :math:`\big(a(y), b(y)\big)` is **jointly** minimal-sufficient for
-:math:`\theta`. Neither component is sufficient on its own, and they play
-different roles: :math:`a(y)` is the order of differentiation and
-:math:`b(y)` fixes the point of evaluation.
+:math:`\theta`. The two components play different roles: :math:`a(y)` is the order
+of differentiation and :math:`b(y)` fixes the point of evaluation. In general both
+are needed. For each built-in likelihood, one of them is fixed by the sample size
+and the known parameters: :math:`b` for the Poisson, and :math:`a` for the others.
 
 The marginal likelihood is then a derivative of the prior's moment-generating
 function :math:`M`:
@@ -28,7 +29,7 @@ function :math:`M`:
           \Big|_{t = -b(y)}.
 
 Because :math:`a(y)` need not be a whole number, that derivative is in general
-*fractional*, which is the package's reason to exist.
+*fractional*.
 
 A first posterior
 -----------------
@@ -40,7 +41,7 @@ A first posterior
    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
    post = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
 
-   log_evidence = post.evidence()
+   log_evidence = post.evidence()   # -6.096596
 
 A Gamma prior against a Poisson likelihood is conjugate, so this particular
 posterior is exactly ``Gamma(8, 6)`` and every answer below can be checked by
@@ -49,20 +50,26 @@ hand.
 What you can ask of it
 ----------------------
 
+Every method below returns a logarithm unless you pass ``log=False``, except the
+quantile, the interval and the samples.
+
 .. code-block:: python
 
-   post.post_density(0.5)          # posterior density (log by default)
-   post.post_cdf(1.0)              # posterior CDF
-   post.post_quantile(0.95)        # posterior quantile
-   post.post_interval(level=0.95)  # equal-tailed credible interval
-   post.post_sample(n=100)         # draws, by inverse transform
-   post.post_raw_moment(2)         # E[theta^2]
-   post.post_central_moment(2)     # the variance
-   post.post_mgf(0.2)              # posterior MGF
-   post.post_predictive(2)         # predictive mass for a new observation
+   post.post_density(0.5, log=False)         # posterior density: 0.129624
+   post.post_cdf(1.0, log=False)             # posterior CDF: 0.256020
+   post.post_quantile(0.95)                  # posterior quantile: 2.191352
+   post.post_interval(level=0.95)            # equal-tailed interval: 0.575639, 2.403779
+   post.post_sample(n=5, rng=0)              # five draws, by inverse transform
+   post.post_raw_moment(2, log=False)        # E[theta^2]: 2.000000
+   post.post_central_moment(2, log=False)    # the variance: 0.222222
+   post.post_mgf(0.2, log=False)             # posterior MGF: 1.311554
+   post.post_predictive(2, log=False)        # predictive mass of a new count 2: 0.214058
 
-Every one of these is derived from the same fractional derivative, which is
-why they share a backend and a set of options.
+A central moment of odd order can be negative, so on the log scale
+``post_central_moment`` returns the pair ``(log_abs, sign)``.
+
+These quantities follow from the same fractional derivative, which is why they
+share a backend and a set of options.
 
 Conditioning on more data
 -------------------------
@@ -74,15 +81,98 @@ evidence factorises:
 
    later = post.update(new_data=[5, 7], likelihood="poisson", scale=1.0)
 
-   post.evidence() + later.evidence()   # equals the batch evidence for all five
+   post.evidence() + later.evidence()   # -15.849282, the evidence of all five counts
+
+Known parameters of the likelihood, such as ``scale``, are not carried over from
+the first posterior. Pass them to every ``update``.
+
+Supplying a prior of your own
+-----------------------------
+
+A prior that is not built in needs its MGF and its density. Write them in the
+package's symbols ``t`` and ``theta``. This example is an exponential prior
+shifted to start at 0.5:
+
+.. code-block:: python
+
+   import sympy as sp
+   from jumufraktiv.symbols import param, t, theta
+
+   rate, start = param("rate"), param("start")
+   shifted = MGFPrior(
+       name="shifted exponential",
+       mgf_sym=rate * sp.exp(start * t) / (rate - t),
+       pdf_sym=sp.Piecewise(
+           (rate * sp.exp(-rate * (theta - start)), theta >= start), (0, True)
+       ),
+       params={"rate": 2.0, "start": 0.5},
+       support=(0.5, float("inf")),
+       mgf_finite_below=2.0,
+   ).as_MGFPrior()
+
+   custom = MGFDerivative(shifted, data=[1, 2, 3], likelihood="poisson", scale=1.0)
+   custom.evidence()   # -5.492863
+
+The density must be zero outside its support, which the ``Piecewise`` takes care of.
+The default method integrates the density over the declared ``support``, or over all
+:math:`\theta > 0` if none is declared, and ``post_density`` returns it as written.
+
+These fields describe the prior and are optional:
+
+``support``
+   The smallest interval outside which the density is zero.
+
+``breakpoints``
+   Points inside the support where the density jumps or has a kink, or that
+   separate its modes. A mode or a gap narrower than about a quarter of its own
+   position can be missed without a breakpoint, and nothing reports it. Put a
+   breakpoint on such a mode, or one on either side of it, and one at each end of
+   such a gap.
+
+``mgf_finite_below``
+   The supremum of the :math:`t` at which the MGF is finite.
+
+``max_finite_moment``
+   The supremum of the orders :math:`a` for which :math:`E[\theta^a]` is finite.
+   It matters for a heavy-tailed prior when :math:`b(y) = 0`.
+
+A prior supplied in this way has no incomplete MGF, so ``post_cdf``,
+``post_quantile``, ``post_interval`` and ``post_sample`` are not available with it.
 
 Choosing a differentiation backend
 ----------------------------------
 
-``method="auto"`` is the default and computes the derivative by first
-examining if the derivative order is integer, then trying 
-each backend in turn until one succeeds. The orders for integer derivatives are: 
-``method="symbolic"``, ``"bell"`` and ``"jax"``,
-and the orders for fractional derivatives are ``method="scipy"`` and ``"mpmath"``, where
-the latter two also contains a step of integer derivative computed in the same way as above.
-All methods listed above are also available to be specified directly when you know your problem suits them.
+``method="auto"`` is the default. At a numeric evaluation point it computes
+
+.. math::
+
+   \frac{\mathrm{d}^{a}}{\mathrm{d}t^{a}} M(t) = E[\theta^{a} e^{t\theta}]
+
+by quadrature on the prior density, for whole and fractional orders alike. The
+integrand is positive, so no digits are lost to cancellation. ``auto`` does not
+fall back to another method.
+
+You can name a method:
+
+================= ===================== ==============================================
+``method=``       orders                how it computes the derivative
+================= ===================== ==============================================
+``"expectation"`` any                   as ``"auto"`` does
+``"symbolic"``    whole; fractional     SymPy; for a fractional order, only where it
+                  for some priors       finds a closed form, as for the gamma prior
+``"bell"``        whole                 Bell polynomials of the cumulants
+``"jax"``         whole                 JAX; not for the Pareto and broken power-law
+                                        priors
+``"scipy"``       fractional            trapezoid rule for the fractional integral
+``"mpmath"``      fractional            the same integral at higher precision, in
+                                        seconds per point
+================= ===================== ==============================================
+
+``"scipy"`` and ``"mpmath"`` integrate a derivative of whole order, which they
+compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
+``"bell"`` or ``"jax"``.
+
+A method that you name is never replaced by another. Differentiating an MGF can
+cancel most of the digits, as it does for a uniform prior at high order. Where a
+method can tell that its result is wrong, it raises an error that names
+``method="auto"``.

@@ -382,7 +382,6 @@ def _source_files(repo):
 #: a document *about* the change rather than one that uses the names.
 _MAY_NAME_THE_OLD_IDENTIFIERS = {
     "CHANGELOG.md": "records the rename",
-    "CLAUDE.md": "states the naming convention and the decision behind it",
     "tests/test_documentation_runs.py": "lists them as retired APIs",
     "tests/test_public_surface.py": "is this test",
 }

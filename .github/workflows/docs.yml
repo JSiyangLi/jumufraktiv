@@ -1,12 +1,7 @@
 name: Docs
 
-# Consolidated from two workflows that both fired on every push to main:
-# the previous `docs.yml` pushed to a gh-pages branch via a third-party action,
-# while `static.yml` published through GitHub Pages' own deployment. Pages is
-# sourced from Actions — `actions/deploy-pages` has been succeeding — so the
-# Pages mechanism is the one that actually serves the site, and the gh-pages
-# branch was being rebuilt on every commit without being read. The stale
-# gh-pages branch can now be deleted.
+# Builds the documentation on every push and pull request, and publishes it through
+# GitHub Pages from main.
 
 on:
   push:

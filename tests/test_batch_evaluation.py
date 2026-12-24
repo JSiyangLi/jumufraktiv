@@ -382,11 +382,9 @@ def test_a_density_returning_two_values_for_one_theta_is_refused():
 def test_the_batched_quadrature_does_not_depend_on_the_warning_filter(gamma_prior):
     """`filterwarnings = ["error"]` must not change what the code computes.
 
-    `CLAUDE.md` records this as a hazard the repository has already hit:
     NumPy's "overflow encountered in exp" is an exception under pytest and a
-    warning everywhere else, so a path that overflows takes one branch in the
-    suite and another in a user's session. The suite got the right answer and
-    users got a wrong one.
+    warning everywhere else, so a path that overflows can take one branch in the
+    suite and another in a user's session. See "Testing hazards" in `CLAUDE.md`.
 
     `batched()` calls `np.exp(exponent - offsets)`, which can overflow when the
     peak search underestimates the offset. Asserting the two filters agree is

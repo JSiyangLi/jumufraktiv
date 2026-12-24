@@ -81,9 +81,10 @@ Likelihood Statistics (``like_stats``)
 --------------------------------------
 
 Each distribution module provides:
-- `ready<Distribution>`: aggregated sufficient statistics.
-- `each<Distribution>`: per‑element statistics for vectorised predictive evaluation.
-- `c<Distribution>`: symbolic normalising constant.
+
+- ``ready<Distribution>``: aggregated sufficient statistics.
+- ``each<Distribution>``: per-element statistics for vectorised predictive evaluation.
+- ``c<Distribution>``: symbolic normalising constant.
 
 .. automodule:: jumufraktiv.like_stats.Poisson
    :members:
@@ -144,7 +145,21 @@ Each distribution module provides:
 Prior Dictionary (``MGFdictionary``)
 ------------------------------------
 
-This subpackage imports all prior modules and registers them. It is not intended for direct use; use :func:`registry.get_prior` instead.
+This subpackage imports all prior modules and registers them. To build one of these
+priors, call :meth:`MGFPrior.from_registry`. The front page lists their names and
+hyperparameters.
 
 .. automodule:: jumufraktiv.MGFdictionary
+   :members:
+
+Special Functions
+-----------------
+
+.. automodule:: jumufraktiv.special
+   :members:
+
+.. automodule:: jumufraktiv.logsum
+   :members:
+
+.. automodule:: jumufraktiv.symbolic_cache
    :members:

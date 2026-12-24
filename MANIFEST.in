@@ -6,11 +6,8 @@
 # what conda-forge, Debian and anyone building from source download, and the
 # first thing they do with it is run the test suite.
 #
-# Without this file setuptools guessed, and guessed badly: it picked up
-# `tests/test_*.py` and left out `tests/conftest.py` and `tests/canonical.py`,
-# which is the worst of both outcomes. The sdist appeared to ship a test suite
-# and that suite could not collect a single test -- 14 collection errors, one
-# per file that imports a fixture.
+# Without this file setuptools leaves out `tests/conftest.py` and
+# `tests/canonical.py`, and the suite in the sdist cannot collect its tests.
 
 # The suite, including the two files without which none of the rest run.
 recursive-include tests *.py
@@ -21,7 +18,7 @@ include conftest.py
 # from the package directory and never loads `tests/conftest.py`.
 
 # Documentation sources, so the docs can be built from the sdist.
-recursive-include docs *.rst *.py *.bat
+recursive-include docs *.rst *.md *.py *.bat
 include docs/Makefile
 recursive-include docs/_static *
 

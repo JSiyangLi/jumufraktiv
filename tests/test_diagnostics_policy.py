@@ -1,34 +1,10 @@
 """Library code reports through ``logging`` and ``warnings``, never ``print``.
 
-``CLAUDE.md`` has stated this since wave 0, and it was unenforceable as
-written. The library made 329 ``print`` calls, but 287 of them lived inside
-``if __name__ == "__main__":`` demo blocks -- code that is not library code and
-that no import ever runs. A check would have been dominated by them, and the 17
-that mattered were invisible in the count.
+A caller cannot filter, redirect or test a ``print``, and does not see one that
+announces a change of algorithm or a wrong answer when output is captured. The
+rule also bars ``if __name__ == "__main__":`` blocks, which no import runs.
 
-With the demo blocks gone the rule can be asserted, and the 17 are worth
-naming, because they were not one kind of thing:
-
-**Eleven were narration.** ``"Decision: Symbolic"``, ``"Trying method:
-newton-jax..."``, ``"Using JAX numeric path (tuple-vectorised)..."`` -- an
-account of which branch the library took, on stdout, in the middle of a
-numerical routine. These are ``logger.debug`` now, or ``logger.info`` where a
-``verbose`` argument already meant the caller had asked to be told.
-
-**Five announced a silent change of algorithm.** ``jet()`` failing and falling
-back to nested ``grad()`` is legitimate -- both compute the same derivatives --
-but it announced itself only to stdout, so a caller capturing output saw
-nothing and a caller not capturing it saw a warning glyph mid-computation.
-
-**One announced a wrong answer.** The mpmath tan-transform route caught every
-exception from its quadrature, printed the reason, and returned NaN. A NaN is
-not an error: it compares False against everything, so downstream branches take
-their ``else`` and the failure resurfaces somewhere unrelated, or not at all.
-That one now raises ``RuntimeError`` with the evaluation point in the message
-and the original exception chained.
-
-The docstring lines beginning ``>>>`` are documentation, not diagnostics, and
-are excluded.
+Docstring lines beginning ``>>>`` are documentation and are excluded.
 """
 
 import ast
