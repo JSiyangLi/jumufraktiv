@@ -30,7 +30,7 @@ import warnings
 import numpy as np
 import pytest
 
-from conftest import gamma_mgf_derivative_log
+from conftest import PRIOR_PARAMS, gamma_mgf_derivative_log
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbolic_fractionalDeriv import fractionalDeriv_symbolic
 from jumufraktiv.symbols import t as canonical_t
@@ -38,11 +38,11 @@ from jumufraktiv.symbols import t as canonical_t
 #: Priors SymPy cannot integrate in closed form here. Listed explicitly rather
 #: than discovered, so that a prior moving between the two lists is a visible
 #: change rather than a silent one.
-NO_CLOSED_FORM = {
-    "pareto": {"alpha": 2.5, "xi": 1.0},
-    "uniform": {"a": 0.5, "b": 2.0},
-    "heaviside": {"k": 1.0},
-}
+NO_CLOSED_FORM = {"broken power law", "pareto", "uniform", "heaviside"}
+
+
+def test_every_registry_prior_is_on_one_of_the_two_lists():
+    assert set(PRIOR_PARAMS) == NO_CLOSED_FORM | {"gamma"}
 
 
 def _symbolic(order, prior, **kwargs):
@@ -107,7 +107,7 @@ def test_priors_without_a_closed_form_raise_rather_than_return_none(prior_name, 
     `TypeError: 'NoneType' object is not callable` with no indication that a
     symbolic integration had declined.
     """
-    prior = MGFPrior.from_registry(prior_name, params=NO_CLOSED_FORM[prior_name])
+    prior = MGFPrior.from_registry(prior_name, params=PRIOR_PARAMS[prior_name])
 
     with pytest.raises(NotImplementedError, match=prior_name):
         _symbolic(order, prior)
@@ -115,7 +115,7 @@ def test_priors_without_a_closed_form_raise_rather_than_return_none(prior_name, 
 
 @pytest.mark.parametrize("prior_name", sorted(NO_CLOSED_FORM))
 def test_the_error_says_what_to_use_instead(prior_name):
-    prior = MGFPrior.from_registry(prior_name, params=NO_CLOSED_FORM[prior_name])
+    prior = MGFPrior.from_registry(prior_name, params=PRIOR_PARAMS[prior_name])
 
     with pytest.raises(NotImplementedError, match="scipy"):
         _symbolic(0.5, prior)
@@ -130,7 +130,7 @@ def test_declining_is_prompt(gamma_prior):
     killed at 120 s), while `sp.integrate` on the same input takes 0.29 s.
     Simplifying first would turn every decline into a timeout.
     """
-    prior = MGFPrior.from_registry("uniform", params=NO_CLOSED_FORM["uniform"])
+    prior = MGFPrior.from_registry("uniform", params=PRIOR_PARAMS["uniform"])
 
     with pytest.raises(NotImplementedError):
         # A timeout far longer than the decline should take. If the ordering

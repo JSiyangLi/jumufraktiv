@@ -19,6 +19,7 @@ from canonical import POISSON_DATA as POISSON_DATA
 from canonical import POISSON_SCALE as POISSON_SCALE
 from canonical import POST_RATE as POST_RATE
 from canonical import POST_SHAPE as POST_SHAPE
+from canonical import PRIOR_PARAMS as PRIOR_PARAMS
 from scipy.special import gammaln
 
 from jumufraktiv import registry

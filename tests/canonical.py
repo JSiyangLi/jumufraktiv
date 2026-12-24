@@ -10,6 +10,9 @@ supplies it to the suite, and the repository-root ``conftest.py`` supplies it to
 the docstring examples, which are collected from ``jumufraktiv/`` and so never
 see ``tests/conftest.py``. Both import from here rather than each carrying a
 copy.
+
+``PRIOR_PARAMS`` is here for the same reason: the tests that run over the whole
+registry read it, so a prior added to the registry is added to one table.
 """
 
 #: Prior:      theta ~ Gamma(shape=ALPHA, rate=BETA)
@@ -23,3 +26,13 @@ POISSON_SCALE = 1.0
 #: theta | y ~ Gamma(shape=ALPHA + sum(y), rate=BETA + sum(s)).
 POST_SHAPE = ALPHA + sum(POISSON_DATA)  # 8.0
 POST_RATE = BETA + POISSON_SCALE * len(POISSON_DATA)  # 6.0
+
+#: One set of hyperparameters for every registry prior. Held equal to
+#: `registry.list_priors()` by `test_registry_params_table_covers_every_prior`.
+PRIOR_PARAMS = {
+    "broken power law": {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
+    "gamma": {"alpha": 2.0, "beta": 3.0},
+    "heaviside": {"k": 0.5},
+    "pareto": {"alpha": 2.5, "xi": 1.0},
+    "uniform": {"a": 0.5, "b": 2.0},
+}

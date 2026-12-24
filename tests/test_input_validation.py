@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from test_likelihood_stats import COUNTS, DATA, LIKELIHOOD_KWARGS
 
-from conftest import POISSON_DATA
+from conftest import POISSON_DATA, PRIOR_PARAMS
 from jumufraktiv import registry
 from jumufraktiv.MGFDerivative_class import LIKELIHOOD_REGISTRY, MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
@@ -147,6 +147,11 @@ class TestMomentDomain:
             ("uniform", {"a": 0.5, "b": 2.0}, np.inf),
             ("pareto", {"alpha": 2.0, "xi": 1.0}, 2.0),
             ("heaviside", {"k": 0.5}, 0.0),
+            (
+                "broken power law",
+                {"gamma1": 3.0, "gamma2": 1.4, "g1": 0.4, "g2": 1.5},
+                1.4,
+            ),
         ],
     )
     def test_declared_moment_domains(self, prior_name, params, expected):
@@ -302,22 +307,13 @@ class TestMomentDomain:
             mgfDerivative_fractional(1.5, prior, method="scipy", t=0.0, log=True)
 
 
-REGISTRY_PARAMS = {
-    "broken power law": {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
-    "gamma": {"alpha": 2.0, "beta": 3.0},
-    "pareto": {"alpha": 2.0, "xi": 1.0},
-    "uniform": {"a": 0.5, "b": 2.0},
-    "heaviside": {"k": 0.5},
-}
-
-
 def test_registry_params_table_covers_every_prior():
     registry.initialize()
 
-    assert set(REGISTRY_PARAMS) == set(registry.list_priors())
+    assert set(PRIOR_PARAMS) == set(registry.list_priors())
 
 
-@pytest.mark.parametrize("name", sorted(REGISTRY_PARAMS))
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_registry_priors_all_declare_a_moment_domain(name):
     """A new prior must not silently inherit an unexamined default.
 
@@ -329,7 +325,7 @@ def test_registry_priors_all_declare_a_moment_domain(name):
     possible value satisfies — it enforced nothing at all.
     """
     registry.initialize()
-    spec = registry.get_prior(name)(REGISTRY_PARAMS[name])
+    spec = registry.get_prior(name)(PRIOR_PARAMS[name])
 
     assert "max_finite_moment" in spec, (
         f"prior '{name}' does not declare max_finite_moment. Work out the "

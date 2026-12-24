@@ -15,14 +15,13 @@ CDF -- and the quantile, interval and sampling methods built on it -- are
 available even though the prior is not a distribution.
 """
 
-import math
-
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 
 from jumufraktiv.logsum import logminus
-from jumufraktiv.registry import make_prior_spec, register_prior
+from jumufraktiv.MGFdictionary.uniformMGF import uniform_cgf_jax
+from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -36,44 +35,41 @@ k = param("k")
 # ============================================================
 
 
-def heaviside_cgf(t_val: float, k_val: float) -> float:
+def heaviside_cgf(t_val, k_val):
     """
-    Numeric CGF for the Heaviside prior.
+    Numeric CGF for the Heaviside prior (vectorised).
 
     Parameters
     ----------
-    t_val : float
-        Evaluation point (must be negative).
+    t_val : float or array-like
+        Evaluation point(s) (must be negative).
     k_val : float
         Threshold parameter.
 
     Returns
     -------
-    float
+    float or numpy.ndarray
         log M(t).
+
+    Raises
+    ------
+    ValueError
+        If any t >= 0.
     """
-    if t_val >= 0:
+    t_arr = np.asarray(t_val, dtype=float)
+    if np.any(t_arr >= 0):
         raise ValueError("t must be negative for Heaviside MGF.")
-    return math.log(-1.0 / t_val) + k_val * t_val
+    out = k_val * t_arr - np.log(-t_arr)
+    return out if out.ndim else float(out)
 
 
-def heaviside_mgf(t_val: float, k_val: float) -> float:
+def heaviside_mgf(t_val, k_val):
     """
-    Numeric MGF for the Heaviside prior.
+    Numeric MGF, the exponential of :func:`heaviside_cgf`.
 
-    Parameters
-    ----------
-    t_val : float
-        Evaluation point (must be negative).
-    k_val : float
-        Threshold parameter.
-
-    Returns
-    -------
-    float
-        M(t).
+    That function documents the arguments.
     """
-    return math.exp(heaviside_cgf(t_val, k_val))
+    return np.exp(heaviside_cgf(t_val, k_val))
 
 
 # ============================================================
@@ -97,30 +93,20 @@ def heaviside_cgf_jax(t_val, k_val):
     JAX array
         log M(t).
     """
-    return jnp.log(-1.0 / t_val) + k_val * t_val
+    return k_val * t_val - jnp.log(-t_val)
 
 
 def heaviside_mgf_jax(t_val, k_val):
     """
-    JAX-compatible MGF for the Heaviside prior.
+    JAX MGF, the exponential of :func:`heaviside_cgf_jax`.
 
-    Parameters
-    ----------
-    t_val : float or JAX array
-        Evaluation point (must be negative).
-    k_val : float
-        Threshold parameter.
-
-    Returns
-    -------
-    JAX array
-        M(t).
+    That function documents the arguments.
     """
     return jnp.exp(heaviside_cgf_jax(t_val, k_val))
 
 
 # ============================================================
-# SciPy PDF / logPDF (not available for improper Heaviside)
+# Numeric density. The prior is improper, so it does not integrate to 1.
 # ============================================================
 
 
@@ -145,7 +131,7 @@ def heaviside_pdf(theta_val, k_val: float):
     # more than one element is ambiguous" for any array longer than one, and
     # both the quadrature integrand and `prior.pdf_func` are handed vectors of
     # theta.
-    return np.where(np.asarray(theta_val) >= k_val, 1.0, 0.0)
+    return np.where(np.asarray(theta_val) >= k_val, 1.0, 0.0)[()]
 
 
 def heaviside_logpdf(theta_val, k_val: float):
@@ -164,14 +150,15 @@ def heaviside_logpdf(theta_val, k_val: float):
     float or numpy.ndarray
         0.0 where theta >= k, else -inf, with the shape of ``theta_val``.
     """
-    return np.where(np.asarray(theta_val) >= k_val, 0.0, -np.inf)
+    return np.where(np.asarray(theta_val) >= k_val, 0.0, -np.inf)[()]
 
 
 # ============================================================
-# Incomplete MGF (lower truncation at u)
+# Incomplete MGF (upper-truncated at u)
 # ============================================================
 #
 #     M(t, u) = int_k^u e^{t x} dx = (e^{t u} - e^{t k}) / t,   u >= k
+#             = M(t) (1 - e^{t (u - k)}),
 #
 # which `post_cdf` and the methods built on it need. The prior is improper, but
 # the truncated integral is finite for every u, and the ratio M(t, u) / M(t)
@@ -183,7 +170,7 @@ def heaviside_logpdf(theta_val, k_val: float):
 
 def heaviside_imgf_symbolic(u_sym):
     """
-    Symbolic expression for the lower-truncated Heaviside MGF.
+    Symbolic expression for the upper-truncated Heaviside MGF.
 
     Parameters
     ----------
@@ -230,12 +217,11 @@ def heaviside_logimgf(t_val, k_val, u_val):
             "so the integral diverges at and above the origin"
         )
 
-    # `t < 0`, so `e^{t k}` is the larger exponential and the numerator's sign
-    # cancels with `t`'s. Below the support `t*u >= t*k`, so `logminus` returns
-    # `-inf` of its own accord: a truncation that captures no mass needs no
-    # mask, only the right ordering.
-    out = logminus(t_arr * k_val, t_arr * u_arr) - np.log(-t_arr)
-
+    # `logminus(0, y)` is log(1 - e^y), and `-inf` where y >= 0, which is
+    # u <= k.
+    out = np.asarray(
+        heaviside_cgf(t_arr, k_val) + logminus(0.0, t_arr * (u_arr - k_val))
+    )
     return out if out.ndim else float(out)
 
 
@@ -245,7 +231,7 @@ def heaviside_imgf(t_val, k_val, u_val):
 
 
 def heaviside_logimgf_jax(t_val, k_val, u_val):
-    """JAX log incomplete MGF, dividing before the log as the CGF does.
+    """JAX log incomplete MGF.
 
     Notes
     -----
@@ -255,8 +241,13 @@ def heaviside_logimgf_jax(t_val, k_val, u_val):
     is the honest answer for a quantity that does not exist, and it propagates
     rather than being mistaken for a number.
     """
-    upper = jnp.maximum(u_val, k_val)
-    return jnp.log((jnp.exp(t_val * upper) - jnp.exp(t_val * k_val)) / t_val)
+    # The uniform integral from k to u, whose derivatives are right near t = 0.
+    # At u = inf that form is infinity minus infinity.
+    bounded = jnp.isfinite(u_val)
+    upper = jnp.where(bounded, jnp.maximum(u_val, k_val), k_val + 1.0)
+    truncated = jnp.log(upper - k_val) + uniform_cgf_jax(t_val, k_val, upper)
+    result = jnp.where(bounded, truncated, heaviside_cgf_jax(t_val, k_val))
+    return jnp.where(t_val < 0.0, result, jnp.nan)
 
 
 def heaviside_imgf_jax(t_val, k_val, u_val):
@@ -271,27 +262,42 @@ def heaviside_imgf_jax(t_val, k_val, u_val):
 
 @register_prior("heaviside")
 def heaviside_factory(params):
-    k_val = float(params["k"])
+    """
+    Build the registry specification for the Heaviside prior.
+
+    Parameters
+    ----------
+    params : dict
+        Must contain ``k``, which is 0 or positive.
+
+    Returns
+    -------
+    dict
+        The specification, as returned by :func:`make_prior_spec`.
+
+    Raises
+    ------
+    ValueError
+        If a hyperparameter is missing, unknown or outside its range.
+    """
+    (k_val,) = read_hyperparameters("heaviside", params, ("k",), positive=False)
+    if k_val < 0.0:
+        raise ValueError(f"Prior 'heaviside': k must be >= 0, got {k_val}.")
 
     # Build symbolic expressions using the global symbols
     mgf_sym = -sp.exp(k * t) / t
-    cgf_sym = sp.log(-1 / t) + k * t
     pdf_sym = sp.Piecewise((1, theta >= k), (0, True))
     imgf_sym = heaviside_imgf_symbolic(u)
-    logimgf_sym = sp.log(imgf_sym)
 
     # Substitute numeric parameter values into the symbolic expressions
     subs_map = {k: k_val}
     mgf_sym = mgf_sym.subs(subs_map)
-    cgf_sym = cgf_sym.subs(subs_map)
     pdf_sym = pdf_sym.subs(subs_map)
     imgf_sym = imgf_sym.subs(subs_map)
-    logimgf_sym = logimgf_sym.subs(subs_map)
 
     # Return the spec using make_prior_spec
     return make_prior_spec(
         mgf_sym=mgf_sym,
-        cgf_sym=cgf_sym,
         pdf_sym=pdf_sym,
         # Improper prior: int_k^inf theta^a dtheta diverges for every a >= 0,
         # including a = 0. Its MGF exists only for t < 0, so no order is
@@ -305,7 +311,6 @@ def heaviside_factory(params):
         mgf_jax=lambda t_val: heaviside_mgf_jax(t_val, k_val),
         cgf_jax=lambda t_val: heaviside_cgf_jax(t_val, k_val),
         imgf_sym=imgf_sym,
-        logimgf_sym=logimgf_sym,
         imgf=lambda t_val, u_val: heaviside_imgf(t_val, k_val, u_val),
         logimgf=lambda t_val, u_val: heaviside_logimgf(t_val, k_val, u_val),
         imgf_jax=lambda t_val, u_val: heaviside_imgf_jax(t_val, k_val, u_val),

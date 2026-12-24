@@ -25,16 +25,9 @@ import warnings
 import numpy as np
 import pytest
 
-from conftest import gamma_mgf_derivative_log
+from conftest import PRIOR_PARAMS, gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
-
-REGISTRY_PARAMS = {
-    "gamma": {"alpha": 2.0, "beta": 3.0},
-    "uniform": {"a": 0.5, "b": 2.0},
-    "pareto": {"alpha": 2.5, "xi": 1.0},
-    "heaviside": {"k": 1.0},
-}
 
 #: Orders spanning both sides of an integer, none of them near enough to one to
 #: trigger the near-integer interpolation path.
@@ -42,7 +35,7 @@ ORDERS = [0.5, 1.5, 1.9, 2.5]
 
 
 def _prior(name):
-    return MGFPrior.from_registry(name, params=REGISTRY_PARAMS[name])
+    return MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 
 
 # ==========================================================================
@@ -96,7 +89,7 @@ def test_a_single_point_and_a_batch_of_one_agree(gamma_prior):
 # ==========================================================================
 # Across the registry, where there is no closed form
 # ==========================================================================
-@pytest.mark.parametrize("prior_name", sorted(REGISTRY_PARAMS))
+@pytest.mark.parametrize("prior_name", sorted(PRIOR_PARAMS))
 def test_all_three_routes_to_one_answer_agree(prior_name):
     """Batch, point-by-point, and batch-under-escalated-warnings must agree.
 
@@ -303,7 +296,7 @@ def test_every_prior_density_accepts_an_array(prior_name=None):
 
     registry.initialize()
     thetas = np.array([0.5, 1.0, 2.0, 5.0])
-    for name, params in REGISTRY_PARAMS.items():
+    for name, params in PRIOR_PARAMS.items():
         prior = MGFPrior.from_registry(name, params=params)
         for func_name in ("pdf_func", "logpdf_func"):
             values = np.asarray(getattr(prior, func_name)(thetas), dtype=float)
@@ -315,7 +308,7 @@ def test_every_prior_density_accepts_an_array(prior_name=None):
 # ==========================================================================
 # A caller-supplied density may be written for scalars
 # ==========================================================================
-# The registry's four priors all take arrays. A density a caller writes need
+# The registry's priors all take arrays. A density a caller writes need
 # not, and the batched integrand hands it a vector. Deciding what to do about
 # that per call site produced two failure modes, both measured:
 #
