@@ -162,6 +162,10 @@ without a deprecation period.
 - `tol` in `post_quantile` is now a tolerance on the logarithm of the smaller tail, so it is relative
   to `min(p, 1 - p)`. It was an absolute tolerance on the CDF. The default is still `1e-8`. Seeded
   draws move by about that amount.
+- **`update` keeps the known parameters of the likelihood and the options of the backend.** Without
+  `scale`, a Poisson update used 1.0 whatever the first posterior was built with. A parameter given
+  as one value per observation is no longer matched by position to new observations: `update` and
+  `post_predictive` ask for the new values.
 - `post_quantile`, `post_interval` and `post_sample` refuse the three JAX `root_method` names, which
   always failed. `lower` or `upper` may be given alone.
 - The root finders raise on a bracket without a sign change and when `maxiter` runs out.

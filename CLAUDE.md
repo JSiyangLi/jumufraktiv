@@ -583,11 +583,6 @@ Settled:
 
 Open. None is scheduled:
 
-- `update` does not carry over the likelihood's known parameters. Without `scale`, a Poisson
-  update uses 1.0. The docstring says so.
-- A known parameter given as one value per observation is reused by position in
-  `post_predictive` when the number of new observations matches, and raises when it does
-  not.
 - A list of length one gives a float from `post_predictive`, and from `post_mgf` where
   `_deriv_is_symbolic` is true. The other methods return an array.
 - Poisson counts need not be whole. `y!` is then `Γ(y+1)`, and the result is not a
