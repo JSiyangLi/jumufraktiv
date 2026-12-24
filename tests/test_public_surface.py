@@ -11,7 +11,7 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
-from canonical import gamma_expressions
+from canonical import PRIOR_PARAMS, gamma_expressions
 from likelihood_reference import KNOWN, PRIORS, log_marginal
 from scipy.stats import gamma
 from sympy.functions.special.error_functions import expint
@@ -39,7 +39,7 @@ def _posterior(gamma_prior, name, **extra):
 # ==========================================================================
 # The posterior predictive must work for every likelihood
 # ==========================================================================
-@pytest.mark.parametrize("prior_name", sorted(PRIORS))
+@pytest.mark.parametrize("prior_name", sorted(PRIOR_PARAMS))
 @pytest.mark.parametrize("name", sorted(KNOWN))
 def test_posterior_predictive_works_for_every_likelihood(prior_name, name):
     """A parameter supplied at construction must not have to be supplied again.
@@ -72,7 +72,7 @@ def test_posterior_predictive_works_for_every_likelihood(prior_name, name):
     assert post.post_predictive(_new(name)) == pytest.approx(expected, abs=1e-10)
 
 
-@pytest.mark.parametrize("prior_name", sorted(PRIORS))
+@pytest.mark.parametrize("prior_name", sorted(PRIOR_PARAMS))
 @pytest.mark.parametrize("name", sorted(KNOWN))
 def test_the_joint_predictive_works_for_every_likelihood(prior_name, name):
     """The `individual=False` route goes through a different function.
@@ -269,9 +269,8 @@ def test_the_documented_workflows_reach_the_top_level():
     """Each name here is one a documented workflow needs.
 
     Registering a prior and discovering what is registered are described in
-    `CLAUDE.md` as the way to extend the package, and both required a deep
-    import into `jumufraktiv.registry` before PR 12. A documented workflow that
-    only works through a private path is not really public.
+    `CLAUDE.md` as the way to extend the package, so both must work without
+    a deep import into `jumufraktiv.registry`.
     """
     import jumufraktiv
 

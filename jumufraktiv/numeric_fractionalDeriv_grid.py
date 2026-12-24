@@ -1,9 +1,8 @@
 """Fixed-grid quadrature for the Liouville--Caputo fractional derivative.
 
-The substitution the package already uses turns the kernel into an integrand
-that decays single-exponentially on the whole real line, and that is precisely
-the class where a plain uniform-grid trapezoid rule converges *geometrically*
-while adaptive Gauss--Kronrod does not.
+The substitution ``z = e^u`` turns the kernel into an integrand that decays
+exponentially on the whole real line. For such an integrand a plain trapezoid
+rule on a uniform grid converges geometrically.
 
 The mathematics
 ---------------
@@ -36,10 +35,10 @@ computed as ``0 x infinity``. Subtracting a function with the same value at
         \\int_{-\\infty}^{\\infty} e^{\\gamma u}
         \\left[ M^{(n+1)}(t - e^u) - M^{(n+1)}(t) e^{-e^u} \\right] du
 
-Two things this buys, neither of them a heuristic. The leading term is already
-the exact ``gamma -> 0`` limit, so the near-integer case is right before the
-integral contributes anything. And the bracket is ``O(z)`` as ``z -> 0``, so the
-left tail decays like ``e^{(gamma+1)u}`` **independently of gamma** -- where the
+This has two effects. The leading term is the exact ``gamma -> 0`` limit, so the
+near-integer case is right before the integral contributes anything. And the
+bracket is ``O(z)`` as ``z -> 0``, so the left tail decays like
+``e^{(gamma+1)u}``, at least as fast as ``e^u`` for every ``gamma``. The
 unsubtracted integrand decays like ``e^{gamma u}`` and therefore needs a
 truncation point that runs away as ``gamma -> 0``.
 
@@ -79,6 +78,7 @@ from jumufraktiv.derivativeDispatch import (
     _term_values,
     mgfDerivative_integer,
 )
+from jumufraktiv.logsum import signed_logsumexp
 from jumufraktiv.symbolic_integerDeriv import integerDeriv_symbolic
 
 #: `math.exp` overflows above this, so `z = e^u` cannot be evaluated past it.
@@ -96,34 +96,6 @@ _FIRST_MAX_U = 8.0
 #: already at machine precision; see `tests/test_fixed_grid_kernel.py`, which
 #: measures the convergence rather than assuming it.
 _NODES_PER_UNIT = 24
-
-
-def _signed_logsumexp(log_abs, sign, axis=0):
-    """Sum signed values given in log space, returning ``(log_abs, sign)``.
-
-    Accumulating in log space is what stops a large derivative order
-    overflowing.
-    """
-    log_abs = np.asarray(log_abs, dtype=float)
-    sign = np.asarray(sign, dtype=float)
-
-    finite = np.isfinite(log_abs)
-    if not np.any(finite):
-        shape = np.delete(np.array(log_abs.shape), axis)
-        return np.full(tuple(shape), -np.inf), np.ones(tuple(shape))
-
-    peak = np.max(np.where(finite, log_abs, -np.inf), axis=axis, keepdims=True)
-    peak = np.where(np.isfinite(peak), peak, 0.0)
-
-    with np.errstate(under="ignore"):
-        terms = sign * np.exp(log_abs - peak)
-    total = np.sum(np.where(finite, terms, 0.0), axis=axis)
-
-    out_sign = np.sign(total)
-    out_sign = np.where(out_sign == 0, 1.0, out_sign)
-    with np.errstate(divide="ignore"):
-        out_log = np.log(np.abs(total)) + np.squeeze(peak, axis=axis)
-    return out_log, out_sign
 
 
 def _length_scale(t_arr, u_arr, log_lead, integer_derivative):
@@ -253,22 +225,13 @@ def fractionalDeriv_grid(
             f"for order {order}."
         )
 
-    # A scalar in must give a scalar out. The dispatcher's other backends do
-    # this, and callers rely on it: `atleast_1d` alone would return a float
-    # result as a one-element array, so a list of scalar calls would come back
-    # as shape (n, 1) instead of (n,) and compare unequal to the batched
-    # answer despite every value agreeing.
-    scalar_input = np.ndim(t_points) == 0 and (
-        u_points is None or np.ndim(u_points) == 0
-    )
-    t_arr = np.atleast_1d(np.asarray(t_points, dtype=float))
-    if u_points is None:
-        u_arr = None
-        batch_shape = t_arr.shape
-    else:
-        u_arr = np.atleast_1d(np.asarray(u_points, dtype=float))
-        t_arr, u_arr = np.broadcast_arrays(t_arr, u_arr)
-        batch_shape = t_arr.shape
+    t_arr, u_arr = np.asarray(t_points, dtype=float), None
+    if u_points is not None:
+        t_arr, u_arr = np.broadcast_arrays(t_arr, np.asarray(u_points, dtype=float))
+        u_arr = np.atleast_1d(u_arr)
+    # A scalar request gets Python numbers back, as from the other backends.
+    scalar = t_arr.ndim == 0
+    t_arr = np.atleast_1d(t_arr)
 
     def integer_derivative(at_t, at_u):
         """`M^{(n+1)}` at the given points, as (log_abs, sign)."""
@@ -306,8 +269,8 @@ def fractionalDeriv_grid(
 
     # ---- The leading term, which is the exact gamma -> 0 limit ----------
     log_lead, sign_lead = integer_derivative(t_arr, u_arr)
-    log_lead = np.asarray(log_lead, dtype=float).reshape(batch_shape)
-    sign_lead = np.asarray(sign_lead, dtype=float).reshape(batch_shape)
+    log_lead = np.asarray(log_lead, dtype=float).reshape(t_arr.shape)
+    sign_lead = np.asarray(sign_lead, dtype=float).reshape(t_arr.shape)
 
     # ---- Fixed grid, with the right endpoint found by decay probing -----
     scale = _length_scale(t_arr, u_arr, log_lead, integer_derivative)
@@ -358,7 +321,7 @@ def fractionalDeriv_grid(
     sign_sub = np.broadcast_to(sign_lead[None, ...], log_sub.shape)
 
     # bracket = M^{(n+1)}(t - s z) - M^{(n+1)}(t) e^{-z}
-    log_bracket, sign_bracket = _signed_logsumexp(
+    log_bracket, sign_bracket = signed_logsumexp(
         np.stack([log_m, np.broadcast_to(log_sub, log_m.shape)]),
         np.stack([sign_m, -np.asarray(sign_sub, dtype=float)]),
         axis=0,
@@ -373,19 +336,19 @@ def fractionalDeriv_grid(
 
     log_terms = log_kernel + log_bracket + log_weights
 
-    log_integral, sign_integral = _signed_logsumexp(log_terms, sign_bracket, axis=0)
+    log_integral, sign_integral = signed_logsumexp(log_terms, sign_bracket, axis=0)
 
     # ---- Combine: s^gamma (leading term + integral / Gamma(gamma)) -----
     log_integral = log_integral - math.lgamma(gamma_val)
 
-    log_total, sign_total = _signed_logsumexp(
+    log_total, sign_total = signed_logsumexp(
         np.stack([log_lead, log_integral]),
         np.stack([sign_lead, sign_integral]),
         axis=0,
     )
 
-    log_total = np.asarray(log_total + gamma_val * np.log(scale)).reshape(batch_shape)
-    sign_total = np.asarray(sign_total).reshape(batch_shape).astype(int)
+    log_total = np.asarray(log_total + gamma_val * np.log(scale)).reshape(t_arr.shape)
+    sign_total = np.asarray(sign_total).reshape(t_arr.shape).astype(int)
 
     # ---- How many digits survive ----------------------------------------
     #
@@ -396,7 +359,7 @@ def fractionalDeriv_grid(
     scale_bracket = np.logaddexp(
         log_rounding_magnitude(shifted, u_shifted, log_m), log_sub
     )
-    log_magnitude, _ = _signed_logsumexp(
+    log_magnitude, _ = signed_logsumexp(
         log_kernel + scale_bracket + log_weights, np.ones_like(log_m), axis=0
     )
     left_of_grid = gamma_val * u_min - math.lgamma(gamma_val + 1.0)
@@ -419,15 +382,10 @@ def fractionalDeriv_grid(
             f"{_MIN_SIGNIFICANT_DIGITS:.0f} this route will report. {advice}"
         )
 
-    if scalar_input:
-        log_total = log_total.reshape(())
-        sign_total = sign_total.reshape(())
-
+    if scalar:
+        log_total, sign_total = float(log_total.item()), int(sign_total.item())
     if log:
-        if scalar_input:
-            return float(log_total), int(sign_total)
         return log_total, sign_total
-
     with np.errstate(over="ignore"):
         value = sign_total * np.exp(log_total)
-    return float(value) if scalar_input else value
+    return float(value) if scalar else value

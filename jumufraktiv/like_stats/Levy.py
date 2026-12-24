@@ -66,7 +66,7 @@ def readyLevy(
     location : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known location parameter(s) μ. If scalar, it is recycled to match
         length of data. If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -87,7 +87,7 @@ def readyLevy(
     # log_c = -(n/2) * log(2π) - (3/2) * Σ log(diff)
     log_c = -n / 2.0 * math.log(2.0 * math.pi) - 1.5 * np.sum(np.log(diff))
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Lévy")
@@ -117,6 +117,11 @@ def eachLevy(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyLevy`.
     """
     diff = _inputs(data, location)
     n = len(diff)

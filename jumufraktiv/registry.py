@@ -43,11 +43,13 @@ def register_prior(name: str):
     callable
         The decorator that registers the factory in `PRIOR_REGISTRY`.
 
-    Example
-    -------
-    >>> @register_prior("gamma")
-    ... def gamma_factory(params):
-    ...     return make_prior_spec(...)
+    Examples
+    --------
+    ::
+
+        @register_prior("my prior")
+        def my_factory(params):
+            return make_prior_spec(...)
     """
 
     def decorator(fn):
@@ -151,25 +153,29 @@ def get_prior(name: str):
     initialize()
 
     if name not in PRIOR_REGISTRY:
-        message = f"Prior '{name}' not found. Available: {sorted(PRIOR_REGISTRY)}"
-
-        # A prior can be absent because its module failed to import rather than
-        # because it does not exist. Saying so turns an unactionable "not found"
-        # into a fixable one (usually: install an optional extra).
-        failed = failed_prior_modules()
-        if failed:
-            details = "; ".join(
-                f"{module} ({type(exc).__name__}: {exc})"
-                for module, exc in sorted(failed.items())
-            )
-            message += (
-                f". Note that {len(failed)} prior module(s) failed to import, so "
-                f"priors they define are missing from that list: {details}"
-            )
-
-        raise KeyError(message)
+        raise KeyError(f"Prior '{name}' not found. {_available_priors()}")
 
     return PRIOR_REGISTRY[name]
+
+
+def _available_priors():
+    """Describe what is registered, for the message of a failed lookup.
+
+    A prior can be absent because its module failed to import rather than
+    because it does not exist, so the modules that failed are named as well.
+    """
+    message = f"Available: {sorted(PRIOR_REGISTRY)}"
+    failed = failed_prior_modules()
+    if failed:
+        details = "; ".join(
+            f"{module} ({type(exc).__name__}: {exc})"
+            for module, exc in sorted(failed.items())
+        )
+        message += (
+            f". Note that {len(failed)} prior module(s) failed to import, so "
+            f"priors they define are missing from that list: {details}"
+        )
+    return message
 
 
 def list_priors():

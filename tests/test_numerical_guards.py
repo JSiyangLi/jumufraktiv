@@ -12,12 +12,7 @@ kernel, so no number that was previously correct moves.
 import numpy as np
 import pytest
 
-from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
-
-#: The canonical test problem is conjugate, so the posterior is exactly
-#: Gamma(ALPHA + sum(y), BETA + n*scale) and scipy gives its quantiles.
-POST_SHAPE = ALPHA + sum(POISSON_DATA)
-POST_RATE = BETA + len(POISSON_DATA) * POISSON_SCALE
+from conftest import POST_RATE, POST_SHAPE
 
 
 @pytest.fixture
@@ -92,19 +87,7 @@ def test_post_density_is_zero_below_the_support(poisson_posterior, theta):
 def test_post_quantile_matches_the_conjugate_quantile_function(
     poisson_posterior, exact, p
 ):
-    """Against the exact quantile function, not against a recorded number.
-
-    Every one of these raised before. The bracket ran from 1e-6, and the
-    incomplete-MGF derivative is not merely small there but *wrong*: measured
-    on this posterior its log comes out as -65.17 where the true value is
-    -110.41, with the computed sign flipped negative, which trips the
-    non-negativity guard in `post_cdf`. So the failure happened during
-    bracketing, before the root finder ran at all.
-
-    The bracket now starts from the posterior's own scale, `(a+1)/b`, which is
-    the right order of magnitude for these quantiles and sits well inside the
-    region where the CDF is trustworthy.
-    """
+    """Against the exact quantile function, not against a recorded number."""
     assert poisson_posterior.post_quantile(p) == pytest.approx(exact.ppf(p), rel=1e-5)
 
 
@@ -117,36 +100,7 @@ def test_post_quantile_inverts_the_cdf(poisson_posterior):
 
 
 def test_post_quantile_agrees_scalar_and_array(poisson_posterior):
-    """A probability must give the same answer alone and in a batch.
-
-    Not a style point. `solve_root`'s "auto" mode tries methods in order and
-    accepts the first that does not raise, but a diverged Newton step returns a
-    non-finite number rather than raising, so it counted as success. That is
-    how `post_quantile(0.025)` returned 7.7e+300 while the same probability
-    inside an array returned 0.5756. `post_quantile` now verifies its root lies
-    in the bracket and falls back to bisection, which cannot fail given a
-    bracket and a monotone CDF.
-
-    **The tolerance here is 1e-6, not 1e-8, and that is deliberate.** A small
-    residual difference survives and is *not* a defect: the two calls get
-    slightly different brackets, because expanding a bracket for three
-    probabilities at once widens it more than for one, and the solver then
-    stops at different points inside the same tolerance. It tracks `tol`
-    exactly, which is what identifies it as convergence rather than error:
-
-    ======  ==================  =================
-    `tol`   scalar-vs-array     scalar vs exact
-    ======  ==================  =================
-    1e-8    4.85e-08            4.83e-08
-    1e-10   1.16e-10            3.28e-10
-    1e-12   5.16e-11            5.16e-11
-    1e-14   9.14e-14            8.79e-14
-    ======  ==================  =================
-
-    So both answers sit within the tolerance the caller asked for, and
-    tightening `tol` tightens the agreement proportionally. Asserting 1e-8
-    equality would be asserting that a 1e-8-tolerance solver is exact.
-    """
+    """A probability must give the same answer alone and in a batch."""
     probabilities = [0.025, 0.5, 0.975]
 
     one_at_a_time = np.array(
@@ -167,11 +121,7 @@ def test_post_interval_brackets_the_requested_mass(poisson_posterior, exact):
 
 
 def test_post_sample_returns_the_requested_size_and_support(poisson_posterior):
-    """Samples must be the right count and inside the support.
-
-    Reproducibility is a separate defect, owned by the public-API PR, and is
-    still recorded as an expected failure.
-    """
+    """Samples must be the right count and inside the support."""
     sample = np.asarray(poisson_posterior.post_sample(16))
 
     assert sample.shape == (16,)
@@ -221,3 +171,21 @@ def test_logminus_keeps_its_scalar_and_array_contract():
     assert np.shape(logminus(np.zeros(3), -1.0)) == (3,)
     assert logminus(0.0, 0.0) == -np.inf
     assert logminus(0.0, 1.0) == -np.inf
+
+
+def test_post_sample_is_reproducible(poisson_posterior):
+    """Two draws under the same seed must agree.
+
+    An integer seed works as well as a `Generator`.
+    """
+    first = poisson_posterior.post_sample(2, rng=np.random.default_rng(0))
+    second = poisson_posterior.post_sample(2, rng=np.random.default_rng(0))
+    assert np.array_equal(first, second)
+
+    assert np.array_equal(
+        poisson_posterior.post_sample(2, rng=0),
+        poisson_posterior.post_sample(2, rng=0),
+    )
+
+    # A method that ignored `rng` and returned a constant would pass the above.
+    assert not np.array_equal(first, poisson_posterior.post_sample(2, rng=1))

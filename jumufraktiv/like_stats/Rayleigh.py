@@ -32,6 +32,14 @@ import sympy as sp
 from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+def _inputs(data):
+    """Read the observations and check them; the result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    if np.any(data_vals <= 0):
+        raise ValueError("data values must be positive for Rayleigh likelihood.")
+    return data_vals
+
+
 @_finite_statistics("Rayleigh")
 def readyRayleigh(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
@@ -51,7 +59,7 @@ def readyRayleigh(
     ----------
     data : pandas DataFrame (1-column), pandas Series, or array-like
         Observed values (must be positive).
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -63,20 +71,15 @@ def readyRayleigh(
     ValueError
         If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _sample(data)
+    data_vals = _inputs(data)
     n = len(data_vals)
-
-    # ---- 2. Check positivity ----
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Rayleigh likelihood.")
 
     # ---- Compute sufficient statistics ----
     a = float(n)
     b = np.sum(data_vals**2) / 2.0
     log_c = np.sum(np.log(data_vals))
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Rayleigh")
@@ -101,12 +104,14 @@ def eachRayleigh(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
-    """
-    data_vals = _sample(data)
-    n = len(data_vals)
 
-    if np.any(data_vals <= 0):
-        raise ValueError("data values must be positive for Rayleigh likelihood.")
+    Raises
+    ------
+    ValueError
+        As :func:`readyRayleigh`.
+    """
+    data_vals = _inputs(data)
+    n = len(data_vals)
 
     a_vals = np.ones(n, dtype=float)
     b_vals = data_vals**2 / 2.0

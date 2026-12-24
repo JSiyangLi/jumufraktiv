@@ -31,6 +31,7 @@ import numpy as np
 from jax.experimental import jet
 
 from jumufraktiv.numeric_integerDeriv_Bell import (
+    _in_batch_shape,
     derivative_from_cgf,
     keep_if_smooth,
     probe_points,
@@ -199,8 +200,4 @@ def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
             order,
         )
 
-    log_abs = log_abs.reshape(t_values.shape)
-    sign = sign.reshape(t_values.shape)
-    if t_values.ndim == 0:
-        return float(log_abs), int(sign)
-    return log_abs, sign
+    return _in_batch_shape(log_abs, sign, t_values.shape)

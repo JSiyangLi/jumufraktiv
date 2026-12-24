@@ -17,9 +17,10 @@ import math
 import mpmath as mp
 import numpy as np
 import pytest
+import sympy as sp
+from canonical import PRIOR_PARAMS, registry_prior
 
-from conftest import PRIOR_PARAMS
-from jumufraktiv import registry
+from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
@@ -67,10 +68,8 @@ DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, mp.mpf(6), mp.mpf(3)
 
 @pytest.fixture(autouse=True)
 def _dps():
-    previous = mp.mp.dps
+    """`tests/conftest.py` puts the precision back."""
     mp.mp.dps = 40
-    yield
-    mp.mp.dps = previous
 
 
 def _integrate(integrand, points, u_value):
@@ -95,7 +94,7 @@ def _exact_posterior_cdf(density, points, u_value):
     return _integrate(weight, points, u_value) / _integrate(weight, points, mp.inf)
 
 
-@pytest.mark.parametrize("name", sorted(PRIORS))
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_every_registry_prior_supplies_an_incomplete_mgf(name):
     """Two of the four did not, and it was recorded as a fact about the prior.
 
@@ -103,17 +102,15 @@ def test_every_registry_prior_supplies_an_incomplete_mgf(name):
     mathematics. For uniform and Heaviside it was a statement about the module:
     both truncated integrals are elementary.
     """
-    registry.initialize()
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 
     assert prior.has_iMGF()
 
 
-@pytest.mark.parametrize("name", sorted(PRIORS))
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 @pytest.mark.parametrize("t_value", [-50.0, -3.0, -0.5, -1e-3])
 def test_the_incomplete_mgf_matches_quadrature(name, t_value):
     """Against the integral written out here, not against the package."""
-    registry.initialize()
     density, points = PRIORS[name]
     low = points[0]
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
@@ -131,7 +128,9 @@ def test_the_incomplete_mgf_matches_quadrature(name, t_value):
 
 
 CDF_CASES = [
-    (name, method) for name in sorted(PRIORS) for method in ("auto", "symbolic", "bell")
+    (name, method)
+    for name in sorted(PRIOR_PARAMS)
+    for method in ("auto", "symbolic", "bell")
 ]
 
 
@@ -143,7 +142,6 @@ def test_the_posterior_cdf_is_available_and_right_for_every_prior(name, method):
     Parametrised over the backend because a prior can supply an incomplete MGF
     that one backend cannot consume, and that is invisible from the default.
     """
-    registry.initialize()
     density, points = PRIORS[name]
     low = points[0]
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
@@ -169,7 +167,6 @@ def test_the_quantile_methods_work_for_the_newly_supported_priors(name):
     finder with its own tolerance, so the comparison is not limited by the
     oracle.
     """
-    registry.initialize()
     density, points = PRIORS[name]
     low, high = points[0], points[-1]
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
@@ -206,7 +203,6 @@ def test_the_uniform_incomplete_mgf_is_flat_above_its_support():
     nowhere else: inside the support the wrong expression is still increasing,
     so it looks plausible.
     """
-    registry.initialize()
     prior = MGFPrior.from_registry("uniform", params={"a": 0.5, "b": 2.0})
 
     at_upper = float(prior.imgf(-1.0, 2.0))
@@ -226,7 +222,6 @@ def test_the_heaviside_incomplete_mgf_refuses_a_non_negative_t():
     divergent integrals, which is the kind of answer that comes back looking
     fine.
     """
-    registry.initialize()
     prior = MGFPrior.from_registry("heaviside", params={"k": 0.5})
 
     with pytest.raises(ValueError, match="only for t < 0"):
@@ -239,7 +234,6 @@ def test_the_heaviside_incomplete_mgf_refuses_a_non_negative_t():
 @pytest.mark.parametrize("name", ["uniform", "heaviside"])
 def test_the_new_incomplete_mgfs_broadcast(name):
     """The tuple-vectorisation principle applies to `(t, u)` here as elsewhere."""
-    registry.initialize()
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 
     t_values = np.array([-2.0, -1.0, -0.5])
@@ -275,8 +269,7 @@ def test_the_incomplete_mgf_is_batched_not_looped(
     Both of these were written with a Python loop over `np.argwhere`, which
     returns correctly shaped answers while doing per-element work in the
     innermost function of the package -- the shape half of the principle
-    without the cost half, which is the failure PR 9 was written against and
-    which no value-based test can see.
+    without the cost half, which no value-based test can see.
 
     Each function rests on one kernel that broadcasts, so a batched
     implementation calls it a fixed number of times whatever the array length.
@@ -331,3 +324,161 @@ def test_the_jax_and_scipy_incomplete_mgfs_agree_at_the_origin():
             assert jax_side == -math.inf
         else:
             assert jax_side == pytest.approx(scipy_side, rel=1e-12)
+
+
+# ==========================================================================
+# The Pareto prior, at a fractional and an integer tail index
+# ==========================================================================
+
+
+#: E[e^{tX} 1{X <= u}] for Pareto(alpha=3, xi=1) at t=-1, u=2, by direct
+#: quadrature of the density at 40 digits.
+PARETO_IMGF_AT_MINUS_ONE = 0.24880390851855957
+
+
+def test_pareto_numeric_incomplete_mgf_is_finite():
+    """`gammaincc(-alpha, z)` is nan, so the value needs another function.
+
+    `scipy.special.gammaincc` is the regularised upper incomplete gamma and needs a
+    positive first argument.
+    """
+    value = registry_prior("pareto", alpha=3.0, xi=1.0).imgf(-1.0, 2.0)
+
+    assert value == pytest.approx(PARETO_IMGF_AT_MINUS_ONE, rel=1e-10)
+
+
+@pytest.mark.parametrize(
+    ("alpha", "t_value", "u_value"),
+    [
+        (0.5, -0.1, 1.5),
+        (2.0, -1.0, 2.0),
+        (3.0, -5.0, 10.0),
+        (5.5, -1.0, 10.0),
+    ],
+)
+def test_pareto_numeric_incomplete_mgf_matches_quadrature(alpha, t_value, u_value):
+    """Against direct quadrature of the density, for a fractional and an integer tail.
+
+    The obvious float64 alternatives fail on one of the two: a downward recurrence on
+    the incomplete gamma divides by zero at integer `alpha`, and `scipy.special.expn`
+    truncates a real order to an integer.
+    """
+
+    def density(theta):
+        return mp.e ** (mp.mpf(t_value) * theta) * mp.mpf(alpha) / theta ** (alpha + 1)
+
+    expected = float(mp.quad(density, [1.0, u_value]))
+    prior = registry_prior("pareto", alpha=alpha, xi=1.0)
+
+    assert prior.imgf(t_value, u_value) == pytest.approx(expected, rel=1e-12)
+
+
+def test_pareto_symbolic_incomplete_mgf_is_correct():
+    """The expression on its own, evaluated by SymPy."""
+    from jumufraktiv.symbols import t as t_sym
+    from jumufraktiv.symbols import u as u_sym
+
+    expr = registry_prior("pareto", alpha=3.0, xi=1.0).imgf_sym.subs(
+        {t_sym: -1.0, u_sym: 2.0}
+    )
+
+    assert float(sp.re(sp.N(expr))) == pytest.approx(
+        PARETO_IMGF_AT_MINUS_ONE, rel=1e-10
+    )
+
+
+def test_pareto_complete_mgf_is_finite():
+    """The complete MGF needs the same incomplete gamma of negative order."""
+    prior = registry_prior("pareto", alpha=3.0, xi=1.0)
+
+    def density(theta):
+        return mp.e ** (-theta) * 3 / theta**4
+
+    expected = float(mp.quad(density, [1, mp.inf]))
+
+    assert prior.mgf(-1.0) == pytest.approx(expected, rel=1e-12)
+    assert prior.cgf(-1.0) == pytest.approx(float(np.log(expected)), rel=1e-12)
+    assert prior.cgf(0.0) == 0.0
+
+
+def test_pareto_jax_incomplete_mgf_refuses_clearly():
+    """JAX cannot express this, and the message says which function is missing.
+
+    It needs `E_{1+alpha}` at real order; `jax.scipy.special` has `expn` at integer
+    order only and `gammaincc` for a positive first argument only.
+    """
+    for method in ("imgf_jax", "logimgf_jax"):
+        with pytest.raises(NotImplementedError, match="integer order only"):
+            getattr(registry_prior("pareto", alpha=3.0, xi=1.0), method)(-1.0, 2.0)
+
+
+def test_pareto_jax_complete_mgf_refuses_clearly():
+    """JAX cannot express the complete MGF either, for the same reason."""
+    for method in ("mgf_jax", "cgf_jax"):
+        with pytest.raises(NotImplementedError, match=r"jax\.scipy\.special"):
+            getattr(registry_prior("pareto", alpha=3.0, xi=1.0), method)(-1.0)
+
+
+@pytest.mark.parametrize("method", ["symbolic", "auto", "expectation"])
+def test_the_backends_the_pareto_refusal_recommends_actually_work(method):
+    """The message names alternatives, so those must work."""
+    prior = registry_prior("pareto", alpha=3.0, xi=1.0)
+
+    def integrand(theta):
+        return theta * mp.e ** (-theta) * 3 / theta**4
+
+    expected = float(mp.log(mp.quad(integrand, [1, 2])))
+    log_abs, sign = mgfDerivative(
+        1, prior, method=method, t=-1.0, u=2.0, complete=False, log=True
+    )
+
+    assert sign == 1
+    assert log_abs == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("order", "cgf_method"), [(0, "auto"), (1, "jet"), (1, "grad")]
+)
+def test_bell_reaches_the_pareto_jax_gap(order, cgf_method):
+    """`bell` needs the JAX function at order 0, or when `cgf_method` asks for it.
+
+    Its symbolic path supplies the derivatives of the incomplete CGF and not its
+    value. The refusal does not recommend `bell` for that reason.
+    """
+    with pytest.raises(NotImplementedError, match="no JAX implementation"):
+        mgfDerivative(
+            order,
+            registry_prior("pareto", alpha=3.0, xi=1.0),
+            method="bell",
+            t=-1.0,
+            u=2.0,
+            complete=False,
+            log=True,
+            cgf_method=cgf_method,
+        )
+
+
+# ==========================================================================
+# The uniform prior's CGF
+# ==========================================================================
+
+
+def test_uniform_cgf_works_below_the_origin():
+    """Below the origin neither factor of `(e^{bt} - e^{at}) / (t (b - a))` is positive.
+
+    The posterior sits at `t = -b`, so this is the range the package works in.
+    """
+    prior = registry_prior("uniform")
+
+    for t_value in (-50.0, -5.0, -1.0, -0.5):
+        reference = float(
+            mp.log(
+                mp.quad(
+                    lambda th, tv=t_value: mp.e ** (mp.mpf(tv) * th) / mp.mpf("1.5"),
+                    [0.5, 2],
+                )
+            )
+        )
+        assert prior.cgf(t_value) == pytest.approx(reference, rel=1e-12)
+
+    assert prior.cgf(0.0) == 0.0

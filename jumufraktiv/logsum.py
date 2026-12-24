@@ -1,3 +1,5 @@
+"""Sums and differences of quantities held as logarithms."""
+
 import math
 
 import numpy as np
@@ -62,3 +64,36 @@ def logminus(x, y):
     if result.shape == ():
         return float(result)
     return result
+
+
+def signed_logsumexp(log_abs, sign, axis=0):
+    """Sum signed values given in log space, without leaving it.
+
+    Parameters
+    ----------
+    log_abs, sign : array-like
+        ``log |x|`` and the sign of each value, in one shape.
+    axis : int, optional
+        Axis to sum over.
+
+    Returns
+    -------
+    log_abs, sign : numpy.ndarray
+        ``log |sum|`` and its sign, with `axis` removed. A sum of zero has sign 1.
+    """
+    log_abs = np.asarray(log_abs, dtype=float)
+    sign = np.asarray(sign, dtype=float)
+
+    finite = np.isfinite(log_abs)
+    peak = np.max(np.where(finite, log_abs, -np.inf), axis=axis, keepdims=True)
+    peak = np.where(np.isfinite(peak), peak, 0.0)
+
+    with np.errstate(under="ignore"):
+        terms = sign * np.exp(log_abs - peak)
+    total = np.sum(np.where(finite, terms, 0.0), axis=axis)
+
+    out_sign = np.sign(total)
+    out_sign = np.where(out_sign == 0, 1.0, out_sign)
+    with np.errstate(divide="ignore"):
+        out_log = np.log(np.abs(total)) + np.squeeze(peak, axis=axis)
+    return out_log, out_sign

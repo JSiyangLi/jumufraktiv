@@ -123,7 +123,7 @@ def _sample(data: Any) -> np.ndarray:
     """
     values = _extract_1d(data)
     if len(values) == 0:
-        raise ValueError("data must be non-empty")
+        raise ValueError("data must be non-empty.")
     return values
 
 
@@ -155,7 +155,7 @@ def _known_parameter(param: Any, n: int, label: str) -> np.ndarray:
         values = np.full(n, values)
     values = _extract_1d(values, label)
     if len(values) != n:
-        raise ValueError(f"{label} must have same length as data or be scalar")
+        raise ValueError(f"{label} must have same length as data or be scalar.")
     return values
 
 

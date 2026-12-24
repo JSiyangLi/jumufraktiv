@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import scipy.stats as st
 import sympy as sp
-from canonical import PRIOR_PARAMS, gamma_expressions
+from canonical import PRIOR_PARAMS, gamma_expressions, registry_prior
 
 from jumufraktiv import root_finding
 from jumufraktiv.MGFDerivative_class import MGFDerivative
@@ -31,12 +31,8 @@ POST_RATE = RATE + len(COUNTS) * EXPOSURE
 EXACT = st.gamma(POST_SHAPE, scale=1.0 / POST_RATE)
 
 
-def _prior(name, **params):
-    return MGFPrior.from_registry(name, params=params)
-
-
 def _gamma_posterior(counts=COUNTS, shape=SHAPE, rate=RATE, scale=EXPOSURE, **kwargs):
-    prior = _prior("gamma", alpha=shape, beta=rate)
+    prior = registry_prior("gamma", alpha=shape, beta=rate)
     return MGFDerivative(prior, counts, likelihood="poisson", scale=scale, **kwargs)
 
 
@@ -82,7 +78,7 @@ def test_linear_evidence_survives_large_counts(count):
 @pytest.mark.parametrize("likelihood", ["poisson", "halfnormal"])
 def test_the_log_argument_of_the_constructor_affects_the_evidence_only(likelihood):
     known = {"scale": EXPOSURE} if likelihood == "poisson" else {}
-    prior = _prior("gamma", alpha=SHAPE, beta=RATE)
+    prior = registry_prior("gamma", alpha=SHAPE, beta=RATE)
     logged, linear = (
         MGFDerivative(prior, COUNTS, likelihood=likelihood, log=log, **known)
         for log in (True, False)
@@ -249,7 +245,9 @@ def test_an_explicit_numerator_method_gives_the_same_central_moments():
 def test_central_moments_of_a_prior_with_bounded_support():
     """The posterior is cut off at 1.4 on its rising side."""
     counts = [3, 4]
-    post = MGFDerivative(_prior("uniform", a=0.6, b=1.4), counts, scale=EXPOSURE)
+    post = MGFDerivative(
+        registry_prior("uniform", a=0.6, b=1.4), counts, scale=EXPOSURE
+    )
     rate = len(counts) * EXPOSURE
     _, exact = _quadrature(lambda x: x**7 * mp.exp(-rate * x), [0.6, 1.0, 1.4])
 
@@ -264,7 +262,7 @@ def test_central_moments_of_a_prior_with_bounded_support():
 def test_central_moments_across_a_jump_in_the_prior_density(total):
     """At a total of 7 the posterior peaks at the jump."""
     g1, g2, start, jump = 0.7, 2.2, 0.4, 1.5
-    prior = _prior("broken power law", gamma1=g1, gamma2=g2, g1=start, g2=jump)
+    prior = registry_prior("broken power law", gamma1=g1, gamma2=g2, g1=start, g2=jump)
     post = MGFDerivative(prior, [total, 0, 0], scale=EXPOSURE)
 
     def density(x):
@@ -283,7 +281,7 @@ def test_central_moments_across_a_jump_in_the_prior_density(total):
 @pytest.mark.parametrize(("alpha", "order"), [(6.5, 2), (4.01, 2), (6.01, 4)])
 def test_central_moments_with_a_power_law_tail(alpha, order, declared):
     """At ``b = 0`` a Pareto prior leaves a Pareto posterior of index alpha - 1."""
-    prior = _prior("pareto", alpha=alpha, xi=1.0)
+    prior = registry_prior("pareto", alpha=alpha, xi=1.0)
     if not declared:
         prior.max_finite_moment = np.inf
     post = MGFDerivative(prior, [0.3], likelihood="laplace", mean=0.3)
@@ -378,7 +376,7 @@ def test_only_a_high_order_warns(recwarn):
 @pytest.mark.parametrize("total", [20, 40, 60])
 def test_the_mgf_does_not_cancel_for_a_uniform_prior(total):
     """Substituting into the differentiated MGF gave 21.7 at 60, for 0.59."""
-    post = MGFDerivative(_prior("uniform", a=0.5, b=2.0), [total])
+    post = MGFDerivative(registry_prior("uniform", a=0.5, b=2.0), [total])
     mp.mp.dps = 30
 
     def integral(rate):
@@ -398,7 +396,7 @@ def test_the_mgf_does_not_cancel_for_a_uniform_prior(total):
 def test_the_mgf_and_density_exist_when_b_is_zero(name, params, density, points):
     """Every observation equals the known mean, so the posterior sits at t = 0."""
     post = MGFDerivative(
-        _prior(name, **params), [1.5, 1.5], likelihood="laplace", mean=1.5
+        registry_prior(name, **params), [1.5, 1.5], likelihood="laplace", mean=1.5
     )
     mass, _ = _quadrature(lambda x: x**2 * density(x), points)
     tilted, _ = _quadrature(lambda x: x**2 * density(x) * mp.exp(-x), points)
@@ -434,7 +432,7 @@ def test_the_jax_backend_returns_numpy_arrays_on_both_scales():
 # ==========================================================================
 def test_the_cdf_is_zero_below_the_support_on_the_symbolic_route():
     """The Pareto expression continues below xi, where it is negative."""
-    prior = _prior("pareto", alpha=2.5, xi=1.2)
+    prior = registry_prior("pareto", alpha=2.5, xi=1.2)
     post = MGFDerivative(prior, [1, 2], method="symbolic")
     mass, _ = _quadrature(lambda x: x**-0.5 * mp.exp(-2 * x), [1.2, 2, 5, 40])
     below, _ = _quadrature(lambda x: x**-0.5 * mp.exp(-2 * x), [1.2, 1.7])
@@ -523,7 +521,10 @@ def test_a_strong_prior_far_from_the_data():
 
 def test_quantiles_of_a_power_law_tail():
     post = MGFDerivative(
-        _prior("pareto", alpha=2.5, xi=1.0), [2.0], likelihood="laplace", mean=2.0
+        registry_prior("pareto", alpha=2.5, xi=1.0),
+        [2.0],
+        likelihood="laplace",
+        mean=2.0,
     )
     p = np.array([0.001, 0.5, 0.999, 1 - 1e-7])
 
@@ -532,7 +533,7 @@ def test_quantiles_of_a_power_law_tail():
 
 def test_quantiles_next_to_the_ends_of_a_bounded_support():
     a, b = 0.5, 2.0
-    post = MGFDerivative(_prior("uniform", a=a, b=b), [1, 2])
+    post = MGFDerivative(registry_prior("uniform", a=a, b=b), [1, 2])
     mass, _ = _quadrature(lambda x: x**3 * mp.exp(-2 * x), [a, b])
 
     low, high = post.post_quantile([1e-4, 1 - 1e-7])
@@ -762,7 +763,9 @@ def test_solve_root_does_not_hide_an_exception(root_method):
 def test_a_nearly_improper_prior_keeps_its_mass_near_zero():
     """Half of Gamma(0.001, 3.001) lies below the smallest float64."""
     post = MGFDerivative(
-        _prior("gamma", alpha=0.001, beta=0.001), [0, 0, 0], likelihood="poisson"
+        registry_prior("gamma", alpha=0.001, beta=0.001),
+        [0, 0, 0],
+        likelihood="poisson",
     )
     exact = st.gamma(0.001, scale=1 / 3.001)
 
@@ -812,7 +815,7 @@ def test_central_moments_see_every_declared_mode():
 )
 def test_quantiles_next_to_the_start_of_the_support(name, params, edge):
     """There ``theta - edge`` is ``p`` over the density at the edge."""
-    prior = _prior(name, **(params or PRIOR_PARAMS[name]))
+    prior = registry_prior(name, **(params or PRIOR_PARAMS[name]))
     post = MGFDerivative(prior, [1, 2, 3], likelihood="poisson")
 
     p = np.array([1e-300, 1e-30, 1e-15, 1e-13])
@@ -841,12 +844,8 @@ def test_no_probability_is_added_at_the_end_of_a_cell():
         np.testing.assert_array_equal(above, table.log_sf[1:])
 
 
-@pytest.mark.parametrize(
-    ("name", "params"), [("uniform", (0.5, 2.0)), ("heaviside", (0.5,))]
-)
-def test_the_symbolic_cdf_within_rounding_of_the_start_of_the_support(name, params):
+@pytest.mark.parametrize("name", ["uniform", "heaviside"])
+def test_the_symbolic_cdf_within_rounding_of_the_start_of_the_support(name):
     """The differentiated incomplete MGF has no correct digit left there."""
-    named = dict(zip(PRIOR_PARAMS[name], params, strict=True))
-    prior = MGFPrior.from_registry(name, params=named)
-    post = MGFDerivative(prior, [1, 2], method="symbolic")
+    post = MGFDerivative(registry_prior(name), [1, 2], method="symbolic")
     assert post.post_cdf(np.nextafter(0.5, 1.0)) == -math.inf

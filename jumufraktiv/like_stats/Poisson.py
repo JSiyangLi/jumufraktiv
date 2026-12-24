@@ -51,9 +51,9 @@ def _inputs(data, scale):
     data_vals = _sample(data)
     scale_vals = _known_parameter(scale, len(data_vals), "scale")
     if np.any(scale_vals <= 0):
-        raise ValueError("scale values must be positive")
+        raise ValueError("scale values must be positive.")
     if np.any(data_vals < 0):
-        raise ValueError("data values must be non-negative")
+        raise ValueError("data values must be non-negative for Poisson likelihood.")
     return data_vals, scale_vals
 
 
@@ -81,6 +81,7 @@ def readyPoisson(
     scale : numeric scalar or 1-column pandas DataFrame/Series/array-like, default 1.0
         Exposure values. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -128,6 +129,11 @@ def eachPoisson(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyPoisson`.
     """
     data_vals, scale_vals = _inputs(data, scale)
 

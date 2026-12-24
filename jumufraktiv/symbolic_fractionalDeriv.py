@@ -54,10 +54,6 @@ def func_timeout(timeout_seconds, func, args=()):
 
     Notes
     -----
-    This is a local stand-in for the identically named PyPI ``func_timeout``
-    package, which is unmaintained and no longer installs on current
-    setuptools.
-
     The worker thread cannot be killed once started, so an overrunning SymPy
     call keeps consuming CPU in the background even after this raises.
 
@@ -190,10 +186,8 @@ def fractionalDeriv_symbolic(
 
     prior_name = getattr(prior, "name", "this prior")
 
-    # The timeout guards a user-supplied prior rather than the registry's own,
-    # which all return from the integral in a fraction of a second.
-    # `sp.integrate` has no bound in general, so an unguarded call is a hang
-    # waiting for a prior nobody has tried.
+    # `sp.integrate` has no time limit in general. The registry's own priors
+    # return in a fraction of a second; the timeout is for a user's prior.
     #
     # It covers the simplify step as well as the integral, and the unevaluated
     # case is rejected BEFORE any simplification is attempted: `sp.simplify`
@@ -202,7 +196,7 @@ def fractionalDeriv_symbolic(
     # takes 0.29 s.
     def _guarded(fn):
         try:
-            return func_timeout(timeout_seconds, fn, args=())
+            return func_timeout(timeout_seconds, fn)
         except FunctionTimedOut:
             raise NotImplementedError(
                 f"Symbolic fractional differentiation of prior '{prior_name}' "

@@ -1,6 +1,6 @@
 """Bayesian inference for the MGF-marginalisable family of likelihoods.
 
-See :file:`README.md` for the method and :file:`CLAUDE.md` for the internals.
+See :file:`README.rst` for the method and :file:`CLAUDE.md` for the internals.
 
 The names below are the supported surface. Three workflows reach for them:
 

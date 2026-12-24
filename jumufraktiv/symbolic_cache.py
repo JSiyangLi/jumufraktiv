@@ -158,15 +158,9 @@ def cached_lambdify(expr, args, probe=None):
         return hit
 
     try:
-        # `scipy` cannot be dropped from `modules`: NumPy alone has no
-        # `lowergamma`, `uppergamma`, `polygamma` or `Ei`, all of which appear
-        # in this package's priors. Nor is it sufficient -- `expint`, which the
-        # Pareto MGF is written with, is in neither, and SymPy compiles it
-        # anyway, so the failure surfaces as a `NameError` on the first call.
-        # `jumufraktiv.special` supplies it, ahead of both so it wins.
-        #
-        # The probe below still runs and still matters: it is what catches the
-        # next such name rather than this one.
+        # NumPy alone has no `lowergamma`, `uppergamma`, `polygamma` or `Ei`, so
+        # `scipy` is needed. Neither has `expint` at a real order, which
+        # `jumufraktiv.special` supplies, ahead of both.
         compiled = sp.lambdify(
             args, expr, modules=[LAMBDIFY_NAMESPACE, "scipy", "numpy"]
         )
@@ -174,10 +168,8 @@ def cached_lambdify(expr, args, probe=None):
             with np.errstate(all="ignore"):
                 compiled(*probe)
     except Exception:
-        # Deliberately broad, and deliberately not an error. The question being
-        # asked is "does a compiled form of this expression work?", and every
-        # answer other than yes means the same thing: use the symbolic path.
-        # Nothing is swallowed -- the exact computation still runs.
+        # Deliberately broad. Whatever stops the compiled form, the caller's
+        # symbolic path still computes the same quantity.
         _LAMBDIFY_CACHE[key] = _UNCOMPILABLE
         return None
 

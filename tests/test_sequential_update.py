@@ -22,6 +22,7 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
+from canonical import registry_prior
 from scipy.stats import gamma, nbinom
 
 from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
@@ -526,3 +527,51 @@ def test_an_update_does_not_keep_the_earlier_posterior(gamma_prior):
 
     assert alive() is None
     assert np.isfinite(second.evidence())
+
+
+@pytest.mark.parametrize("method", ["auto", "symbolic"])
+@pytest.mark.parametrize(
+    ("alpha", "xi", "first", "second"),
+    [
+        (2.0, 1.0, [1, 2, 3], [5, 7]),
+        (2.0, 1.0, [0], [1]),
+        (2.0, 1.5, [1, 2, 3], [5, 7]),
+        (2.0, 2.0, [1, 1, 2], [1, 0]),
+        (3.0, 5.0, [1, 2], [2]),
+        (2.5, 0.8, [40, 55], [38]),
+    ],
+)
+def test_the_pareto_evidence_factorises(method, alpha, xi, first, second):
+    """`p(y1, y2) = p(y1) * p(y2 | y1)`, with each factor checked on its own.
+
+    The updated prior must keep the support of the original one. Mass below
+    `xi` adds to the second evidence, by 6.9e-05 nats in the first case and by
+    over 30 in the second.
+    """
+
+    def log_evidence(data):
+        """Poisson counts at unit exposure, integrated over theta > xi."""
+        order, rate = sum(data), len(data)
+        centre = max(xi, order / rate)
+        with mp.workdps(30):
+            integral = mp.quad(
+                lambda x: x ** (order - alpha - 1) * mp.exp(-rate * x),
+                [xi, xi + 0.5, centre + 1, 2 * centre + 5, mp.inf],
+            )
+            constant = alpha * mp.mpf(xi) ** alpha
+            for y in data:
+                constant /= mp.factorial(y)
+            return mp.log(constant * integral)
+
+    prior = registry_prior("pareto", alpha=alpha, xi=xi)
+    posterior = MGFDerivative(
+        prior, data=first, likelihood="poisson", scale=1.0, method=method
+    )
+    updated = posterior.update(new_data=second, likelihood="poisson", scale=1.0)
+
+    exact_first = log_evidence(first)
+    assert posterior.evidence() == pytest.approx(float(exact_first), abs=1e-9)
+    assert updated.evidence() == pytest.approx(
+        float(log_evidence(first + second) - exact_first), abs=1e-9
+    )
+    assert updated.post_density(0.9 * xi, log=False) == 0.0

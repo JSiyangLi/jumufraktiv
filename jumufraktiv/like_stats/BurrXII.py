@@ -75,7 +75,7 @@ def readyBurrXII(
     known_shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known shape parameter(s) c. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -103,7 +103,7 @@ def readyBurrXII(
         - np.logaddexp(0.0, -c_vals * np.log(data_vals))
     )
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Burr Type XII")
@@ -133,6 +133,11 @@ def eachBurrXII(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyBurrXII`.
     """
     data_vals, c_vals = _inputs(data, known_shape)
     n = len(data_vals)

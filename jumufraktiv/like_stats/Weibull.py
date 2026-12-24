@@ -69,7 +69,7 @@ def readyWeibull(
     rho : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known shape parameter(s) ρ. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -90,7 +90,7 @@ def readyWeibull(
     # log_c = Σ ( log(ρ_i) + (ρ_i-1) log(y_i) )
     log_c = np.sum(np.log(rho_vals) + (rho_vals - 1.0) * np.log(data_vals))
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": float(log_c)}
 
 
 @_finite_statistics("Weibull")
@@ -119,6 +119,11 @@ def eachWeibull(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyWeibull`.
     """
     data_vals, rho_vals = _inputs(data, rho)
     n = len(data_vals)

@@ -82,7 +82,7 @@ def readyDagum(
         Known shape parameter(s). If scalar, recycled; if vector, same length as data.
     s : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Known scale parameter(s). If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -108,7 +108,7 @@ def readyDagum(
     b_stat = np.sum(log_term_inv)
     log_c = np.sum(np.log(r_vals) - np.log(data_vals) - log_term)
 
-    return {"a": a_stat, "b": b_stat, "log_c": log_c}
+    return {"a": a_stat, "b": float(b_stat), "log_c": float(log_c)}
 
 
 @_finite_statistics("Dagum")
@@ -140,6 +140,11 @@ def eachDagum(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyDagum`.
     """
     data_vals, r_vals, s_vals = _inputs(data, r, s)
     n = len(data_vals)

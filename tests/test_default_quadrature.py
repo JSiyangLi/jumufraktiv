@@ -15,6 +15,7 @@ import math
 import mpmath as mp
 import numpy as np
 import pytest
+from canonical import registry_prior
 from scipy import special
 from scipy.stats import norm
 
@@ -88,13 +89,9 @@ def _exact(name, params, order, t, u=mp.inf):
         return float(mp.log(total))
 
 
-def _registry(name, **params):
-    return MGFPrior.from_registry(name, params=params)
-
-
 def _undeclared(name, **params):
     """The same prior with its support and breakpoints withheld."""
-    prior = _registry(name, **params)
+    prior = registry_prior(name, **params)
     prior.support, prior.breakpoints = None, ()
     return prior
 
@@ -111,7 +108,7 @@ def _custom(log_density, **declared):
 def test_a_narrow_support_is_integrated(ends, order):
     """Its width in ``log(theta)`` is below the spacing of any affordable scan."""
     params = {"a": ends[0], "b": ends[1]}
-    log_abs, sign = expectationDeriv(order, _registry("uniform", **params), t=-2.0)
+    log_abs, sign = expectationDeriv(order, registry_prior("uniform", **params), t=-2.0)
 
     assert sign == 1
     assert log_abs == pytest.approx(
@@ -123,7 +120,7 @@ def test_a_posterior_on_a_narrow_support_is_usable():
     """Evidence, moment and CDF, from Uniform(1.1, 1.5) and Poisson counts."""
     params = {"a": 1.1, "b": 1.5}
     posterior = MGFDerivative(
-        _registry("uniform", **params), data=[1, 2, 1], likelihood="poisson"
+        registry_prior("uniform", **params), data=[1, 2, 1], likelihood="poisson"
     )
     log_evidence = _exact("uniform", params, 4, -3.0)
 
@@ -151,7 +148,7 @@ def test_a_posterior_on_a_narrow_support_is_usable():
 def test_the_unit_of_theta_does_not_matter(name, params):
     """Rates in physical units can be far from 1 in either direction."""
     t = -1.0 / params.get("xi", params.get("g1", params.get("b")))
-    log_abs, _ = expectationDeriv(1, _registry(name, **params), t=t)
+    log_abs, _ = expectationDeriv(1, registry_prior(name, **params), t=t)
 
     assert log_abs == pytest.approx(_exact(name, params, 1, t), abs=1e-11)
 
@@ -163,7 +160,7 @@ def test_a_vague_gamma_prior_keeps_its_mass_near_zero(alpha, beta):
 
     At ``alpha = 0.001`` half of the mass lies below ``theta = 1e-290``.
     """
-    prior = _registry("gamma", alpha=alpha, beta=beta)
+    prior = registry_prior("gamma", alpha=alpha, beta=beta)
     log_abs, _ = expectationDeriv(0, prior, t=-1.7)
 
     assert log_abs == pytest.approx(-alpha * math.log1p(1.7 / beta), abs=1e-11)
@@ -202,7 +199,7 @@ def test_finding_no_mass_raises(log_density):
 @pytest.mark.parametrize("t", [-1e-6, -1e-12, -1e-15, -1e-20, -1e-30])
 def test_a_heavy_tail_is_complete_close_to_the_origin(t):
     """``int_1^inf e^{t theta} / theta dtheta = E_1(-t)`` for Pareto(1, 1)."""
-    log_abs, _ = expectationDeriv(1, _registry("pareto", alpha=1.0, xi=1.0), t=t)
+    log_abs, _ = expectationDeriv(1, registry_prior("pareto", alpha=1.0, xi=1.0), t=t)
 
     assert log_abs == pytest.approx(float(mp.log(mp.e1(-t))), abs=1e-11)
 
@@ -214,7 +211,7 @@ def test_a_heavy_tail_is_complete_close_to_the_origin(t):
 def test_the_origin_is_approached_continuously(alpha, order, t):
     """Round-off in ``b(y)`` puts ``t`` here where the exact value is 0."""
     params = {"alpha": alpha, "xi": 1.0}
-    log_abs, _ = expectationDeriv(order, _registry("pareto", **params), t=t)
+    log_abs, _ = expectationDeriv(order, registry_prior("pareto", **params), t=t)
 
     assert log_abs == pytest.approx(_exact("pareto", params, order, t), abs=2e-11)
 
@@ -224,7 +221,7 @@ def test_the_origin_is_approached_continuously(alpha, order, t):
 def test_an_order_next_to_the_moment_bound(alpha, gap):
     """The integrand is flat over 600 e-folds and the density underflows."""
     order = alpha * (1.0 - gap)
-    prior = _registry("pareto", alpha=alpha, xi=0.222)
+    prior = registry_prior("pareto", alpha=alpha, xi=0.222)
     log_abs, _ = expectationDeriv(order, prior, t=0.0)
 
     exact = math.log(alpha / (alpha - order)) + order * math.log(0.222)
@@ -264,7 +261,9 @@ def test_an_undeclared_divergence_raises():
 def test_the_jump_of_the_broken_power_law_is_resolved(rate):
     params = {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5}
     orders = np.arange(13.0)
-    log_abs, _ = expectationDeriv(orders, _registry(BROKEN, **params), t=-float(rate))
+    log_abs, _ = expectationDeriv(
+        orders, registry_prior(BROKEN, **params), t=-float(rate)
+    )
 
     exact = [_exact(BROKEN, params, order, -rate) for order in orders]
     assert log_abs == pytest.approx(np.array(exact), abs=1e-12)
@@ -285,7 +284,7 @@ def test_the_jump_of_the_broken_power_law_is_resolved(rate):
 def test_a_jump_is_not_stepped_over(values, order, t, declared):
     """Without the declaration the subdivision has to notice the jump itself."""
     params = dict(zip(("gamma1", "gamma2", "g1", "g2"), values, strict=True))
-    prior = (_registry if declared else _undeclared)(BROKEN, **params)
+    prior = (registry_prior if declared else _undeclared)(BROKEN, **params)
 
     assert expectationDeriv(order, prior, t=t)[0] == pytest.approx(
         _exact(BROKEN, params, order, t), abs=1e-12 if declared else 1e-9
@@ -357,7 +356,7 @@ def test_a_declared_mode_is_found_however_narrow(order, t, breakpoints):
 )
 def test_unlike_points_do_not_hide_each_other(name, params, orders, t):
     """Rates that differ by 1e9 give integrands that share no scale."""
-    prior = _registry(name, **params)
+    prior = registry_prior(name, **params)
     batch, _ = expectationDeriv(np.array(orders), prior, t=np.array(t))
     singly = [
         expectationDeriv(a, prior, t=x)[0] for a, x in zip(orders, t, strict=True)
@@ -372,7 +371,7 @@ def test_a_request_larger_than_one_block_keeps_its_order():
     """Large requests are split to bound their memory."""
     rates = np.geomspace(1e-2, 1e2, 700)
     log_abs, _ = expectationDeriv(
-        2.5, _registry("gamma", alpha=2.0, beta=3.0), t=-rates
+        2.5, registry_prior("gamma", alpha=2.0, beta=3.0), t=-rates
     )
 
     exact = math.lgamma(4.5) + 2.0 * math.log(3.0) - 4.5 * np.log(3.0 + rates)
@@ -387,7 +386,7 @@ def test_a_truncation_far_below_the_peak_keeps_its_value(u):
     """At order 100 the CDF falls to ``e^-9400`` and its log stays finite."""
     params = {"alpha": 2.0, "beta": 3.0}
     log_abs, _ = expectationDeriv(
-        100, _registry("gamma", **params), t=-1.0, u=u, complete=False
+        100, registry_prior("gamma", **params), t=-1.0, u=u, complete=False
     )
 
     assert log_abs == pytest.approx(_exact("gamma", params, 100, -1.0, u=u), rel=1e-12)
@@ -397,7 +396,7 @@ def test_a_truncation_can_cut_either_piece_of_a_broken_support():
     params = {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5}
     points = np.array([0.4001, 1.0, 1.5, 1.50001, 4.0, 60.0])
     log_abs, _ = expectationDeriv(
-        3.5, _registry(BROKEN, **params), t=-1.2, u=points, complete=False
+        3.5, registry_prior(BROKEN, **params), t=-1.2, u=points, complete=False
     )
 
     exact = [_exact(BROKEN, params, 3.5, -1.2, u=u) for u in points]
@@ -416,7 +415,7 @@ def test_a_truncation_can_cut_either_piece_of_a_broken_support():
 )
 def test_the_ends_of_the_truncation(name, params, lower):
     """Nothing lies at or below the support, and ``inf`` truncates nothing."""
-    prior = _registry(name, **params)
+    prior = registry_prior(name, **params)
     points = [-np.inf, -1.0, lower, np.inf]
     log_abs, _ = expectationDeriv(1.5, prior, t=-1.0, u=points, complete=False)
     plain = expectationDeriv(1.5, prior, t=-1.0, u=points, complete=False, log=False)
@@ -465,7 +464,7 @@ def test_an_unusable_argument_is_refused(gamma_prior, request_, message):
 )
 def test_a_point_past_the_mgf_is_refused(name, params, t):
     """The integral diverges there, and a truncated one does not."""
-    prior = _registry(name, **params)
+    prior = registry_prior(name, **params)
 
     with pytest.raises(ValueError, match="its MGF is finite only for"):
         expectationDeriv(1.5, prior, t=np.array([-1.0, t]))
@@ -476,7 +475,7 @@ def test_a_point_past_the_mgf_is_refused(name, params, t):
 
 def test_a_missing_moment_is_refused_at_the_origin_only():
     """``E[Theta^a]`` exists for ``a < alpha``, and any order at ``t < 0``."""
-    prior = _registry("pareto", alpha=2.5, xi=1.3)
+    prior = registry_prior("pareto", alpha=2.5, xi=1.3)
 
     with pytest.raises(ValueError, match=r"E\[Theta\^a\] is finite only for orders"):
         expectationDeriv([1.0, 2.5], prior, t=0.0)
@@ -486,7 +485,7 @@ def test_a_missing_moment_is_refused_at_the_origin_only():
 def test_a_point_just_below_the_mgf_bound_is_answered():
     """The mass sits at ``theta`` near ``3 / (beta - t)``."""
     log_abs, _ = expectationDeriv(
-        1, _registry("gamma", alpha=2.0, beta=3.0), t=3.0 - 2.0**-20
+        1, registry_prior("gamma", alpha=2.0, beta=3.0), t=3.0 - 2.0**-20
     )
 
     exact = math.log(2.0) + 2.0 * math.log(3.0) + 60.0 * math.log(2.0)
@@ -538,7 +537,7 @@ def test_large_parameters_are_answered_to_rounding(alpha, order):
     no reason to refuse.
     """
     log_abs, _ = expectationDeriv(
-        order, _registry("gamma", alpha=alpha, beta=2.5), t=-1
+        order, registry_prior("gamma", alpha=alpha, beta=2.5), t=-1
     )
     with mp.workdps(40):
         shape = mp.mpf(alpha) + mp.mpf(order)
@@ -555,7 +554,7 @@ def test_large_parameters_are_answered_to_rounding(alpha, order):
 
 def test_an_integrand_lost_in_rounding_is_refused():
     with pytest.raises(RuntimeError, match="cannot be resolved in float64"):
-        expectationDeriv(1e15, _registry("gamma", alpha=2.0, beta=1.0), t=-1.0)
+        expectationDeriv(1e15, registry_prior("gamma", alpha=2.0, beta=1.0), t=-1.0)
 
 
 def test_a_looser_tolerance_costs_less():
@@ -654,7 +653,7 @@ def test_every_registry_prior_declares_its_support():
 @pytest.mark.parametrize("name", sorted(REGISTRY_CASES))
 def test_the_declared_support_is_where_the_density_is(name):
     params, support, breakpoints = REGISTRY_CASES[name]
-    prior = _registry(name, **params)
+    prior = registry_prior(name, **params)
 
     assert prior.support == support
     assert prior.breakpoints == breakpoints
@@ -764,7 +763,7 @@ def test_a_raw_density_that_underflows_early_is_refused(k, b, order):
     with pytest.raises(RuntimeError, match="logpdf_func"):
         expectationDeriv(order, prior, t=-b)
 
-    exact = _registry("gamma", alpha=float(k), beta=b)
+    exact = registry_prior("gamma", alpha=float(k), beta=b)
     log_abs, _ = expectationDeriv(order, exact, t=-b)
     params = {"alpha": k, "beta": b}
     assert log_abs == pytest.approx(_exact("gamma", params, order, -b), rel=1e-12)
@@ -775,7 +774,7 @@ def test_a_window_wider_than_the_exponential_function():
     params = {"alpha": 0.0063840296, "xi": 2.327e-257}
     order, t = 0.00114705, -9.4617e-268
 
-    log_abs, _ = expectationDeriv(order, _registry("pareto", **params), t=t)
+    log_abs, _ = expectationDeriv(order, registry_prior("pareto", **params), t=t)
 
     with mp.workdps(40):
         rate, alpha = -mp.mpf(t) * mp.mpf(params["xi"]), mp.mpf(params["alpha"])
@@ -786,7 +785,7 @@ def test_a_window_wider_than_the_exponential_function():
 
 
 def test_a_truncated_peak_too_narrow_for_float64_is_refused():
-    prior = _registry("pareto", alpha=0.0026492, xi=5.628e14)
+    prior = registry_prior("pareto", alpha=0.0026492, xi=5.628e14)
     with pytest.raises(ValueError, match="No mass"):
         expectationDeriv(0.00816, prior, t=-63772.6, u=5.62802e14, complete=False)
 
@@ -794,7 +793,7 @@ def test_a_truncated_peak_too_narrow_for_float64_is_refused():
 def test_a_piece_without_mass_does_not_set_the_tolerance():
     """At ``g2`` the exponent is 1e13 and rounds by more than the peak is wide."""
     params = {"gamma1": 0.7, "gamma2": 2.2, "g1": 1.0, "g2": 1000.0}
-    prior = _registry(BROKEN, **params)
+    prior = registry_prior(BROKEN, **params)
 
     log_abs, _ = expectationDeriv(0, prior, t=-1e10)
 

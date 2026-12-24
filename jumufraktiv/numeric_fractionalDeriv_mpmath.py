@@ -19,6 +19,7 @@ Arithmetic is performed with the precision given by the `dps` argument. The
 caller's own `mpmath.mp.dps` is left alone.
 """
 
+import functools
 import math
 import warnings
 
@@ -190,27 +191,22 @@ def fractionalDeriv_numeric_mpmath_tan(
     if order <= 0:
         raise ValueError("Fractional order must be positive.")
 
+    integer_derivative = functools.partial(
+        mgfDerivative_integer,
+        prior=prior,
+        method=method,
+        simplify=simplify,
+        complete=complete,
+        log=True,
+        _intermediate=True,
+    )
+
     # ---- Scalar helper for a single evaluation point (t_val, u_val) ----
     def _scalar_eval(t_val, u_val):
         # Integer order
         if order == int(order):
-            log_abs, sign = mgfDerivative_integer(
-                order=int(order),
-                prior=prior,
-                method=method,
-                t=t_val,
-                simplify=simplify,
-                log=True,
-                complete=complete,
-                u=u_val,
-                _intermediate=True,
-            )
-            if return_log:
-                return log_abs, sign
-            else:
-                if log_abs == -float("inf"):
-                    return 0.0
-                return sign * float(exp(mpf(log_abs)))
+            log_abs, sign = integer_derivative(int(order), t=t_val, u=u_val)
+            return (log_abs, sign) if return_log else sign * float(exp(mpf(log_abs)))
 
         n = int(mp.floor(order))
         gamma_val = mpf((n + 1) - order)
@@ -221,17 +217,7 @@ def fractionalDeriv_numeric_mpmath_tan(
                 u_var = max_u * tan_theta
                 z = exp(u_var)
                 y = t_val - z
-                log_abs, sign = mgfDerivative_integer(
-                    order=n + 1,
-                    prior=prior,
-                    method=method,
-                    t=float(y),
-                    simplify=simplify,
-                    log=True,
-                    complete=complete,
-                    u=u_val,
-                    _intermediate=True,
-                )
+                log_abs, sign = integer_derivative(n + 1, t=float(y), u=u_val)
                 _check_node(log_abs, method)
                 if log_abs == -math.inf:
                     return mpf(0.0)
@@ -420,29 +406,23 @@ def fractionalDeriv_numeric_mpmath(
             stacklevel=2,
         )
 
+    integer_derivative = functools.partial(
+        mgfDerivative_integer,
+        prior=prior,
+        method=method,
+        simplify=simplify,
+        complete=complete,
+        log=True,
+        _intermediate=True,
+    )
+
     # ---- Scalar helper for a single evaluation point (t_val, u_val) ----
     def _scalar_eval(t_val, u_val):
-        # ---- 1. Integer order ----
+        # Integer order
         if order == int(order):
-            log_abs, sign = mgfDerivative_integer(
-                order=int(order),
-                prior=prior,
-                method=method,
-                t=t_val,
-                simplify=simplify,
-                log=True,
-                complete=complete,
-                u=u_val,
-                _intermediate=True,
-            )
-            if return_log:
-                return log_abs, sign
-            else:
-                if log_abs == -float("inf"):
-                    return 0.0
-                return sign * float(exp(mpf(log_abs)))
+            log_abs, sign = integer_derivative(int(order), t=t_val, u=u_val)
+            return (log_abs, sign) if return_log else sign * float(exp(mpf(log_abs)))
 
-        # ---- 2. Adaptive range method ----
         n = int(mp.floor(order))
         gamma_val = mpf((n + 1) - order)
 
@@ -472,17 +452,7 @@ def fractionalDeriv_numeric_mpmath(
                     return mpf(0.0)
                 return exp(gamma_val * u_var) * value
 
-            log_abs, sign = mgfDerivative_integer(
-                order=n + 1,
-                prior=prior,
-                method=method,
-                t=float(y),
-                simplify=simplify,
-                complete=complete,
-                log=True,
-                u=u_val,
-                _intermediate=True,
-            )
+            log_abs, sign = integer_derivative(n + 1, t=float(y), u=u_val)
             _check_node(log_abs, method)
             if log_abs == -math.inf:
                 return mpf(0.0)

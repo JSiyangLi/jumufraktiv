@@ -160,7 +160,7 @@ def test_posterior_predictive_agrees_with_point_by_point(gamma_prior, n):
 
 
 # ==========================================================================
-# Batching over orders (PR 14c)
+# Batching over orders
 # ==========================================================================
 def test_an_array_of_orders_is_one_quadrature_not_one_per_order():
     """The cost claim, asserted structurally rather than by wall clock.
@@ -176,11 +176,9 @@ def test_an_array_of_orders_is_one_quadrature_not_one_per_order():
     """
     import warnings
 
-    from jumufraktiv import registry
     from jumufraktiv.derivativeDispatch import mgfDerivative
     from jumufraktiv.MGFPrior_class import MGFPrior
 
-    registry.initialize()
     prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
 
     calls = {"n": 0}
@@ -227,11 +225,9 @@ def test_batched_orders_agree_with_the_closed_form(t_value):
 
     import mpmath as mp
 
-    from jumufraktiv import registry
     from jumufraktiv.derivativeDispatch import mgfDerivative
     from jumufraktiv.MGFPrior_class import MGFPrior
 
-    registry.initialize()
     alpha, beta = 2.0, 3.0
     prior = MGFPrior.from_registry("gamma", params={"alpha": alpha, "beta": beta})
 
@@ -269,11 +265,9 @@ def test_a_mixed_integer_and_fractional_array_is_still_one_call():
     """
     import warnings
 
-    from jumufraktiv import registry
     from jumufraktiv.derivativeDispatch import mgfDerivative
     from jumufraktiv.MGFPrior_class import MGFPrior
 
-    registry.initialize()
     prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
 
     mixed = np.array([1.0, 1.5, 2.0, 2.5])

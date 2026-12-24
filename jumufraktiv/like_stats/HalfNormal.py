@@ -27,6 +27,14 @@ import sympy as sp
 from jumufraktiv.like_stats._common import _finite_statistics, _sample
 
 
+def _inputs(data):
+    """Read the observations and check them; the result has shape ``(n,)``."""
+    data_vals = _sample(data)
+    if np.any(data_vals < 0):
+        raise ValueError("data values must be non-negative for Half-Normal likelihood.")
+    return data_vals
+
+
 @_finite_statistics("Half-Normal")
 def readyHalfNormal(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
@@ -46,7 +54,7 @@ def readyHalfNormal(
     ----------
     data : pandas DataFrame (1-column), pandas Series, or array-like
         Observed values (must be non-negative).
-    **kwargs : additional arguments (ignored, for compatibility).
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
@@ -56,22 +64,17 @@ def readyHalfNormal(
     Raises
     ------
     ValueError
-        If data contains negative values.
+        If inputs are incompatible or contain invalid values.
     """
-    # ---- 1. Extract data as 1D array ----
-    data_vals = _sample(data)
+    data_vals = _inputs(data)
     n = len(data_vals)
-
-    # ---- 2. Check non-negativity ----
-    if np.any(data_vals < 0):
-        raise ValueError("data values must be non-negative for Half-Normal likelihood.")
 
     # ---- Compute sufficient statistics ----
     a = n / 2.0
     b = np.sum(data_vals**2) / 2.0
     log_c = n / 2.0 * (math.log(2.0) - math.log(math.pi))
 
-    return {"a": a, "b": b, "log_c": log_c}
+    return {"a": a, "b": float(b), "log_c": log_c}
 
 
 @_finite_statistics("Half-Normal")
@@ -96,12 +99,14 @@ def eachHalfNormal(
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
-    """
-    data_vals = _sample(data)
-    n = len(data_vals)
 
-    if np.any(data_vals < 0):
-        raise ValueError("data values must be non-negative for Half-Normal likelihood.")
+    Raises
+    ------
+    ValueError
+        As :func:`readyHalfNormal`.
+    """
+    data_vals = _inputs(data)
+    n = len(data_vals)
 
     a_vals = np.full(n, 0.5)
     b_vals = data_vals**2 / 2.0

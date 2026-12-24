@@ -46,11 +46,9 @@ def _inputs(data, shape):
     data_vals = _sample(data)
     shape_vals = _known_parameter(shape, len(data_vals), "shape")
     if np.any(shape_vals <= 0):
-        raise ValueError("shape values must be positive")
+        raise ValueError("shape values must be positive.")
     if np.any(data_vals <= 0):
-        raise ValueError(
-            "data values must be positive (Gamma likelihood requires y > 0)"
-        )
+        raise ValueError("data values must be positive for Gamma likelihood.")
     return data_vals, shape_vals
 
 
@@ -79,11 +77,17 @@ def readyGamma(
         Observed values (must be positive).
     shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Shape parameters α_i. If scalar, recycled; if vector, same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
     dict
         Keys: 'a', 'b', 'log_c'.
+
+    Raises
+    ------
+    ValueError
+        If inputs are incompatible or contain invalid values.
     """
     data_vals, shape_vals = _inputs(data, shape)
 
@@ -116,11 +120,17 @@ def eachGamma(
     shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
         Shape parameters α_i. If scalar, it is recycled to match length of data.
         If vector, must have same length as data.
+    **kwargs : additional arguments (ignored).
 
     Returns
     -------
     dict
         Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+
+    Raises
+    ------
+    ValueError
+        As :func:`readyGamma`.
     """
     data_vals, shape_vals = _inputs(data, shape)
 
