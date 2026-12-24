@@ -43,6 +43,7 @@ from jumufraktiv.derivativeDispatch import (
     mgfDerivative,
     resolve_backend,
 )
+from jumufraktiv.like_stats._common import _extract_1d
 from jumufraktiv.like_stats.BurrXII import cBurrXII, eachBurrXII, readyBurrXII
 from jumufraktiv.like_stats.Dagum import cDagum, eachDagum, readyDagum
 from jumufraktiv.like_stats.Gamma import cGamma, eachGamma, readyGamma
@@ -186,7 +187,7 @@ def _likelihood_kwargs(ready_func) -> frozenset:
     )
 
 
-def _split_kwargs(kwargs, ready_func, likelihood):
+def _split_kwargs(kwargs, ready_func, likelihood, caller="MGFDerivative"):
     """Route keyword arguments to the likelihood or the derivative layer.
 
     Parameters
@@ -197,6 +198,8 @@ def _split_kwargs(kwargs, ready_func, likelihood):
         The chosen likelihood's ``ready`` function.
     likelihood : str
         Name of the chosen likelihood, used in the error message.
+    caller : str, optional
+        Name of the class being constructed, used in the error message.
 
     Returns
     -------
@@ -224,9 +227,7 @@ def _split_kwargs(kwargs, ready_func, likelihood):
 
     unknown = set(kwargs) - accepted - DERIVATIVE_KWARGS
     if unknown:
-        raise TypeError(
-            _unknown_kwargs_message(unknown, accepted, likelihood, "MGFDerivative")
-        )
+        raise TypeError(_unknown_kwargs_message(unknown, accepted, likelihood, caller))
 
     return likelihood_kwargs, derivative_kwargs
 
@@ -271,6 +272,24 @@ def _unknown_kwargs_message(
     if derivative_options:
         message += f" Derivative options are: {', '.join(sorted(derivative_options))}."
     return message
+
+
+def _checked_parameter_scale(value) -> float | np.ndarray:
+    """Return a scale as a float or a 1-D float array, refusing a bad one."""
+    scalar = np.ndim(value) == 0
+    out = _extract_1d([value] if scalar else value, "parameter_scale")
+    if np.any(out <= 0.0):
+        raise ValueError("parameter_scale values must be positive")
+    return float(out[0]) if scalar else out
+
+
+def _check_scale_length(parameter_scale: float | np.ndarray, n: int) -> None:
+    """Refuse an array of scales that does not match `n` observations."""
+    if np.ndim(parameter_scale) and len(parameter_scale) != n:
+        raise ValueError(
+            f"parameter_scale must be a scalar or have one entry per "
+            f"observation: got {len(parameter_scale)} for {n} observation(s)"
+        )
 
 
 # ============================================================
@@ -528,6 +547,12 @@ class MGFDerivative:
         Derivative backend method.
     simplify : bool
         Whether to simplify symbolic expressions.
+    parameter_scale : float or numpy.ndarray
+        Known positive multiple of `theta` that is each observation's own
+        parameter: observation `i` has the likelihood evaluated at
+        `parameter_scale[i] * theta`. A scalar applies to every observation.
+        In a regression this carries the covariates and exposures, for example
+        `E_i * exp(x_i @ beta)` for Poisson counts with a log link. Default 1.
 
     Notes
     -----
@@ -549,6 +574,13 @@ class MGFDerivative:
     >>> # posterior is exactly Gamma(8, 6).
     >>> print(f"{deriv.post_cdf(1.0, log=False):.6f}")
     0.256020
+
+    >>> # Three counts whose rates are 0.5, 1 and 2 times a shared theta. The
+    >>> # posterior is Gamma(2 + 6, 3 + 3.5), with mean 8 / 6.5.
+    >>> scaled = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson",
+    ...                        parameter_scale=[0.5, 1.0, 2.0])
+    >>> print(f"{scaled.post_raw_moment(1, log=False):.6f}")
+    1.230769
     """
 
     def __init__(
@@ -559,6 +591,7 @@ class MGFDerivative:
         method="auto",
         simplify=False,
         log=True,
+        parameter_scale=1.0,
         **kwargs,
     ):
         """
@@ -603,7 +636,10 @@ class MGFDerivative:
         for name, value in self._ready_kwargs.items():
             if isinstance(value, np.ndarray):
                 self._ready_kwargs[name] = value.copy()
-        stats = self.ready_func(data, **self._ready_kwargs)
+        self.parameter_scale = _checked_parameter_scale(parameter_scale)
+        stats = self._likelihood_statistics(
+            data, self.parameter_scale, self._ready_kwargs
+        )
         self.a = stats["a"]
         self.b = stats["b"]
         self.log_c = stats["log_c"]
@@ -682,6 +718,58 @@ class MGFDerivative:
                 "Pass the values for the new observations."
             )
         return merged
+
+    def _likelihood_statistics(
+        self,
+        data,
+        parameter_scale: float | np.ndarray,
+        known: dict,
+        aggregate: bool = True,
+    ) -> dict:
+        """The statistics `a`, `b` and `log_c` of `data` as functions of `theta`.
+
+        Substituting `s_i * theta` for the likelihood's own parameter gives
+
+            c_i (s_i theta)^{a_i} e^{-b_i s_i theta}
+                = (c_i s_i^{a_i}) theta^{a_i} e^{-(s_i b_i) theta},
+
+        so the scale leaves the order alone, multiplies the evaluation point,
+        and moves a factor into the constant. The three values are totals when
+        `aggregate` is true, and arrays with one entry per observation if not.
+        """
+        # A scale of exactly 1 goes straight to the likelihood module, so a
+        # model without a scale is computed as it would be without this method.
+        if np.ndim(parameter_scale) == 0 and parameter_scale == 1.0:
+            return (self.ready_func if aggregate else self.each_func)(data, **known)
+
+        each = self.each_func(data, **known)
+        a, b = np.asarray(each["a"], dtype=float), np.asarray(each["b"], dtype=float)
+        _check_scale_length(parameter_scale, a.size)
+        stats = {
+            "a": a,
+            "b": b * parameter_scale,
+            "log_c": each["log_c"] + a * np.log(parameter_scale),
+        }
+        if aggregate:
+            return {name: float(np.sum(value)) for name, value in stats.items()}
+        return stats
+
+    def _scale_for_new_data(self, parameter_scale) -> float | np.ndarray:
+        """The scale of new observations: as given, else the stored scalar.
+
+        A stored array has one entry per *old* observation and says nothing
+        about a new one, so it is never reused. Falling back to 1 there would
+        return a number for a different covariate profile without saying so.
+        """
+        if parameter_scale is not None:
+            return _checked_parameter_scale(parameter_scale)
+        if np.ndim(self.parameter_scale) == 0:
+            return self.parameter_scale
+        raise ValueError(
+            "this posterior was built with one parameter_scale per observation, "
+            "so the scale of a new observation is not determined by it. Pass "
+            "parameter_scale= for the new data."
+        )
 
     def _build_derivative(self):
         """
@@ -1418,7 +1506,7 @@ class MGFDerivative:
     # ========================================================
     # POSTERIOR PREDICTIVE
     # ========================================================
-    def _post_predictive_symbolic(self, x, log=True, **kwargs):
+    def _post_predictive_symbolic(self, x, parameter_scale, log=True, **kwargs):
         """
         Compute the symbolic predictive density for one or more observations.
 
@@ -1427,13 +1515,15 @@ class MGFDerivative:
         x : scalar or array-like
             New observation(s). An array gives the *joint* predictive, since
             the likelihood statistics aggregate over it.
+        parameter_scale : float or numpy.ndarray
+            Scale of the new observation(s), already resolved.
         log : bool, optional
             Return the log predictive if True.
         **kwargs
             The likelihood's known parameters, from `_likelihood_arguments`.
         """
         try:
-            stats = self.ready_func(np.ravel(x), **kwargs)
+            stats = self._likelihood_statistics(np.ravel(x), parameter_scale, kwargs)
             num = mgfDerivative(
                 order=self.a + stats["a"],
                 prior=self.prior,
@@ -1462,7 +1552,9 @@ class MGFDerivative:
         except Exception as e:
             raise RuntimeError(f"Symbolic predictive computation failed: {e}") from e
 
-    def post_predictive(self, new_data, log=True, individual=True, **kwargs):
+    def post_predictive(
+        self, new_data, log=True, individual=True, parameter_scale=None, **kwargs
+    ):
         """
         Compute the posterior predictive density (or log-density) for new data.
 
@@ -1490,6 +1582,11 @@ class MGFDerivative:
         individual : bool, optional
             If True (default), return the density of each new data point.
             If False, return the joint density of all of them.
+        parameter_scale : float or array-like, optional
+            Multiple of `theta` that is each new observation's parameter, a
+            scalar or one value per element of `new_data`. Defaults to the
+            posterior's own scale when that is a scalar, and is required when
+            the posterior was built with one scale per observation.
         **kwargs : additional arguments passed to the likelihood's
             `ready_func` or `each_func`.
             For example, `scale` for Poisson or `shape` for Gamma. Those not
@@ -1521,6 +1618,9 @@ class MGFDerivative:
         RuntimeError
             If a density comes out negative or undefined, which is a numerical
             failure of the chosen `method`.
+        ValueError
+            If the posterior was built with one `parameter_scale` per
+            observation and none is given for the new data.
 
         Notes
         -----
@@ -1600,21 +1700,27 @@ class MGFDerivative:
 
         new_data_arr = np.ravel(new_data)
         scalar_input = len(new_data_arr) == 1
+        scale = self._scale_for_new_data(parameter_scale)
+        _check_scale_length(scale, new_data_arr.size)
 
         # ---- Symbolic posterior with numeric new_data ----
         known = self._likelihood_arguments(**kwargs)
         if self._is_symbolic:
             if not individual:
-                return self._post_predictive_symbolic(new_data_arr, log=log, **known)
+                return self._post_predictive_symbolic(
+                    new_data_arr, scale, log=log, **known
+                )
             sizes = {np.size(value) for value in known.values() if np.ndim(value)}
             if sizes - {new_data_arr.size}:
                 raise ValueError(
                     "A known parameter must be a scalar or have one value for each "
                     f"of the {new_data_arr.size} new observations."
                 )
+            scales = np.broadcast_to(scale, new_data_arr.shape)
             results = [
                 self._post_predictive_symbolic(
                     x,
+                    scales[i],
                     log=log,
                     **{
                         k: np.ravel(v)[i] if np.ndim(v) else v for k, v in known.items()
@@ -1628,8 +1734,9 @@ class MGFDerivative:
             return results if symbolic else np.array(results)
 
         # ---- Numeric path (non-symbolic posterior, vectorised) ----
-        statistics = self.each_func if individual else self.ready_func
-        stats = statistics(new_data_arr, **known)
+        stats = self._likelihood_statistics(
+            new_data_arr, scale, known, aggregate=not individual
+        )
         a_vals, b_vals, log_c_vals = (
             np.ravel(np.asarray(stats[name], dtype=float))
             for name in ("a", "b", "log_c")
@@ -2641,6 +2748,10 @@ class MGFDerivative:
                 Whether to store the normalising constant in log-scale.
                 Defaults to current setting.
 
+            - parameter_scale : float or array-like, optional
+                Scale of the new observations. Defaults to the current one when
+                that is a scalar, and is required when it is an array.
+
             - Other arguments are passed to the new `MGFDerivative` constructor.
               The likelihood's known parameters keep the values used at
               construction unless given here or `likelihood` changes, and the
@@ -2689,6 +2800,7 @@ class MGFDerivative:
         likelihood = kwargs.pop("likelihood", self.likelihood)
         simplify = kwargs.pop("simplify", self.simplify)
         log = kwargs.pop("log", self.log)
+        parameter_scale = self._scale_for_new_data(kwargs.pop("parameter_scale", None))
 
         # ----------------------------------------------------
         # Which backends can serve a sequential update
@@ -2723,5 +2835,6 @@ class MGFDerivative:
             method=method,
             simplify=simplify,
             log=log,  # new object's requested state
+            parameter_scale=parameter_scale,
             **kwargs,
         )
