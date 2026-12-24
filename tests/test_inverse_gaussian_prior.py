@@ -137,27 +137,34 @@ def test_the_jax_functions_agree_with_the_density():
     assert float(prior.logimgf_jax(t_value, np.inf)) == pytest.approx(log_mgf, rel=1e-5)
 
 
+@pytest.fixture
+def float64_jax():
+    """Turn on JAX's 64-bit mode, and restore the setting afterwards."""
+    before = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    yield
+    jax.config.update("jax_enable_x64", before)
+
+
 @pytest.mark.slow
-def test_the_jax_functions_differentiate_correctly():
+def test_the_jax_functions_differentiate_correctly(float64_jax):
     """Against central differences, and the closed-form derivative, in float64."""
     prior = _prior()
-    with jax.enable_x64(True):
-        t_value, u_value = jnp.asarray(-0.7), jnp.asarray(1.5)
-        check_grads(prior.cgf_jax, (t_value,), order=2, eps=1e-4)
-        check_grads(prior.logimgf_jax, (t_value, u_value), order=2, eps=1e-4)
-        # d log M / dt is the tilted mean.
-        slope = float(jax.grad(prior.cgf_jax)(t_value))
+    t_value, u_value = jnp.asarray(-0.7), jnp.asarray(1.5)
+    check_grads(prior.cgf_jax, (t_value,), order=2, eps=1e-4)
+    check_grads(prior.logimgf_jax, (t_value, u_value), order=2, eps=1e-4)
+    # d log M / dt is the tilted mean.
+    slope = float(jax.grad(prior.cgf_jax)(t_value))
     exact = prior.log_mgf_derivative(1, -0.7) - prior.log_mgf_derivative(0, -0.7)
     assert math.log(slope) == pytest.approx(exact, abs=1e-13)
 
 
-def test_the_jax_derivative_is_not_finite_at_the_edge():
+def test_the_jax_derivative_is_not_finite_at_the_edge(float64_jax):
     """M' diverges there, so a finite slope would be a wrong one."""
-    with jax.enable_x64(True):
-        slope = jax.grad(MGFPrior.from_registry("inverse gaussian", UNIT).cgf_jax)
-        assert not np.isfinite(slope(0.5))
-        # d log M / dt = mu / r(t), at r^2 = 4.4e-16.
-        assert slope(0.5 * (1 - 4.4e-16)) > 1e7
+    slope = jax.grad(MGFPrior.from_registry("inverse gaussian", UNIT).cgf_jax)
+    assert not np.isfinite(slope(0.5))
+    # d log M / dt = mu / r(t), at r^2 = 4.4e-16.
+    assert slope(0.5 * (1 - 4.4e-16)) > 1e7
 
 
 def test_the_poisson_posterior_is_generalised_inverse_gaussian():
