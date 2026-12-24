@@ -1,0 +1,207 @@
+"""
+posterior_table.py
+
+A posterior density tabulated over the whole of its mass.
+
+`MGFDerivative` takes the posterior CDF and moments from derivatives of the
+prior's MGF. Two quantities lose their digits on the way: a central moment,
+as a difference of raw moments, once the posterior is narrow, and the upper tail
+probability, as ``1 - CDF``, once the CDF rounds to 1. `PosteriorTable`
+integrates the density for both. It also gives `post_quantile` its starting
+points and brackets, which would otherwise take many evaluations of the CDF.
+"""
+
+import numpy as np
+
+from jumufraktiv.numeric_expectation import RULE_NODES, RULE_WEIGHTS, resolve_panels
+from jumufraktiv.root_finding import bisectioned_newton_np
+
+#: The table ends where the log density of log(theta) has fallen by this much,
+#: which is where its exponential, relative to the peak, leaves float64.
+_DROP = 700.0
+
+
+class PosteriorTable:
+    """
+    The integral of ``p(theta) theta^a exp(t theta)`` over each of many cells.
+
+    The variable is ``s = log(theta / theta0)``, with ``theta0`` at a peak. On
+    this scale posteriors on any scale look alike. The cells are the panels of
+    the default route, refined until each one's integral is accurate.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        Prior supplying a density.
+    order, t : float
+        The order ``a`` and the evaluation point ``t = -b``.
+
+    Attributes
+    ----------
+    edges : numpy.ndarray, shape (n_cells + 1,)
+        Cell boundaries in ``log(theta / theta0)``.
+    log_cdf, log_sf : numpy.ndarray, shape (n_cells + 1,)
+        Log of the posterior probability below and above each boundary.
+    """
+
+    def __init__(self, prior, order, t):
+        panels, tail, rounding = resolve_panels(prior, order, t, _DROP)
+        self._integrand = panels.integrand
+        # The estimate carries a safety factor of 4, which `moments_about_mean`
+        # has in its own limit.
+        self._rounding = rounding / 4.0
+        self._theta0 = self._integrand.peak[np.argmax(self._integrand.shift)]
+        self._offset = np.log(self._integrand.peak / self._theta0)
+
+        start = panels.left + self._offset[panels.rows]
+        ascending = np.lexsort((panels.left, panels.rows))
+        self._left, self._width, self._rows, cells = (
+            values[ascending]
+            for values in (panels.left, panels.width, panels.rows, panels.integrals())
+        )
+        self.edges = np.append(start[ascending], np.max(start + panels.width))
+        # Only the outermost ends of the support can have a tail.
+        below, above = tail.max(axis=1)
+        self._total = below + cells.sum() + above
+        self._below = below / self._total
+        cells /= self._total
+        with np.errstate(divide="ignore"):
+            self.log_cdf = np.log(np.cumsum(np.append(self._below, cells)))
+            above = np.append(above / self._total, cells[::-1])
+            self.log_sf = np.log(np.cumsum(above)[::-1])
+
+    def _log_tail(self, s, cell, upper):
+        """Log probability above or below `s`, one point of each given cell."""
+        rows = self._rows[cell]
+        z = s - self._offset[rows]
+        left, width = self._left[cell], self._width[cell]
+        if upper:
+            start, width, beyond = z, left + width - z, self.log_sf[cell + 1]
+        else:
+            start, width, beyond = left, z - left, self.log_cdf[cell]
+        # `z` carries the rounding of `s`, and can lie just outside its cell.
+        rest = self._integrand.panels(start, np.maximum(width, 0.0), rows)
+        with np.errstate(divide="ignore"):
+            part = np.log(rest / self._total)
+        return np.logaddexp(part, beyond)
+
+    def locate(self, log_tail, upper):
+        """
+        Quantiles, each with a bracket of a few cells around it.
+
+        Parameters
+        ----------
+        log_tail : numpy.ndarray, shape (n,)
+            Log of the probability in the tail.
+        upper : bool
+            Whether the tail is the upper one.
+
+        Returns
+        -------
+        tuple of numpy.ndarray, each of shape (n,)
+            ``(theta, lower, upper)``.
+        """
+        if upper:
+            cell = np.searchsorted(-self.log_sf, -log_tail) - 1
+        else:
+            cell = np.searchsorted(self.log_cdf, log_tail) - 1
+        cell = np.clip(cell, 0, self._left.size - 1)
+        rows, sign = self._rows[cell], -1.0 if upper else 1.0
+
+        def excess(s):
+            return sign * (self._log_tail(s, cell, upper) - log_tail)
+
+        def slope(s):
+            density = self._integrand.exponent((s - self._offset[rows])[None], rows)[0]
+            return np.exp(density - self._log_tail(s, cell, upper)) / self._total
+
+        low, high = self.edges[cell], self.edges[cell + 1]
+        s = bisectioned_newton_np(
+            excess, slope, 0.5 * (low + high), low, high, maxiter=1100, tol=1e-9
+        )
+        last = self.edges.size - 1
+        ends = self.edges[np.clip([cell - 1, cell + 2], 0, last)]
+        return tuple(self._theta0 * np.exp(x) for x in (s, *ends))
+
+    def log_upper_tail(self, theta):
+        """
+        Log of the posterior probability above `theta`, without forming the CDF.
+
+        Parameters
+        ----------
+        theta : numpy.ndarray, shape (n,)
+            Positive values.
+
+        Returns
+        -------
+        numpy.ndarray, shape (n,)
+
+        Raises
+        ------
+        RuntimeError
+            If the tail continues beyond the table.
+        """
+        s = np.log(theta / self._theta0)
+        if np.isfinite(self.log_sf[-1]) and np.any(s > self.edges[-1]):
+            raise RuntimeError(
+                "The upper tail of the posterior extends beyond the largest "
+                "float64, so its probability cannot be integrated."
+            )
+        s = np.clip(s, self.edges[0], self.edges[-1])
+        cell = np.clip(np.searchsorted(self.edges, s) - 1, 0, self._left.size - 1)
+        return self._log_tail(s, cell, upper=True)
+
+    def moments_about_mean(self, max_order):
+        """
+        Central moments of the posterior.
+
+        Parameters
+        ----------
+        max_order : int
+            Highest order.
+
+        Returns
+        -------
+        list of float or None
+            Moments of order 0 to `max_order`. `None` if a power-law tail
+            carries part of one of them beyond the table.
+
+        Raises
+        ------
+        ValueError
+            If rounding leaves fewer than about three digits of a moment.
+        """
+        z = self._left + self._width * RULE_NODES[:, None]
+        mass = np.exp(self._integrand.exponent(z, self._rows))
+        mass *= RULE_WEIGHTS[:, None] * self._width / self._total
+        lost = np.sum(mass.sum(axis=0) * self._rounding[self._rows])
+
+        # In units of theta0 and measured from it, so that a narrow posterior
+        # keeps its digits. Mass below the first cell is at theta = 0.
+        offset = np.append(np.expm1(z + self._offset[self._rows]), -1.0)
+        mass = np.append(mass, self._below)
+        mass /= mass.sum()
+        with np.errstate(divide="ignore"):
+            log_mass = np.log(mass)
+            deviation = offset - np.sum(mass * offset)
+            log_deviation = np.log(np.abs(deviation))
+        moments = [1.0, 0.0]
+        for k in range(2, max_order + 1):
+            # A power of the deviation can overflow where there is no mass.
+            size = np.exp(log_mass + k * log_deviation)
+            moment, spread = np.sum(np.sign(deviation) ** k * size), np.sum(size)
+            # The nodes of the last cell, without the point at theta = 0.
+            last = np.sum(size[self._left.size - 1 : -1 : self._left.size])
+            if self.edges[-1] > 100.0 and not last <= 1e-14 * spread:
+                return None
+            # A symmetric posterior has a third moment of 0, so the loss is
+            # judged against the terms as well.
+            if lost * spread > max(1e-3 * abs(moment), 1e-9 * spread):
+                raise ValueError(
+                    f"The posterior is too narrow for its central moment of order "
+                    f"{k}: the terms of the integral cancel by a factor of "
+                    f"{spread / abs(moment):.3g}, and the density is known to a "
+                    f"relative {lost:.1g} only."
+                )
+            moments.append(float(np.float64(self._theta0) ** k * moment))
+        return moments

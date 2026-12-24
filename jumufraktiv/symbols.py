@@ -96,3 +96,24 @@ def param(name: str):
     >>> expr = (beta / (beta - t)) ** alpha   # symbolic MGF of Gamma
     """
     return sp.Symbol(name, real=True, positive=True)
+
+
+def substitute_params(expr, params):
+    """Replace the symbols of `expr` that are named in `params` by their values.
+
+    Parameters
+    ----------
+    expr : sympy.Expr
+        Any expression.
+    params : dict or None
+        Hyperparameter values by name.
+
+    Returns
+    -------
+    sympy.Expr
+        `expr`, with symbols that are not in `params` left free.
+    """
+    params = params or {}
+    return expr.subs(
+        {sym: params[sym.name] for sym in expr.free_symbols if sym.name in params}
+    )

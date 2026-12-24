@@ -11,6 +11,10 @@ Functions:
     - newton_jax: pure Newton (JAX)
     - bisectioned_newton_jax: Newton with bisection fallback (JAX)
 
+The NumPy functions return a root only once it has converged, and raise
+otherwise. The JAX functions run a fixed number of iterations and return the last
+iterate.
+
 Dispatcher:
     - solve_root: choose method based on root_method argument.
 """
@@ -24,10 +28,118 @@ import numpy as np
 logger = logging.getLogger(__name__)
 jax.config.update("jax_enable_x64", True)
 
+_EPS = np.finfo(float).eps
+
 
 # ======================================================================
 # NumPy implementations
 # ======================================================================
+
+
+def _raise_unconverged(name, maxiter, x, residual, unconverged):
+    """Report the element with the largest residual among the unconverged ones."""
+    worst = np.argmax(np.where(unconverged, np.abs(residual), -np.inf))
+    raise RuntimeError(
+        f"{name} did not converge in {maxiter} iterations for "
+        f"{int(np.sum(unconverged))} of {np.size(x)} roots; the worst is at "
+        f"x = {np.ravel(x)[worst]:.6g} with f(x) = {np.ravel(residual)[worst]:.3g}. "
+        "Increase `maxiter`, or loosen `tol`."
+    )
+
+
+def _evaluate(f, x):
+    """``f(x)`` as a float array, refusing NaN."""
+    fx = np.asarray(f(x), dtype=float)
+    if np.any(np.isnan(fx)):
+        bad = np.ravel(np.broadcast_to(x, fx.shape))[np.argmax(np.isnan(np.ravel(fx)))]
+        raise ValueError(f"f(x) is NaN at x = {bad:.6g}.")
+    return fx
+
+
+def _solve_bracketed(f, df, x0, lower, upper, maxiter, tol, rel_tol, name):
+    """Bisection, with Newton steps where `df` is given and the step is safe.
+
+    A Newton step is taken when it stays in the bracket and is at most half the
+    previous step. Any other step halves the bracket. An element that has
+    converged keeps its value while the rest of the batch continues.
+    """
+    lower = np.array(lower, dtype=float)
+    upper = np.array(upper, dtype=float)
+    x = np.array(x0, dtype=float)
+    if not (lower.shape == upper.shape == x.shape):
+        raise ValueError("lower, upper, and x0 must have the same shape.")
+    if not np.all((lower <= x) & (x <= upper)):
+        raise ValueError("lower <= x0 <= upper must hold for every element.")
+
+    # Whether f has been seen on each side of zero. An end of the caller's
+    # bracket is evaluated only for a root that is not found within a few steps
+    # and has not had both signs by then.
+    seen_below = np.zeros(x.shape, dtype=bool)
+    seen_above = np.zeros(x.shape, dtype=bool)
+    done = np.zeros(x.shape, dtype=bool)
+    last_step = np.full(x.shape, np.inf)
+    fx = np.full(x.shape, np.inf)
+    root = x
+
+    for iteration in range(maxiter):
+        fx = np.where(done, fx, _evaluate(f, x))
+        below = fx < 0
+        seen_below |= below
+        seen_above |= fx > 0
+        lower = np.where(~done & below, x, lower)
+        upper = np.where(~done & ~below, x, upper)
+
+        middle = lower + 0.5 * (upper - lower)
+        if df is None:
+            newton = np.zeros(x.shape, dtype=bool)
+            candidate = middle
+        else:
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                candidate = x - fx / np.asarray(df(x), dtype=float)
+                newton = (
+                    (candidate >= lower)
+                    & (candidate <= upper)
+                    & (np.abs(candidate - x) <= 0.5 * last_step)
+                )
+            candidate = np.where(newton, candidate, middle)
+
+        # Besides |f| < tol, an element has converged when its bracket is down to
+        # rounding, or when two Newton steps in a row are within rel_tol. One
+        # small step is not enough: next to a steep end of the bracket the first
+        # step is small whatever f is.
+        step = np.abs(candidate - x)
+        scale = np.maximum(np.abs(lower), np.abs(upper))
+        found = np.abs(fx) < tol
+        settled = found | (upper - lower <= 4.0 * _EPS * scale)
+        settled |= newton & (np.maximum(step, last_step) <= rel_tol * scale)
+
+        unchecked = ~done & ~found & ~(seen_below & seen_above)
+        if np.any(unchecked & (settled | (iteration == 3))):
+            end = np.where(seen_below, upper, lower)
+            f_end = _evaluate(f, np.where(unchecked, end, x))
+            wrong = unchecked & np.where(seen_below, f_end <= -tol, f_end >= tol)
+            if np.any(wrong):
+                at = np.argmax(wrong)
+                raise ValueError(
+                    "The bracket does not contain a root: f does not change sign "
+                    f"on it, and f(x) = {np.ravel(f_end)[at]:.3g} at its "
+                    f"{'upper' if np.ravel(seen_below)[at] else 'lower'} end "
+                    f"x = {np.ravel(end)[at]:.6g}."
+                )
+            seen_below |= unchecked
+            seen_above |= unchecked
+
+        # The Newton step from a converged point is already paid for, so it goes
+        # into the root. The point where f is evaluated stays put, which lets f
+        # skip an element that has not moved.
+        root = np.where(~done & (~found | newton), candidate, root)
+        done |= settled
+        if np.all(done):
+            return root
+        x = np.where(done, x, candidate)
+        last_step = np.where(done, last_step, step)
+
+    _raise_unconverged(name, maxiter, x, fx, ~done)
 
 
 def bisection_np(
@@ -51,32 +163,29 @@ def bisection_np(
     maxiter : int, optional
         Maximum number of iterations.
     tol : float, optional
-        Absolute tolerance for ``|f(x)|``.
+        Absolute tolerance for ``|f(x)|``. An element also counts as converged
+        when its bracket has shrunk to rounding error.
 
     Returns
     -------
     np.ndarray
         Roots such that f(root) ≈ 0.
+
+    Raises
+    ------
+    ValueError
+        If f does not change sign on a bracket, or returns NaN.
+    RuntimeError
+        If an element has not converged after `maxiter` iterations.
     """
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
     if lower.shape != upper.shape:
         raise ValueError("lower and upper must have the same shape.")
-
-    for _ in range(maxiter):
-        mid = (lower + upper) / 2.0
-        fmid = f(mid)
-
-        # Update brackets
-        condition = fmid < 0
-        lower = np.where(condition, mid, lower)
-        upper = np.where(~condition, mid, upper)
-
-        # Convergence check
-        if np.all(np.abs(fmid) < tol):
-            break
-
-    return (lower + upper) / 2.0
+    middle = lower + 0.5 * (upper - lower)
+    return _solve_bracketed(
+        f, None, middle, lower, upper, maxiter, tol, 0.0, "bisection_np"
+    )
 
 
 def newton_np(
@@ -103,33 +212,45 @@ def newton_np(
     tol : float, optional
         Absolute tolerance for ``|f(x)|``.
     rel_tol : float, optional
-        Relative tolerance for change in x.
+        Tolerance for two successive steps, relative to ``|x|``.
 
     Returns
     -------
     np.ndarray
         Roots such that f(root) ≈ 0.
+
+    Raises
+    ------
+    ValueError
+        If f returns NaN.
+    RuntimeError
+        If a step is not finite, or an element has not converged after `maxiter`
+        iterations. Nothing keeps the iteration near the root; prefer
+        :func:`bisectioned_newton_np` when a bracket is available.
     """
-    x = np.asarray(x0, dtype=float)
+    x = np.array(x0, dtype=float)
+    done = np.zeros(x.shape, dtype=bool)
+    fx = np.full(x.shape, np.inf)
+    last_dx = np.full(x.shape, np.inf)
     for _ in range(maxiter):
-        fx = f(x)
-        dfx = df(x)
+        fx = np.where(done, fx, _evaluate(f, x))
+        found = np.abs(fx) < tol
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            dx = fx / np.asarray(df(x), dtype=float)
+        moves = ~done & ~found
+        if not np.all(np.isfinite(dx[moves])):
+            raise RuntimeError(
+                "newton_np took a step that is not finite: f is infinite or its "
+                f"derivative vanishes at x = {x[moves & ~np.isfinite(dx)][0]:.6g}. "
+                "Start closer to the root, or use a method with a bracket."
+            )
+        x = np.where(moves, x - dx, x)
+        done |= found | (np.maximum(np.abs(dx), last_dx) <= rel_tol * np.abs(x))
+        last_dx = np.abs(dx)
+        if np.all(done):
+            return x
 
-        # Avoid division by zero
-        dfx_safe = np.where(np.abs(dfx) > 1e-300, dfx, 1e-300)
-
-        dx = fx / dfx_safe
-        x_new = x - dx
-
-        # Check convergence
-        converged = (np.abs(fx) < tol) | (
-            np.abs(dx) < rel_tol * np.maximum(1.0, np.abs(x))
-        )
-        x = x_new
-        if np.all(converged):
-            break
-
-    return x
+    _raise_unconverged("newton_np", maxiter, x, fx, ~done)
 
 
 def bisectioned_newton_np(
@@ -147,7 +268,7 @@ def bisectioned_newton_np(
 
     This is the recommended method for general root finding. It maintains
     brackets [lower, upper] and uses Newton steps when they stay within
-    the bracket and the derivative is sufficiently large; otherwise, it
+    the bracket and shrink fast enough; otherwise, it
     falls back to bisection. This combines the fast local convergence of
     Newton with the robustness of bisection.
 
@@ -168,55 +289,25 @@ def bisectioned_newton_np(
     tol : float, optional
         Absolute tolerance for ``|f(x)|``.
     rel_tol : float, optional
-        Relative tolerance for change in x.
+        Tolerance for two successive Newton steps, relative to ``|x|``. An
+        element also counts as converged when its bracket has shrunk to rounding
+        error.
 
     Returns
     -------
     np.ndarray
         Roots such that f(root) ≈ 0.
+
+    Raises
+    ------
+    ValueError
+        If f does not change sign on a bracket, or returns NaN.
+    RuntimeError
+        If an element has not converged after `maxiter` iterations.
     """
-    x = np.asarray(x0, dtype=float)
-    lower = np.asarray(lower, dtype=float)
-    upper = np.asarray(upper, dtype=float)
-    if not (lower.shape == upper.shape == x.shape):
-        raise ValueError("lower, upper, and x0 must have the same shape.")
-
-    for _ in range(maxiter):
-        fx = f(x)
-        dfx = df(x)
-
-        # Compute Newton step
-        dfx_safe = np.where(np.abs(dfx) > 1e-300, dfx, 1e-300)
-        dx = fx / dfx_safe
-        x_newton = x - dx
-
-        # Fallback to bisection if Newton step is outside bracket or
-        # derivative is too small
-        outside_bracket = (x_newton <= lower) | (x_newton >= upper)
-        derivative_too_small = np.abs(dfx) < 1e-300
-        use_bisection = outside_bracket | derivative_too_small
-        x_new = np.where(use_bisection, (lower + upper) / 2.0, x_newton)
-
-        # Evaluate f at new point
-        fx_new = f(x_new)
-
-        # Update bracket
-        condition = fx_new < 0
-        lower = np.where(condition, x_new, lower)
-        upper = np.where(~condition, x_new, upper)
-
-        # Update x
-        x_old = x
-        x = x_new
-
-        # Convergence check
-        converged = (np.abs(fx_new) < tol) | (
-            np.abs(x - x_old) < rel_tol * np.maximum(1.0, np.abs(x_old))
-        )
-        if np.all(converged):
-            break
-
-    return x
+    return _solve_bracketed(
+        f, df, x0, lower, upper, maxiter, tol, rel_tol, "bisectioned_newton_np"
+    )
 
 
 # ======================================================================
@@ -376,22 +467,19 @@ def bisectioned_newton_jax(
         fx = f(x)
         dfx = df(x)
 
+        # The bracket is tightened before the step, so x is one of its ends. At
+        # convergence the step rounds to zero, which has to count as inside:
+        # otherwise the iterate jumps to the middle of a one-sided bracket.
+        lower = jnp.where(fx < 0, x, lower)
+        upper = jnp.where(fx < 0, upper, x)
+
         dfx_safe = jnp.where(jnp.abs(dfx) > 1e-300, dfx, 1e-300)
-        dx = fx / dfx_safe
-        x_newton = x - dx
-
-        outside = (x_newton <= lower) | (x_newton >= upper)
-        derivative_small = jnp.abs(dfx) < 1e-300
-        use_bisection = outside | derivative_small
-
-        x_new = jnp.where(use_bisection, (lower + upper) / 2.0, x_newton)
-        fx_new = f(x_new)
-
-        condition = fx_new < 0
-        lower = jnp.where(condition, x_new, lower)
-        upper = jnp.where(~condition, x_new, upper)
-
-        return x_new, lower, upper
+        x_newton = x - fx / dfx_safe
+        use_newton = (
+            (x_newton >= lower) & (x_newton <= upper) & (jnp.abs(dfx) >= 1e-300)
+        )
+        x = jnp.where(use_newton, x_newton, (lower + upper) / 2.0)
+        return x, lower, upper
 
     x, lower, upper = jax.lax.fori_loop(0, maxiter, body, (x, lower, upper))
     return x
@@ -400,6 +488,21 @@ def bisectioned_newton_jax(
 # ======================================================================
 # Dispatcher
 # ======================================================================
+_BRACKET = ("lower", "upper")
+_START = ("df", "x0")
+
+#: Each method with the arguments it needs. "auto" takes the first whose
+#: arguments are given, which is always a NumPy one.
+_SOLVERS = {
+    "bisectioned-newton-np": (bisectioned_newton_np, _START + _BRACKET),
+    "bisection-np": (bisection_np, _BRACKET),
+    "newton-np": (newton_np, _START),
+    "bisectioned-newton-jax": (bisectioned_newton_jax, _START + _BRACKET),
+    "bisection-jax": (bisection_jax, _BRACKET),
+    "newton-jax": (newton_jax, _START),
+}
+
+
 def solve_root(
     f,
     df=None,
@@ -430,23 +533,25 @@ def solve_root(
     root_method : str, optional
         One of::
 
-            "auto"                      -- try methods in order, skipping
-                                           those with missing args.
+            "auto"                      -- the first of the NumPy methods
+                                           below whose arguments are given.
+            "bisectioned-newton-np"     -- needs df, x0, lower and upper.
+            "bisection-np"              -- needs lower and upper.
+            "newton-np"                 -- needs df and x0.
             "bisectioned-newton-jax"
-            "newton-jax"
             "bisection-jax"
-            "bisectioned-newton-np"
-            "newton-np"
-            "bisection-np"
+            "newton-jax"
 
+        The JAX methods need `f` and `df` to be JAX functions, and are used only
+        when named.
     maxiter : int, optional
         Maximum iterations.
     tol : float, optional
         Absolute tolerance for ``|f(x)|``.
     rel_tol : float, optional
-        Relative tolerance (Newton only).
+        Tolerance for the change in x, relative to x (Newton only).
     verbose : bool, optional
-        If True, report which methods are tried and whether they succeed, at
+        If True, report which method is used, at
         ``logging.INFO`` on the ``jumufraktiv.root_finding`` logger. Nothing is
         written to stdout; configure logging to see it.
 
@@ -454,127 +559,43 @@ def solve_root(
     -------
     array
         Roots.
+
+    Raises
+    ------
+    ValueError
+        If `root_method` is unknown, or an argument it needs is missing. An
+        exception raised by the method, or by `f` or `df`, reaches the caller
+        unchanged.
     """
-    # ---- Validate root_method ----
-    allowed_methods = [
-        "auto",
-        "bisectioned-newton-jax",
-        "newton-jax",
-        "bisection-jax",
-        "bisectioned-newton-np",
-        "newton-np",
-        "bisection-np",
-    ]
-    if root_method not in allowed_methods:
+    if root_method != "auto" and root_method not in _SOLVERS:
         raise ValueError(
-            f"root_method must be one of {allowed_methods}, got '{root_method}'."
+            f"root_method must be one of {['auto', *_SOLVERS]}, got '{root_method}'."
         )
 
-    # ---- Helper to try a method and return result or None ----
-    def try_method(method_name):
-        try:
-            if method_name == "bisectioned-newton-jax":
-                res = bisectioned_newton_jax(
-                    f, df, x0, lower, upper, maxiter, tol, rel_tol
-                )
-            elif method_name == "newton-jax":
-                res = newton_jax(f, df, x0, maxiter, tol, rel_tol)
-            elif method_name == "bisection-jax":
-                res = bisection_jax(f, lower, upper, maxiter, tol)
-            elif method_name == "bisectioned-newton-np":
-                res = bisectioned_newton_np(
-                    f, df, x0, lower, upper, maxiter, tol, rel_tol
-                )
-            elif method_name == "newton-np":
-                res = newton_np(f, df, x0, maxiter, tol, rel_tol)
-            elif method_name == "bisection-np":
-                res = bisection_np(f, lower, upper, maxiter, tol)
-            else:
-                return None
-            # Sanity check: if result equals initial guess (within 1e-12) and
-            # |f(res)| > tol*10, treat as failure
-            if x0 is not None and np.allclose(res, x0, rtol=1e-12, atol=1e-12):
-                f_res = f(res)
-                if np.any(np.abs(f_res) > tol * 10):
-                    # Not converged; treat as failure
-                    return None
-            return res
-        except Exception:
-            return None
-
-    # ---- If explicit method, try it directly ----
-    if root_method != "auto":
-        if verbose:
-            logger.info("Trying root method %s.", root_method)
-        result = try_method(root_method)
-        if result is not None:
-            if verbose:
-                logger.info("Root method %s succeeded.", root_method)
-            return result
-        else:
-            raise RuntimeError(f"Method '{root_method}' failed.")
-
-    # ---- "auto" mode: try methods in order ----
-    # Define ordered list
-    methods = [
-        "bisectioned-newton-jax",
-        "newton-jax",
-        "bisection-jax",
-        "bisectioned-newton-np",
-        "newton-np",
-        "bisection-np",
-    ]
-    # Filter out methods requiring df if df is None
-    if df is None:
-        methods = [
-            m
-            for m in methods
-            if m
-            not in (
-                "bisectioned-newton-jax",
-                "newton-jax",
-                "bisectioned-newton-np",
-                "newton-np",
+    # ---- Find the methods whose arguments are given ----
+    given = {"df": df, "x0": x0, "lower": lower, "upper": upper}
+    missing = {
+        name: [arg for arg in needed if given[arg] is None]
+        for name, (_, needed) in _SOLVERS.items()
+    }
+    if root_method == "auto":
+        available = [name for name, absent in missing.items() if not absent]
+        if not available:
+            raise ValueError(
+                "Root finding needs a bracket (`lower` and `upper`), or `df` and `x0`."
             )
-        ]
-    # Filter out methods requiring brackets if brackets are missing
-    if lower is None or upper is None:
-        methods = [
-            m
-            for m in methods
-            if m
-            not in (
-                "bisectioned-newton-jax",
-                "bisection-jax",
-                "bisectioned-newton-np",
-                "bisection-np",
-            )
-        ]
-    # Filter out methods requiring x0 if x0 is None (Newton methods)
-    if x0 is None:
-        methods = [
-            m
-            for m in methods
-            if m
-            not in (
-                "bisectioned-newton-jax",
-                "newton-jax",
-                "bisectioned-newton-np",
-                "newton-np",
-            )
-        ]
+        root_method = available[0]
+    if missing[root_method]:
+        raise ValueError(
+            f"root_method='{root_method}' needs {', '.join(missing[root_method])}."
+        )
 
-    # Try each method in order
-    for method_name in methods:
-        if verbose:
-            logger.info("Trying root method %s.", method_name)
-        result = try_method(method_name)
-        if result is not None:
-            if verbose:
-                logger.info("Root method %s succeeded.", method_name)
-            return result
-        else:
-            if verbose:
-                logger.info("Root method %s failed; trying the next.", method_name)
+    if verbose:
+        logger.info("Using root method %s.", root_method)
 
-    raise RuntimeError("All auto methods failed.")
+    # ---- Solve ----
+    solver, needed = _SOLVERS[root_method]
+    options = {"maxiter": maxiter, "tol": tol}
+    if "df" in needed:
+        options["rel_tol"] = rel_tol
+    return solver(f, **{arg: given[arg] for arg in needed}, **options)

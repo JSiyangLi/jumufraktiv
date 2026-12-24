@@ -14,7 +14,9 @@ reads the density and never touches the MGF, so the prior it produces is exactly
 what that route consumes.
 """
 
+import gc
 import sys
+import weakref
 
 import mpmath as mp
 import numpy as np
@@ -26,7 +28,7 @@ from conftest import ALPHA, BETA, POISSON_DATA, POISSON_SCALE
 from jumufraktiv import symbolic_integerDeriv
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
-from jumufraktiv.symbols import t, theta
+from jumufraktiv.symbols import t, theta, u
 
 
 def _evidence(posterior):
@@ -414,3 +416,113 @@ def test_the_incomplete_mgf_of_the_new_prior(gamma_prior):
     assert new_prior.imgf(point, upper) == pytest.approx(np.exp(expected), rel=1e-9)
     with pytest.raises(NotImplementedError, match="JAX"):
         new_prior.imgf_jax(point, upper)
+
+
+def _mass(order, rate, upper=mp.inf):
+    """Integral of theta**order * exp(-rate * theta) times the Pareto(2.5, 0.8) tail."""
+    edges = [0.8, 1.5, 4, 16, upper] if upper == mp.inf else [0.8, upper]
+    return mp.quad(lambda x: x ** (order - 3.5) * mp.exp(-rate * x), edges)
+
+
+def test_a_positive_rate_lifts_the_moment_bound():
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+    posterior = MGFDerivative(prior, [1], "poisson").update([3])
+    updated = posterior.update([1.5] * 3, likelihood="laplace", mean=1.5)
+    expected = float(mp.log(_mass(7, 2) / _mass(4, 2) / 8))
+    assert updated.evidence() == pytest.approx(expected, abs=1e-9)
+
+
+def test_every_form_of_the_prior_after_three_stages():
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+    new_prior = (
+        MGFDerivative(prior, [2, 1], "poisson", scale=0.7)
+        .update([1], scale=0.7)
+        .update([2], scale=0.7)
+        .to_prior_object()
+    )
+    norm = _mass(6, 2.8)
+    density = float(mp.mpf(1.1) ** 2.5 * mp.exp(-2.8 * 1.1) / norm)
+    partial = float(mp.log(_mass(6, 3.7, 1.4) / norm))
+    assert float(new_prior.pdf_sym.subs(theta, 1.1)) == pytest.approx(density, rel=1e-9)
+    assert new_prior.pdf_func(1.1) == pytest.approx(density, rel=1e-9)
+    assert new_prior.logimgf(-0.9, 1.4) == pytest.approx(partial, abs=1e-9)
+    assert float(new_prior.logimgf_sym.subs({t: -0.9, u: 1.4})) == pytest.approx(
+        partial, abs=1e-9
+    )
+
+
+@pytest.mark.parametrize("data", [([2], [1]), ([1], [1], [1])])
+def test_the_mgf_at_the_end_of_its_domain_after_an_update(data):
+    """At r = total rate the MGF of a Pareto posterior is a ratio of moments."""
+    prior = MGFPrior.from_registry("pareto", {"alpha": 6.5, "xi": 1.2})
+    posterior = MGFDerivative(prior, data[0], "poisson")
+    for new in data[1:]:
+        posterior = posterior.update(new)
+
+    rate = float(len(data))
+    evidence = mp.quad(
+        lambda x: 6.5 * mp.mpf(1.2) ** 6.5 * x ** (3 - 7.5) * mp.exp(-rate * x),
+        [1.2, 2, 5, 20, 60],
+    )
+    moment = 6.5 * mp.mpf(1.2) ** 3 / 3.5
+    assert posterior.post_mgf(rate, log=False) == pytest.approx(
+        float(moment / evidence), rel=1e-9
+    )
+
+    with pytest.raises(ValueError, match="does not exist"):
+        posterior.post_mgf(rate + 1e-9)
+
+
+def test_the_mgf_at_the_end_of_its_domain_needs_the_moment():
+    prior = MGFPrior.from_registry("pareto", {"alpha": 4.0, "xi": 0.8})
+    posterior = MGFDerivative(prior, [2], "poisson").update([2])
+
+    with pytest.raises(ValueError, match="does not exist"):
+        posterior.post_mgf(2.0)
+
+
+@pytest.mark.parametrize(
+    ("method", "data"), [("auto", [1.0]), ("bell", [1.0, 2.0]), ("jax", [1.0, 2.0])]
+)
+def test_the_prior_made_from_a_numeric_posterior_is_a_complete_prior(
+    gamma_prior, method, data
+):
+    prior = MGFDerivative(
+        gamma_prior, data, "halfnormal", method=method
+    ).to_prior_object()
+
+    assert MGFPrior.is_MGFPrior(prior)
+    assert prior.as_MGFPrior() is prior
+    with pytest.raises(NotImplementedError, match="method='auto'"):
+        MGFDerivative(prior, [1, 2], "poisson", method="jax")
+
+
+def test_jax_refuses_a_pareto_posterior_by_name():
+    """Its MGF holds a generalised exponential integral, which JAX has not."""
+    prior = MGFPrior.from_registry("pareto", {"alpha": 2.5, "xi": 0.8})
+    posterior = MGFDerivative(prior, [1, 2], "poisson")
+
+    with pytest.raises(NotImplementedError, match="method='auto'"):
+        posterior.update([1], method="jax")
+
+
+def test_showing_the_new_prior_differentiates_nothing(gamma_prior, monkeypatch):
+    prior = MGFDerivative(gamma_prior, [40], "poisson").to_prior_object()
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the MGF was differentiated")
+
+    monkeypatch.setattr("jumufraktiv.MGFDerivative_class.mgfDerivative", refuse)
+    assert "order=40" in repr(prior)
+
+
+def test_an_update_does_not_keep_the_earlier_posterior(gamma_prior):
+    first = MGFDerivative(gamma_prior, [1, 2], "poisson")
+    alive = weakref.ref(first)
+    second = first.update([3])
+
+    del first
+    gc.collect()
+
+    assert alive() is None
+    assert np.isfinite(second.evidence())
