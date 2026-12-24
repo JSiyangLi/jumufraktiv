@@ -59,6 +59,15 @@ PRIORS = {
         lambda x: mp.mpf(1),
         (mp.mpf("0.5"), mp.inf),
     ),
+    "inverse gaussian": (
+        lambda x: (
+            mp.sqrt(4 / (2 * mp.pi * x**3))
+            * mp.e ** (-4 * (x - mp.mpf("1.25")) ** 2 / (2 * mp.mpf("1.25") ** 2 * x))
+            if x > 0
+            else mp.mpf(0)
+        ),
+        (mp.mpf(0), mp.inf),
+    ),
 }
 
 #: Poisson data [1, 2, 3] at scale 1 gives a = sum(y) = 6 and b = sum(s) = 3, so

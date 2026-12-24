@@ -32,6 +32,8 @@ import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 from jax.scipy import special as jsp
+from numpy.typing import ArrayLike
+from scipy.special import gammaln
 from scipy.stats import gamma as scipy_gamma
 
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
@@ -180,6 +182,73 @@ def gamma_logimgf_jax(t_val, alpha_val, beta_val, u_val):
 
 
 # ============================================================
+# Derivatives of the MGF
+# ============================================================
+
+
+def _stirling_correction(x: float | np.ndarray) -> float | np.ndarray:
+    """``log Γ(x)`` beyond ``(x - 1/2) log x - x + log(2π)/2``, for ``x >= 100``."""
+    return (1.0 - (1.0 - 2.0 / (7.0 * x**2)) / (30.0 * x**2)) / (12.0 * x)
+
+
+def gamma_log_mgf_derivative(
+    order: ArrayLike, t_val: ArrayLike, alpha_val: float, beta_val: float
+) -> float | np.ndarray:
+    """
+    Log of ``D^order M(t)`` for the Gamma prior (vectorised).
+
+    ``D^a M(t) = Γ(α + a) / Γ(α) * β^α * (β - t)^{-(α + a)}`` for every real
+    ``a >= 0``.
+
+    Parameters
+    ----------
+    order : float or array
+        Derivative order(s), non-negative and not necessarily integer.
+    t_val : float or array
+        Evaluation point(s) (must be < beta_val). Broadcast with `order`.
+    alpha_val : float
+        Shape parameter.
+    beta_val : float
+        Rate parameter.
+
+    Returns
+    -------
+    float or array
+        ``log D^order M(t)``, in the broadcast shape of `order` and `t_val`.
+
+    Raises
+    ------
+    ValueError
+        If any order is negative, or any t_val >= beta_val.
+    """
+    order = np.asarray(order, dtype=float)
+    s = beta_val - np.asarray(t_val, dtype=float)
+    if np.any(order < 0):
+        raise ValueError("derivative order must be non-negative")
+    if np.any(s <= 0):
+        raise ValueError("t must be strictly less than beta for all elements")
+    total = alpha_val + order
+    if alpha_val < 100.0:
+        log_rising = gammaln(total) - gammaln(alpha_val)
+    else:
+        # The difference of two large log-Gammas loses the digits they share, so
+        # Stirling's series is subtracted term by term. What it omits is below
+        # 1e-17 here.
+        log_rising = (
+            (alpha_val - 0.5) * np.log1p(order / alpha_val)
+            + order * (np.log(total) - 1.0)
+            + _stirling_correction(total)
+            - _stirling_correction(alpha_val)
+        )
+    # `log1p` for a small t / beta, and the exact difference beta - t near beta.
+    ratio = np.asarray(t_val, dtype=float) / beta_val
+    log_mgf = -alpha_val * np.where(
+        ratio < 0.5, np.log1p(-np.minimum(ratio, 0.5)), np.log(s / beta_val)
+    )
+    return (log_rising + log_mgf - order * np.log(s))[()]
+
+
+# ============================================================
 # Registry factory
 # ============================================================
 
@@ -238,6 +307,9 @@ def gamma_factory(params):
         ),
         pdf_func=frozen.pdf,
         logpdf_func=frozen.logpdf,
+        log_mgf_derivative=lambda order, t_val: gamma_log_mgf_derivative(
+            order, t_val, alpha_val, beta_val
+        ),
         # ---- Incomplete MGF (truncated at u) ----
         # M(t) = (beta/(beta-t))**alpha is finite exactly for t < beta; at
         # t = beta the denominator vanishes and the integral diverges.

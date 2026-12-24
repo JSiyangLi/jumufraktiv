@@ -109,6 +109,11 @@ change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
 3. Make the symbolic density zero outside the support.
 4. Add a row to the README's table and an entry to `PRIOR_PARAMS` in `tests/canonical.py`.
 
+If `D^a M(t)` has a closed form at every real order, declare it as
+`log_mgf_derivative`, a function `f(order, t)` of arrays that broadcast, and add
+the prior to `CLOSED_FORMS` in `tests/test_closed_form_derivatives.py`, which
+checks it against mpmath.
+
 ## Style
 
 The conventions for docstrings, comments, diagnostics and errors are in `CLAUDE.md`, under

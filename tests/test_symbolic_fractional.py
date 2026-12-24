@@ -38,7 +38,13 @@ from jumufraktiv.symbols import t as canonical_t
 #: Priors SymPy cannot integrate in closed form here. Listed explicitly rather
 #: than discovered, so that a prior moving between the two lists is a visible
 #: change rather than a silent one.
-NO_CLOSED_FORM = {"broken power law", "pareto", "uniform", "heaviside"}
+NO_CLOSED_FORM = {
+    "broken power law",
+    "pareto",
+    "uniform",
+    "heaviside",
+    "inverse gaussian",
+}
 
 
 def test_every_registry_prior_is_on_one_of_the_two_lists():

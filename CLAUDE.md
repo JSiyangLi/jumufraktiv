@@ -435,6 +435,9 @@ failures, and those get the wrapper.
 exemption. A new exemption needs an argument. `lint.allowed-confusables` names the Greek
 letters and the minus sign, so a look-alike hyphen in an error message is still caught.
 
+A prior whose `Dᵃ M(t)` has a closed form at every real order may declare it as
+`log_mgf_derivative=f`; see CONTRIBUTING.md.
+
 ---
 
 ## Commands

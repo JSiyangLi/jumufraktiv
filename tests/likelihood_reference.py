@@ -113,6 +113,11 @@ PRIORS = {
         logpdf=lambda th: stats.gamma.logpdf(th, a=ALPHA, scale=1.0 / BETA),
         log_support=(-30.0, 6.0),
     ),
+    "inverse gaussian": dict(
+        params={"mu": 1.25, "lam": 4.0},
+        logpdf=lambda th: stats.invgauss.logpdf(th, mu=1.25 / 4.0, scale=4.0),
+        log_support=(-5.0, 6.0),
+    ),
     "uniform": dict(
         params={"a": 0.5, "b": 2.0},
         logpdf=lambda th: np.full_like(th, -np.log(1.5)),

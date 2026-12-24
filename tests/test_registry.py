@@ -58,6 +58,7 @@ class TestRegistry:
             "broken power law",
             "gamma",
             "heaviside",
+            "inverse gaussian",
             "pareto",
             "uniform",
         }

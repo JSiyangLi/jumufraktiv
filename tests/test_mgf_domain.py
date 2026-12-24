@@ -34,6 +34,8 @@ MGF_BOUNDS = {
     "uniform": float("inf"),
     "pareto": 0.0,
     "heaviside": 0.0,
+    # lam / (2 mu^2)
+    "inverse gaussian": 1.28,
 }
 
 DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, 6.0, 3.0

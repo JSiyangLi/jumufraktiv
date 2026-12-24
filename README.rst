@@ -139,7 +139,7 @@ another package will serve you better.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
    the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. Five priors are built in, for
+   are not supported. Six priors are built in, for
    ``MGFPrior.from_registry(name, params={...})``:
 
    ====================== ===================================== ======================================================================================
@@ -149,6 +149,7 @@ another package will serve you better.
    ``"pareto"``           Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
    ``"uniform"``          uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
    ``"heaviside"``        1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
+   ``"inverse gaussian"`` inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
    ``"broken power law"`` two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
    ====================== ===================================== ======================================================================================
 
