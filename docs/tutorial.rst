@@ -142,6 +142,40 @@ These fields describe the prior and are optional:
 A prior supplied in this way has no incomplete MGF, so ``post_cdf``,
 ``post_quantile``, ``post_interval`` and ``post_sample`` are not available with it.
 
+Observations with different rates
+---------------------------------
+
+Observations often share :math:`\theta` only up to a known factor. In a Poisson
+regression with exposures :math:`E_i` and covariates :math:`x_i`, observation
+:math:`i` has rate :math:`s_i\theta` with
+:math:`s_i = E_i \exp(x_i^\top \beta)`. Substituting :math:`s_i\theta` for the
+parameter gives
+
+.. math::
+
+   c_i\,(s_i\theta)^{a_i} e^{-b_i s_i \theta}
+     = \big(c_i s_i^{a_i}\big)\, \theta^{a_i} e^{-(s_i b_i)\theta},
+
+so the likelihood stays in the family. The order of differentiation does not
+change, the evaluation point becomes :math:`t = -\sum_i s_i b_i`, and the
+constant gains :math:`\prod_i s_i^{a_i}`. Pass the factors as
+``parameter_scale``:
+
+.. code-block:: python
+
+   scaled = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson",
+                          parameter_scale=[0.5, 1.0, 2.0])   # Gamma(8, 6.5)
+
+   scaled.post_predictive(4, parameter_scale=1.5)
+
+A new observation has a covariate profile of its own, so its scale has to be
+given too. A single number is the exception: it applies to new observations and
+to later updates. A different number given to ``update`` replaces it, and one
+given to ``post_predictive`` is used for that call. For the Poisson likelihood
+the known parameter ``scale`` gives the same evidence and posterior. For the
+other likelihoods the known parameters mean something else, and
+``parameter_scale`` always multiplies :math:`\theta`.
+
 Choosing a differentiation backend
 ----------------------------------
 
