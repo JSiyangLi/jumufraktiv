@@ -14,7 +14,10 @@ Functions:
     - get_prior : retrieve a registered prior by name.
     - list_priors : list all registered prior names.
     - make_prior_spec : helper to create a standard prior specification dict.
+    - read_hyperparameters : helper to check and unpack a factory's `params`.
 """
+
+import math
 
 PRIOR_REGISTRY = {}
 _LOADED = False
@@ -202,6 +205,12 @@ def make_prior_spec(**kwargs):
     dict
         The input kwargs, validated.
 
+    Notes
+    -----
+    `pdf_func` and `logpdf_func` are called at every quadrature node. A factory
+    that takes them from ``scipy.stats`` freezes the distribution once and
+    passes its methods, because building an ``rv_frozen`` takes about 430 us.
+
     Raises
     ------
     ValueError
@@ -222,3 +231,61 @@ def make_prior_spec(**kwargs):
             raise ValueError(f"Missing required prior field: {k}")
 
     return kwargs
+
+
+def read_hyperparameters(prior_name, params, names, positive=True):
+    """
+    Check a prior's hyperparameters and return them as floats.
+
+    Prior factories call this on the `params` dictionary they are given.
+
+    Parameters
+    ----------
+    prior_name : str
+        Name of the prior, quoted in the messages.
+    params : dict
+        Hyperparameters by name. Values may be anything `float` accepts,
+        including SymPy numbers.
+    names : sequence of str
+        The hyperparameters the prior takes. All are required.
+    positive : bool, default True
+        Whether every hyperparameter must be greater than 0. A prior with
+        another condition passes False and checks it itself.
+
+    Returns
+    -------
+    list of float
+        The values, in the order of `names`.
+
+    Raises
+    ------
+    ValueError
+        If a hyperparameter is missing, unknown, not finite, or not positive
+        where that is required. The message names it.
+
+    Examples
+    --------
+    >>> read_hyperparameters("gamma", {"beta": 3, "alpha": 2}, ("alpha", "beta"))
+    [2.0, 3.0]
+    """
+    problems = []
+    missing = [name for name in names if name not in params]
+    if missing:
+        problems.append(f"missing {', '.join(missing)}")
+    unknown = [str(name) for name in params if name not in names]
+    if unknown:
+        problems.append(f"unknown {', '.join(unknown)}")
+    if problems:
+        raise ValueError(
+            f"Prior '{prior_name}' takes the hyperparameters {', '.join(names)}: "
+            f"{'; '.join(problems)}."
+        )
+
+    values = [float(params[name]) for name in names]
+    for name, value in zip(names, values, strict=True):
+        if not math.isfinite(value) or (positive and value <= 0.0):
+            wanted = "finite and greater than 0" if positive else "finite"
+            raise ValueError(
+                f"Prior '{prior_name}': {name} must be {wanted}, got {value}."
+            )
+    return values

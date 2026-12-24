@@ -14,7 +14,7 @@ The CGF is:
 
 This module provides:
 
-- **Incomplete MGF** (iMGF) for the lower-truncated Gamma distribution:
+- **Incomplete MGF** (iMGF), the MGF integral stopped at u:
     M_inc(t; α, β, u) = (β/(β−t))^α * γ(α, (β−t)u) / Γ(α),
   with t < β and u > 0, in symbolic, numeric (SciPy) and JAX forms.
 
@@ -22,18 +22,20 @@ This module provides:
   the complete MGF, CGF and PDF out inline, symbolically and as callables, and
   is the single definition of each.
 
-The Gamma prior is numerically stable for all parameter values; no special
-caveats apply.
+The log-scale functions stay finite where the quantity itself underflows
+float64. The ordinary-scale ones underflow to 0.
 """
+
+import math
 
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
-from jax.scipy.special import gammainc as jax_gammainc
-from scipy.special import gammainc
+from jax.scipy import special as jsp
 from scipy.stats import gamma as scipy_gamma
 
-from jumufraktiv.registry import make_prior_spec, register_prior
+from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
+from jumufraktiv.special import log_gammainc, log_gammainc_jax
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -44,7 +46,7 @@ beta = param("beta")
 
 
 # ============================================================
-# Incomplete MGF (lower truncation at u) for Gamma distribution
+# Incomplete MGF (upper-truncated at u) for Gamma distribution
 # ============================================================
 
 # ---- Symbolic ----
@@ -52,7 +54,7 @@ beta = param("beta")
 
 def gamma_imgf_symbolic(u_sym):
     """
-    Symbolic expression for the lower-truncated Gamma MGF.
+    Symbolic expression for the upper-truncated Gamma MGF.
 
     Parameters
     ----------
@@ -74,34 +76,12 @@ def gamma_imgf_symbolic(u_sym):
 
 def gamma_imgf(t_val, alpha_val, beta_val, u_val):
     """
-    Numeric incomplete MGF (ordinary scale, vectorised).
+    Numeric incomplete MGF, the exponential of :func:`gamma_logimgf`.
 
-    Parameters
-    ----------
-    t_val : float or array
-        Evaluation point (must be < beta_val).
-    alpha_val : float
-        Shape parameter.
-    beta_val : float
-        Rate parameter.
-    u_val : float or array
-        Upper truncation point.
-
-    Returns
-    -------
-    float or array
-        Incomplete MGF.
-
-    Raises
-    ------
-    ValueError
-        If any t_val >= beta_val.
+    That function documents the arguments. This one underflows to 0 where the
+    logarithm is still finite.
     """
-    s = beta_val - t_val
-    if np.any(s <= 0):
-        raise ValueError("t must be strictly less than beta for all elements")
-    reg_gamma = gammainc(alpha_val, s * u_val)  # γ(α, x)/Γ(α)
-    return (beta_val / s) ** alpha_val * reg_gamma
+    return np.exp(gamma_logimgf(t_val, alpha_val, beta_val, u_val))
 
 
 def gamma_logimgf(t_val, alpha_val, beta_val, u_val):
@@ -133,63 +113,70 @@ def gamma_logimgf(t_val, alpha_val, beta_val, u_val):
     if np.any(s <= 0):
         raise ValueError("t must be strictly less than beta for all elements")
     log_factor = alpha_val * (np.log(beta_val) - np.log(s))
-    reg_gamma = gammainc(alpha_val, s * u_val)
-    # log(reg_gamma) is -inf where reg_gamma == 0; that is correct.
-    return log_factor + np.log(reg_gamma)
+    return log_factor + log_gammainc(alpha_val, s * np.maximum(u_val, 0.0))
 
 
 # ---- JAX ----
 
 
-def gamma_imgf_jax(t_val, alpha_val, beta_val, u_val):
-    """
-    JAX-compatible incomplete MGF (JIT-compatible, vectorised).
+def _near_zero_jax(t_val, alpha_val, beta_val, end):
+    """The incomplete MGF for a small ``s u``, with ``s = beta - t``.
 
-    Parameters
-    ----------
-    t_val : float or JAX array
-        Evaluation point (must be < beta_val).
-    alpha_val : float
-        Shape parameter.
-    beta_val : float
-        Rate parameter.
-    u_val : float or JAX array
-        Upper truncation point.
+    There the closed form is a product of ``s**-alpha`` and a term near
+    ``s**alpha``, whose derivatives in ``t`` are far larger than those of the
+    result. Here the power is left out, and the rest is the integral of
+    ``v**(alpha-1) exp(-s u v)`` over ``0 < v < 1``.
 
     Returns
     -------
-    JAX array
-        Incomplete MGF.
+    small : JAX array of bool
+        Whether this form applies.
+    log_power, integral : JAX array
+        The incomplete MGF is ``exp(log_power) * integral``.
+    """
+    x = (beta_val - t_val) * end
+    small = jnp.abs(x) < 1.0
+    x = jnp.where(small, x, 0.0)
+    integral = 0.0
+    for k in range(18, -1, -1):
+        integral = integral * -x + 1.0 / (math.factorial(k) * (alpha_val + k))
+    # The logarithm of 0 is replaced before it is taken, not after: its
+    # derivatives would otherwise be nan.
+    inside = end > 0.0
+    log_end = jnp.log(jnp.where(inside, beta_val * end, 1.0))
+    log_power = jnp.where(
+        inside, alpha_val * log_end - jsp.gammaln(alpha_val), -jnp.inf
+    )
+    return small, log_power, integral
+
+
+def gamma_imgf_jax(t_val, alpha_val, beta_val, u_val):
+    """
+    JAX incomplete MGF (ordinary scale).
+
+    The same quantity as :func:`gamma_imgf`, with the arguments of
+    :func:`gamma_logimgf`. It does not check that ``t < beta``.
     """
     s = beta_val - t_val
-    reg_gamma = jax_gammainc(alpha_val, s * u_val)
-    return (beta_val / s) ** alpha_val * reg_gamma
+    end = jnp.maximum(u_val, 0.0)
+    small, log_power, integral = _near_zero_jax(t_val, alpha_val, beta_val, end)
+    body = (beta_val / s) ** alpha_val * jsp.gammainc(alpha_val, s * end)
+    return jnp.where(small, jnp.exp(log_power) * integral, body)
 
 
 def gamma_logimgf_jax(t_val, alpha_val, beta_val, u_val):
     """
-    JAX-compatible log-incomplete MGF (JIT-compatible, vectorised).
+    JAX log incomplete MGF.
 
-    Parameters
-    ----------
-    t_val : float or JAX array
-        Evaluation point (must be < beta_val).
-    alpha_val : float
-        Shape parameter.
-    beta_val : float
-        Rate parameter.
-    u_val : float or JAX array
-        Upper truncation point.
-
-    Returns
-    -------
-    JAX array
-        log of the incomplete MGF.
+    The same quantity as :func:`gamma_logimgf`, which documents the arguments.
+    It does not check that ``t < beta``.
     """
     s = beta_val - t_val
+    end = jnp.maximum(u_val, 0.0)
+    small, log_power, integral = _near_zero_jax(t_val, alpha_val, beta_val, end)
     log_factor = alpha_val * (jnp.log(beta_val) - jnp.log(s))
-    reg_gamma = jax_gammainc(alpha_val, s * u_val)
-    return log_factor + jnp.log(reg_gamma)
+    body = log_factor + log_gammainc_jax(alpha_val, s * end)
+    return jnp.where(small, log_power + jnp.log(integral), body)
 
 
 # ============================================================
@@ -199,37 +186,45 @@ def gamma_logimgf_jax(t_val, alpha_val, beta_val, u_val):
 
 @register_prior("gamma")
 def gamma_factory(params):
-    alpha_val = float(params["alpha"])
-    beta_val = float(params["beta"])
+    """
+    Build the registry specification for the Gamma prior.
+
+    Parameters
+    ----------
+    params : dict
+        Must contain ``alpha`` (shape) and ``beta`` (rate), both positive.
+
+    Returns
+    -------
+    dict
+        The specification, as returned by :func:`make_prior_spec`.
+
+    Raises
+    ------
+    ValueError
+        If a hyperparameter is missing, unknown or not positive.
+    """
+    alpha_val, beta_val = read_hyperparameters("gamma", params, ("alpha", "beta"))
 
     # Build symbolic expressions using the global symbols
     mgf_sym = (beta / (beta - t)) ** alpha
-    cgf_sym = alpha * (sp.log(beta) - sp.log(beta - t))
     pdf_sym = (
         (beta**alpha / sp.gamma(alpha)) * theta ** (alpha - 1) * sp.exp(-beta * theta)
     )
     imgf_sym = gamma_imgf_symbolic(u)
-    logimgf_sym = sp.log(imgf_sym)
 
-    # Freeze the SciPy distribution ONCE, here rather than inside the lambdas
-    # below. `stats.<dist>(params)` builds an `rv_frozen`, and building one runs
-    # `_construct_doc`, which formats a docstring -- about 430 us before any
-    # density is evaluated. The density is the innermost thing in the package,
-    # called at every quadrature node, so it must not be rebuilt per call.
+    # PERF: frozen once, not per call; see `make_prior_spec`.
     frozen = scipy_gamma(a=alpha_val, scale=1.0 / beta_val)
 
     # Substitute numeric parameter values into the symbolic expressions
     subs_map = {alpha: alpha_val, beta: beta_val}
     mgf_sym = mgf_sym.subs(subs_map)
-    cgf_sym = cgf_sym.subs(subs_map)
     pdf_sym = pdf_sym.subs(subs_map)
     imgf_sym = imgf_sym.subs(subs_map)
-    logimgf_sym = logimgf_sym.subs(subs_map)
 
     # Return the spec using make_prior_spec
     return make_prior_spec(
         mgf_sym=mgf_sym,
-        cgf_sym=cgf_sym,
         pdf_sym=pdf_sym,
         # E[Theta^a] = Gamma(a+alpha)/(beta^a Gamma(alpha)) is finite for every
         # a >= 0, so no order is inadmissible at t = 0.
@@ -247,7 +242,6 @@ def gamma_factory(params):
         # t = beta the denominator vanishes and the integral diverges.
         mgf_finite_below=beta_val,
         imgf_sym=imgf_sym,
-        logimgf_sym=logimgf_sym,
         imgf=lambda t_val, u_val: gamma_imgf(t_val, alpha_val, beta_val, u_val),
         logimgf=lambda t_val, u_val: gamma_logimgf(t_val, alpha_val, beta_val, u_val),
         imgf_jax=lambda t_val, u_val: gamma_imgf_jax(t_val, alpha_val, beta_val, u_val),

@@ -19,19 +19,21 @@ import numpy as np
 import pytest
 import sympy as sp
 
+from conftest import PRIOR_PARAMS
 from jumufraktiv import registry
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
-#: Prior name -> (hyperparameters, declared MGF bound, density, support).
+#: Prior name -> declared MGF bound, for the hyperparameters in `PRIOR_PARAMS`.
 #: The bound is the supremum of `t` with `M(t) < inf`; it is a property of the
 #: prior alone, which is why it is declared on the prior rather than derived
 #: from the data.
-PRIORS = {
-    "gamma": ({"alpha": 2.0, "beta": 3.0}, 3.0),
-    "uniform": ({"a": 0.5, "b": 2.0}, float("inf")),
-    "pareto": ({"alpha": 2.0, "xi": 1.0}, 0.0),
-    "heaviside": ({"k": 0.5}, 0.0),
+MGF_BOUNDS = {
+    "broken power law": 0.0,
+    "gamma": 3.0,
+    "uniform": float("inf"),
+    "pareto": 0.0,
+    "heaviside": 0.0,
 }
 
 DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, 6.0, 3.0
@@ -39,13 +41,13 @@ DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, 6.0, 3.0
 
 def _posterior(name, method="auto"):
     registry.initialize()
-    prior = MGFPrior.from_registry(name, params=PRIORS[name][0])
+    prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
     return MGFDerivative(
         prior, data=DATA, likelihood="poisson", scale=SCALE, method=method
     )
 
 
-@pytest.mark.parametrize("name", sorted(PRIORS))
+@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_every_registry_prior_declares_where_its_mgf_converges(name):
     """A new prior must not silently inherit an unexamined infinity.
 
@@ -53,14 +55,14 @@ def test_every_registry_prior_declares_where_its_mgf_converges(name):
     bounded support and wrong for every heavy tail.
     """
     registry.initialize()
-    spec = registry.get_prior(name)(PRIORS[name][0])
+    spec = registry.get_prior(name)(PRIOR_PARAMS[name])
 
     assert "mgf_finite_below" in spec, (
         f"prior '{name}' does not declare mgf_finite_below. Work out the "
         f"supremum of t for which M(t) is finite and state it; use "
         f"float('inf') for a bounded support."
     )
-    assert float(spec["mgf_finite_below"]) == PRIORS[name][1]
+    assert float(spec["mgf_finite_below"]) == MGF_BOUNDS[name]
 
 
 @pytest.mark.parametrize("r_value", [5.0, 5.9, 5.99])
@@ -169,9 +171,9 @@ def test_the_origin_is_exact_for_the_gamma_posterior_too():
     assert float(post.post_mgf(RATE, log=False)) == pytest.approx(256.0, rel=1e-12)
 
 
-@pytest.mark.parametrize("name", ["pareto", "heaviside"])
+@pytest.mark.parametrize("name", ["broken power law", "pareto", "heaviside"])
 def test_the_origin_is_refused_when_the_moment_diverges(name):
-    """`E[Theta^6]` is infinite for Pareto(2) and for the improper Heaviside.
+    """`E[Theta^6]` is infinite for both power laws and for the improper Heaviside.
 
     It used to return `nan`, which is neither the value nor a refusal.
     """
