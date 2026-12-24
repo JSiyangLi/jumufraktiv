@@ -39,6 +39,12 @@ SDIST_METADATA = [
     "pyproject.toml",
 ]
 
+#: The example script and the description of the data it reads.
+SDIST_EXAMPLES = [
+    "examples/ngc2516_xray_bpl.py",
+    "jumufraktiv/data/ngc2516/README.md",
+]
+
 #: Without these two the other twenty-six test files cannot even be collected.
 SDIST_TEST_HARNESS = ["conftest.py", "tests/conftest.py", "tests/canonical.py"]
 
@@ -89,7 +95,7 @@ def _sdist_names(path):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", SDIST_METADATA + SDIST_TEST_HARNESS)
+@pytest.mark.parametrize("name", SDIST_METADATA + SDIST_TEST_HARNESS + SDIST_EXAMPLES)
 def test_the_sdist_carries_what_a_packager_needs(built, name):
     sdist, _ = built
 
@@ -185,6 +191,27 @@ def test_the_wheel_ships_exactly_the_source_modules(built):
         f"only in the wheel: {sorted(shipped - on_disk)}\n"
         f"only on disk: {sorted(on_disk - shipped)}"
     )
+
+
+@pytest.mark.slow
+def test_the_wheel_ships_the_example_data(built):
+    """The example reads its data from the installed package."""
+    _, wheel = built
+    with zipfile.ZipFile(wheel) as archive:
+        shipped = {
+            name
+            for name in archive.namelist()
+            if name.startswith("jumufraktiv/data/") and name.endswith((".md", ".txt"))
+        }
+
+    folder = REPO / "jumufraktiv" / "data"
+    on_disk = {
+        path.relative_to(REPO).as_posix()
+        for path in folder.rglob("*")
+        if path.suffix in {".md", ".txt"}
+    }
+    assert len(on_disk) == 6
+    assert shipped == on_disk
 
 
 def test_the_citation_file_validates_against_the_cff_schema():
