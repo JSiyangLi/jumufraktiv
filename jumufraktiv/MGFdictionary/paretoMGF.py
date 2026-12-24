@@ -204,14 +204,15 @@ def pareto_imgf_symbolic(u_sym):
     Returns
     -------
     sympy.Expr
-        ∫_xi^u e^{tθ} p(θ) dθ.
+        ∫_xi^u e^{tθ} p(θ) dθ, which is 0 for u <= xi.
     """
     s = -t
-    return (
+    truncated = (
         alpha
         * (s * xi) ** alpha
         * (sp.uppergamma(-alpha, s * xi) - sp.uppergamma(-alpha, s * u_sym))
     )
+    return sp.Piecewise((0, u_sym <= xi), (truncated, True))
 
 
 def _log_upper_gamma_negative_order(a, z):
@@ -459,7 +460,9 @@ def pareto_factory(params):
     # Build symbolic expressions using global symbols
     mgf_sym = alpha * expint(alpha + 1, -xi * t)
     cgf_sym = sp.log(alpha) + sp.log(expint(alpha + 1, -xi * t))
-    pdf_sym = alpha * xi**alpha / theta ** (alpha + 1)
+    pdf_sym = sp.Piecewise(
+        (alpha * xi**alpha / theta ** (alpha + 1), theta >= xi), (0, True)
+    )
     imgf_sym = pareto_imgf_symbolic(u)
     logimgf_sym = sp.log(imgf_sym)
 
@@ -469,6 +472,15 @@ def pareto_factory(params):
     # density is evaluated. The density is the innermost thing in the package,
     # called at every quadrature node, so it must not be rebuilt per call.
     frozen = stats.pareto(b=alpha_val, scale=xi_val)
+
+    # `frozen.logpdf` is the log of `frozen.pdf`, which underflows in the tail.
+    log_scale = math.log(alpha_val) + alpha_val * math.log(xi_val)
+
+    def logpdf(theta_val):
+        theta_val = np.asarray(theta_val, dtype=float)
+        inside = ~(theta_val < xi_val)  # nan stays nan
+        log_theta = np.log(np.where(inside, theta_val, xi_val))
+        return np.where(inside, log_scale - (alpha_val + 1.0) * log_theta, -np.inf)[()]
 
     # Substitute numeric parameter values
     subs_map = {alpha: alpha_val, xi: xi_val}
@@ -487,7 +499,7 @@ def pareto_factory(params):
         mgf_jax=lambda t_val: pareto_mgf_jax(t_val, alpha_val, xi_val),
         cgf_jax=lambda t_val: pareto_cgf_jax(t_val, alpha_val, xi_val),
         pdf_func=frozen.pdf,
-        logpdf_func=frozen.logpdf,
+        logpdf_func=logpdf,
         # Incomplete MGF (truncated at u)
         # A power-law tail beats no exponential growth: int e^{t x} x^{-alpha-1}
         # diverges for every t > 0. M(0) = 1 exists, so the endpoint is

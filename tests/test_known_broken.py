@@ -713,37 +713,55 @@ def test_bell_reaches_the_pareto_jax_gap(order, cgf_method):
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="unscheduled: the Pareto prior's evidence does not factorise on the "
-    "auto route. Measured at 6.9e-05 nats against a batch fit of the same "
-    "data; the symbolic route factorises to 1.8e-15, and gamma, uniform and "
-    "heaviside factorise to ~3e-15 on both routes. Not diagnosed.",
+@pytest.mark.parametrize("method", ["auto", "symbolic"])
+@pytest.mark.parametrize(
+    ("alpha", "xi", "first", "second"),
+    [
+        (2.0, 1.0, [1, 2, 3], [5, 7]),
+        (2.0, 1.0, [0], [1]),
+        (2.0, 1.5, [1, 2, 3], [5, 7]),
+        (2.0, 2.0, [1, 1, 2], [1, 0]),
+        (3.0, 5.0, [1, 2], [2]),
+        (2.5, 0.8, [40, 55], [38]),
+    ],
 )
-def test_the_pareto_evidence_factorises_on_the_auto_route():
-    """`p(y1, y2) = p(y1) * p(y2 | y1)` is an identity, so it needs no oracle.
+def test_the_pareto_evidence_factorises(method, alpha, xi, first, second):
+    """`p(y1, y2) = p(y1) * p(y2 | y1)`, with each factor checked on its own.
 
-    Sequential updating must reproduce the batch evidence exactly, whatever
-    route computed it. Three of the four registry priors do, on both routes.
-    Pareto does on the symbolic route and not on the default one, which is the
-    route a caller gets without asking.
-
-    Recorded rather than fixed because the mechanism is not established: the
-    gap is the right size to be quadrature tolerance on the Pareto expectation
-    integral, which stays on the exact symbolic path, and the wrong size to be
-    obviously that. Settling it means measuring the two evidences against an
-    independent oracle rather than against each other.
+    The updated prior must keep the support of the original one. Mass below
+    `xi` adds to the second evidence, by 6.9e-05 nats in the first case and by
+    over 30 in the second.
     """
-    prior = _pareto_prior_alpha_two()
+    import mpmath as mp
 
-    batch = MGFDerivative(
-        prior, data=[1, 2, 3, 5, 7], likelihood="poisson", scale=1.0
-    ).evidence()
+    from jumufraktiv.MGFPrior_class import MGFPrior
 
-    first = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
-    second = first.update(new_data=[5, 7], likelihood="poisson", scale=1.0)
+    def log_evidence(data):
+        """Poisson counts at unit exposure, integrated over theta > xi."""
+        order, rate = sum(data), len(data)
+        centre = max(xi, order / rate)
+        with mp.workdps(30):
+            integral = mp.quad(
+                lambda x: x ** (order - alpha - 1) * mp.exp(-rate * x),
+                [xi, xi + 0.5, centre + 1, 2 * centre + 5, mp.inf],
+            )
+            constant = alpha * mp.mpf(xi) ** alpha
+            for y in data:
+                constant /= mp.factorial(y)
+            return mp.log(constant * integral)
 
-    assert first.evidence() + second.evidence() == pytest.approx(batch, abs=1e-10)
+    prior = MGFPrior.from_registry("pareto", params={"alpha": alpha, "xi": xi})
+    posterior = MGFDerivative(
+        prior, data=first, likelihood="poisson", scale=1.0, method=method
+    )
+    updated = posterior.update(new_data=second, likelihood="poisson", scale=1.0)
+
+    exact_first = log_evidence(first)
+    assert posterior.evidence() == pytest.approx(float(exact_first), abs=1e-9)
+    assert updated.evidence() == pytest.approx(
+        float(log_evidence(first + second) - exact_first), abs=1e-9
+    )
+    assert updated.post_density(0.9 * xi, log=False) == 0.0
 
 
 def _uniform_prior():
