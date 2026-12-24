@@ -182,17 +182,19 @@ def show_figures():
 
 def show_chandra_images():
     panels = [
-        ("NGC2516 before optical filter.png",
-         "Chandra HRC-I, ObsID 27 (32x32 binned); off-axis < 16'"),
-        ("NGC2516 zoom out.png",
-         "Zoomed out: modelled X-ray and optical source regions"),
-        ("phantom.png",
-         "Background region and excluded sources"),
-        ("NGC2516 zoom in.png",
-         "Zoomed in near the optical axis"),
+        (
+            "NGC2516 before optical filter.png",
+            "Chandra HRC-I, ObsID 27 (32x32 binned); off-axis < 16'",
+        ),
+        (
+            "NGC2516 zoom out.png",
+            "Zoomed out: modelled X-ray and optical source regions",
+        ),
+        ("phantom.png", "Background region and excluded sources"),
+        ("NGC2516 zoom in.png", "Zoomed in near the optical axis"),
     ]
-    fig, axes = plt.subplots(2, 2, figsize=(10, 10))
-    for ax, (name, title) in zip(axes.ravel(), panels):
+    _, axes = plt.subplots(2, 2, figsize=(10, 10))
+    for ax, (name, title) in zip(axes.ravel(), panels, strict=True):
         image_path = PICTURE_DIR / name
         if image_path.exists():
             ax.imshow(mpimg.imread(image_path))
@@ -400,13 +402,13 @@ def log_likelihood_isolated(prepared, parameters):
     counts = prepared["counts"]
     starts = prepared["starts"]
     maxima = np.maximum.reduceat(terms, starts)
-    scaled = np.add.reduceat(
-        np.exp(terms - np.repeat(maxima, counts)), starts
-    )
+    scaled = np.add.reduceat(np.exp(terms - np.repeat(maxima, counts)), starts)
     return float(np.sum(maxima + np.log(scaled)))
 
 
-def log_likelihood_binary(pair, parameters, alpha_b, beta_b, exposure_time=EXPOSURE_TIME):
+def log_likelihood_binary(
+    pair, parameters, alpha_b, beta_b, exposure_time=EXPOSURE_TIME
+):
     gamma1, gamma2, g1, g2 = parameters
     yu, yv, yw = int(pair["yu"]), int(pair["yv"]), int(pair["yw"])
     cu1 = pair["r1"] * pair["eu"] * exposure_time
@@ -420,13 +422,21 @@ def log_likelihood_binary(pair, parameters, alpha_b, beta_b, exposure_time=EXPOS
     dw = pair["aw"] * exposure_time
 
     ks1 = np.arange(yu + yw + 1, dtype=float)
-    log_s1 = bpl.broken_power_law_log_mgf_derivative(
-        ks1, -np.full_like(ks1, c1), gamma1, gamma2, g1, g2
-    ) + ks1 * math.log(c1) - gammaln(ks1 + 1.0)
+    log_s1 = (
+        bpl.broken_power_law_log_mgf_derivative(
+            ks1, -np.full_like(ks1, c1), gamma1, gamma2, g1, g2
+        )
+        + ks1 * math.log(c1)
+        - gammaln(ks1 + 1.0)
+    )
     ks2 = np.arange(yv + yw + 1, dtype=float)
-    log_s2 = bpl.broken_power_law_log_mgf_derivative(
-        ks2, -np.full_like(ks2, c2), gamma1, gamma2, g1, g2
-    ) + ks2 * math.log(c2) - gammaln(ks2 + 1.0)
+    log_s2 = (
+        bpl.broken_power_law_log_mgf_derivative(
+            ks2, -np.full_like(ks2, c2), gamma1, gamma2, g1, g2
+        )
+        + ks2 * math.log(c2)
+        - gammaln(ks2 + 1.0)
+    )
 
     m = np.arange(yu + 1)[:, None]
     n = np.arange(yw + 1)[None, :]
@@ -479,11 +489,7 @@ def log_likelihood_binary(pair, parameters, alpha_b, beta_b, exposure_time=EXPOS
     n_index = np.arange(yw + 1)[:, None]
     q_index = np.arange(yw + 1)[None, :]
     mask = (n_index + q_index) <= yw
-    values = (
-        log_x[:, None]
-        + log_y[None, :]
-        + log_bw[yw - (n_index + q_index)]
-    )
+    values = log_x[:, None] + log_y[None, :] + log_bw[yw - (n_index + q_index)]
     return float(logsumexp(values[mask]))
 
 
@@ -497,9 +503,7 @@ def build_log_likelihood(isolated, binary, data):
             return -1.0e300
         value = log_likelihood_isolated(prepared, parameters)
         for pair in binary:
-            value += log_likelihood_binary(
-                pair, parameters, alpha_b, beta_b
-            )
+            value += log_likelihood_binary(pair, parameters, alpha_b, beta_b)
         if not np.isfinite(value):
             return -1.0e300
         return float(value)
@@ -532,9 +536,7 @@ def make_prior_transform(isolated, data):
         upper = (1.0 - mean_g2) / sd_g2
         if lower >= upper:
             lower = upper - 1.0e-12
-        g2 = stats.truncnorm.ppf(
-            unit[3], a=lower, b=upper, loc=mean_g2, scale=sd_g2
-        )
+        g2 = stats.truncnorm.ppf(unit[3], a=lower, b=upper, loc=mean_g2, scale=sd_g2)
         return np.array([gamma1, gamma2, g1, g2], dtype=float)
 
     return prior_transform, mean_g2, sd_g2
@@ -567,8 +569,8 @@ def plot_posterior(results):
     transformed = samples.copy()
     transformed[:, 2] = np.log10(transformed[:, 2])
     transformed[:, 3] = np.log10(transformed[:, 3])
-    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
-    for index, (ax, label) in enumerate(zip(axes.ravel(), labels)):
+    _, axes = plt.subplots(2, 2, figsize=(10, 8))
+    for index, (ax, label) in enumerate(zip(axes.ravel(), labels, strict=True)):
         values = transformed[:, index]
         ax.hist(values, bins=40, weights=weights, density=True, alpha=0.75)
         ax.set_xlabel(label)
@@ -581,7 +583,7 @@ def main():
     show_chandra_images()
     data = load_xray_segments()
     isolated, binary = split_segments(data)
-    log_likelihood, prepared = build_log_likelihood(isolated, binary, data)
+    log_likelihood, _ = build_log_likelihood(isolated, binary, data)
     prior_transform, mean_g2, sd_g2 = make_prior_transform(isolated, data)
 
     print(f"segments: {len(data['counts'])}")

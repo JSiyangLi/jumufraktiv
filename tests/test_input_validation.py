@@ -303,6 +303,7 @@ class TestMomentDomain:
 
 
 REGISTRY_PARAMS = {
+    "broken power law": {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
     "gamma": {"alpha": 2.0, "beta": 3.0},
     "pareto": {"alpha": 2.0, "xi": 1.0},
     "uniform": {"a": 0.5, "b": 2.0},

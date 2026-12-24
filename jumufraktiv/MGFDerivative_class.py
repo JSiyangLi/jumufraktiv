@@ -291,11 +291,11 @@ class MGFDerivative:
     """
     Posterior quantities derived via MGF marginalisation.
 
-    This class encapsulates model evidence and various posterior quantities obtained from a prior
-    (a `MGFPrior` object) and a likelihood from the MGF-marginalisable
-    family. It computes the posterior normalising constant (evidence) and
-    provides methods for density, CDF, quantiles, moments, MGF, and predictive
-    inference.
+    This class encapsulates model evidence and various posterior quantities
+    obtained from a prior (a `MGFPrior` object) and a likelihood from the
+    MGF-marginalisable family. It computes the posterior normalising constant
+    (evidence) and provides methods for density, CDF, quantiles, moments, MGF,
+    and predictive inference.
 
     The core computation is based on fractional derivatives of the prior
     moment-generating function (MGF), evaluated at the posterior location
@@ -833,10 +833,11 @@ class MGFDerivative:
 
         No sign accompanies the logarithm, because the evidence cannot be
         negative: `p(y) = c(y) D^a M(-b)`, `c(y) > 0`, and
-        `D^a M(t) = E[Theta^a e^{t Theta}] > 0` for positive `Theta` (see Bernstein's Theorem). A negative
-        value therefore means the computation failed rather than that the
-        quantity is signed, and the constructor rejects it outright rather than
-        returning a flag for the caller to notice.
+        `D^a M(t) = E[Theta^a e^{t Theta}] > 0` for positive `Theta` (see
+        Bernstein's Theorem). A negative value therefore means the computation
+        failed rather than that the quantity is signed, and the constructor
+        rejects it outright rather than returning a flag for the caller to
+        notice.
 
         `post_central_moment` is the one method here that does return
         `(log_abs, sign)`, because an odd central moment genuinely can be
@@ -1386,7 +1387,9 @@ class MGFDerivative:
         except Exception as e:
             raise RuntimeError(f"Symbolic predictive computation failed: {e}") from e
 
-    def post_predictive(self, new_data, log=True, individual=True, int_tol: float = 1e-12, **kwargs):
+    def post_predictive(
+        self, new_data, log=True, individual=True, int_tol: float = 1e-12, **kwargs
+    ):
         """
         Compute the posterior predictive density (or log-density) for new data.
 
@@ -1400,8 +1403,9 @@ class MGFDerivative:
         - `individual=True` (default): returns a density for each element of `new_data`
           (array or scalar).
 
-        - `individual=False`: returns the joint density (product of individual
-          densities) as a scalar.
+        - `individual=False`: returns the joint density of all the new
+          observations as a scalar. This is not the product of the individual
+          densities, because the observations share the unknown parameter.
 
         Parameters
         ----------
@@ -1411,8 +1415,11 @@ class MGFDerivative:
         log : bool, optional
             If True, return log-density; otherwise ordinary density.
         individual : bool, optional
-            If True (default), return an array of densities for each new data point.
-            If False, return the joint density (product of individual densities).
+            If True (default), return the density of each new data point.
+            If False, return the joint density of all of them.
+        int_tol : float, optional
+            A derivative order closer than this to a whole number is treated
+            as that whole number.
         **kwargs : additional arguments passed to the likelihood's
             `ready_func` or `each_func`.
             For example, `scale` for Poisson or `shape` for Gamma.
@@ -1420,11 +1427,13 @@ class MGFDerivative:
         Returns
         -------
         scalar, np.ndarray, or sympy.Expr
-            - If `new_data` is a scalar or `individual' is True: returns a Python float, or a SymPy
-              expression when the prior has free hyperparameters.
+            - If `new_data` is a scalar, or `individual` is False: a Python
+              float, or a SymPy expression when the prior has free
+              hyperparameters.
 
-            - If `new_data` is array-like and `inividual' is False: returns a NumPy array of the same
-              length, or a list of expressions in the symbolic case.
+            - If `new_data` is array-like and `individual` is True: a NumPy
+              array of the same length, or a list of expressions in the
+              symbolic case.
 
         Raises
         ------
@@ -1432,8 +1441,8 @@ class MGFDerivative:
             If `new_data` is a `sympy.Symbol`. The predictive density
             differentiates the posterior MGF `a(y_new)` times, so a symbolic
             observation gives a symbolic differentiation order, which SymPy
-            cannot use. This is an (undesired) property of the construction rather than a
-            gap in one backend, so no `method` avoids it.
+            cannot use. This is an (undesired) property of the construction
+            rather than a gap in one backend, so no `method` avoids it.
 
         Notes
         -----
@@ -2252,10 +2261,11 @@ class MGFDerivative:
 
         - **Do not set `lower` far into the lower tail.** The CDF is computed
           from the incomplete-MGF derivative, which is inaccurate below about
-          `u = 1e-2` and badly wrong below `1e-4`. As an example, against the exact Gamma(8, 6)
-          posterior, the log density output of this method is off by 17.8 at `u = 1e-4` and by 45 at
-          `u = 1e-6`, with the sign flipped, which then trips the non-negativity
-          guard in `post_cdf`. This bounds how far into the lower tail any
+          `u = 1e-2` and badly wrong below `1e-4`. As an example, against the
+          exact Gamma(8, 6) posterior, the log density output of this method
+          is off by 17.8 at `u = 1e-4` and by 45 at `u = 1e-6`, with the
+          sign flipped, which then trips the non-negativity guard in
+          `post_cdf`. This bounds how far into the lower tail any
           CDF-based method here can be trusted.
 
         Examples
