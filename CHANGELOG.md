@@ -12,6 +12,12 @@ without a deprecation period.
 
 ### Added
 
+- **`MGFLinearModel`: several latent parameters behind one linear transformation.** The parameters of
+  the observations are `offset + design @ Theta` with independent positive `Theta`, as in grouped
+  regressions and models with positive random effects. It returns the evidence, joint posterior
+  moments and the joint MGF, the posterior of a single latent parameter as an ordinary
+  `MGFDerivative`, and the posterior CDF of a ratio of two of them. It reads `log_mgf_derivative`
+  where a prior declares one.
 - **`parameter_scale` on `MGFDerivative`, `post_predictive` and `update`.** Observation `i` then has
   the parameter `parameter_scale[i] * theta`, for any of the fourteen likelihoods. The default of 1
   is computed exactly as before.

@@ -13,6 +13,11 @@ Main Classes
    :undoc-members:
    :show-inheritance:
 
+.. autoclass:: MGFLinearModel
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. autoclass:: MGFPrior
    :members:
    :undoc-members:
