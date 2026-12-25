@@ -486,11 +486,13 @@ def test_documented_parameters_are_in_signature_order():
 def test_the_documentation_toctree_resolves():
     """A toctree entry with no document is a dead link in the sidebar."""
     index = (REPO / "docs" / "index.rst").read_text(encoding="utf-8")
-    block = re.search(r"\.\. toctree::\n(?:\s+:\w+:.*\n)*\n((?:\s+\S+\n)+)", index)
+    blocks = re.findall(r"\.\. toctree::\n(?:[ ]+:\w+:.*\n)*\n((?:[ ]+\S.*\n)+)", index)
+    names = [line.strip() for block in blocks for line in block.splitlines()]
+    pages = [name for name in names if "<http" not in name]
 
-    assert block, "docs/index.rst has no toctree"
+    assert set(pages) == {"installation", "tutorial", "examples", "api"}
 
-    for name in block.group(1).split():
+    for name in pages:
         assert (REPO / "docs" / f"{name}.rst").exists(), (
             f"toctree references '{name}', which does not exist"
         )

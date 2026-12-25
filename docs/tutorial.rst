@@ -1,8 +1,10 @@
-Tutorial
-========
+Core concepts
+=============
 
 This page walks through the one calculation the package is built around, and
-then through the quantities derived from it.
+then through the quantities derived from it. The :doc:`examples` apply both to real
+data. The :doc:`api` lists the methods of :class:`~jumufraktiv.MGFDerivative`,
+:class:`~jumufraktiv.MGFLinearModel` and :class:`~jumufraktiv.MGFPrior`.
 
 The object everything comes from
 --------------------------------

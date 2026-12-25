@@ -1,0 +1,54 @@
+/* Layout of the landing page, the cards and the tutorial output. The colours are set in
+   conf.py. */
+
+.sidebar-logo {
+  max-width: 55%;
+  border-radius: 0.4rem;
+}
+
+/* Landing page: the tagline and the row of buttons. */
+.hero-tagline {
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+
+.hero-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.25rem 0 2rem;
+}
+
+.hero-buttons p {
+  margin: 0;
+}
+
+/* Tutorial figures have a white background, which needs a margin on a dark page. */
+.cell_output img {
+  background: #fff;
+  border-radius: 0.3rem;
+  padding: 0.4rem;
+}
+
+/* Tables printed by pandas, in the style of the other tables of the site. A wide one
+   scrolls inside its own box on a phone. */
+.cell_output .text_html {
+  overflow-x: auto;
+}
+
+.cell_output table.dataframe {
+  border: none;
+  border-collapse: collapse;
+  font-size: var(--font-size--small);
+}
+
+.cell_output table.dataframe th,
+.cell_output table.dataframe td {
+  border: none;
+  border-bottom: 1px solid var(--color-table-border);
+  padding: 0.25rem 0.6rem;
+}
+
+.cell_output table.dataframe thead th {
+  background: var(--color-table-header-background);
+}

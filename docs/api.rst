@@ -5,6 +5,27 @@ This section contains the complete API documentation for ``jumufraktiv``.
 
 .. currentmodule:: jumufraktiv
 
+The main classes, with a tutorial that uses each:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - Task
+     - Class
+     - Example
+   * - choose a prior by name, or supply one
+     - :class:`MGFPrior`
+     - :doc:`tutorials/pump_failure`
+   * - evidence and posterior of one positive parameter
+     - :class:`MGFDerivative`
+     - :doc:`tutorials/pump_failure`
+   * - several parameters, as in group effects, regressions and backgrounds
+     - :class:`MGFLinearModel`
+     - :doc:`tutorials/cake_baking`
+
+:doc:`tutorial` explains the calculation behind them.
+
 Main Classes
 ------------
 

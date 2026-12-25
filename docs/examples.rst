@@ -5,7 +5,8 @@ Tutorials
 ---------
 
 Worked examples with their code, output and figures. Read them in order, because each one
-uses what the earlier ones introduce.
+uses what the earlier ones introduce. The page :doc:`tutorial` explains the calculation
+behind them.
 
 .. toctree::
    :hidden:
@@ -15,32 +16,66 @@ uses what the earlier ones introduce.
    tutorials/ship_damage
    tutorials/xray_sources
 
+.. grid:: 1 1 2 2
+   :gutter: 3
+
+   .. grid-item-card:: 1. Pump failure
+      :link: tutorials/pump_failure
+      :link-type: doc
+
+      How often does a pump fail, and do ten pumps share one rate?
+
+      One Poisson rate: evidence, posterior, changing the prior, predictive check.
+
+   .. grid-item-card:: 2. Cake baking
+      :link: tutorials/cake_baking
+      :link-type: doc
+
+      Do the recipe and the oven temperature change how far a cake bends?
+
+      A gamma likelihood with fractional derivatives, group effects, estimating the
+      hyperparameters, improving a model after a check.
+
+   .. grid-item-card:: 3. Ship damage
+      :link: tutorials/ship_damage
+      :link-type: doc
+
+      Which types of cargo ship are damaged by waves more often?
+
+      Rate regression with exposures and covariates, uncertain parameters, comparing
+      rates, predictive check.
+
+   .. grid-item-card:: 4. X-ray sources
+      :link: tutorials/xray_sources
+      :link-type: doc
+
+      How are the brightnesses of the stars in a cluster distributed?
+
+      Background, blended sources, a broken power-law population, nested sampling.
+
+Each page is the output of a Python script, which runs while this site is built. The
+script and a notebook version need the ``examples`` extra, described under
+:doc:`installation`.
+
 .. list-table::
    :header-rows: 1
-   :widths: 22 46 32
+   :widths: 40 30 30
 
    * - Tutorial
-     - What it teaches
-     - Download
+     - Script
+     - Notebook
    * - :doc:`Pump failure <tutorials/pump_failure>`
-     - one Poisson rate: evidence, posterior, changing the prior, predictive check
-     - `notebook <tutorials/pump_failure.ipynb>`__
+     - `pump_failure.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/pump_failure.py>`__
+     - `pump_failure.ipynb <tutorials/pump_failure.ipynb>`__
    * - :doc:`Cake baking <tutorials/cake_baking>`
-     - a gamma likelihood with fractional derivatives, group effects, estimating the
-       hyperparameters, improving a model after a check
-     - `notebook <tutorials/cake_baking.ipynb>`__
+     - `cake_baking.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/cake_baking.py>`__
+     - `cake_baking.ipynb <tutorials/cake_baking.ipynb>`__
    * - :doc:`Ship damage <tutorials/ship_damage>`
-     - rate regression with exposures and covariates, uncertain parameters, comparing
-       rates, predictive check
-     - `notebook <tutorials/ship_damage.ipynb>`__
+     - `ship_damage.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/ship_damage.py>`__
+     - `ship_damage.ipynb <tutorials/ship_damage.ipynb>`__
    * - :doc:`X-ray sources <tutorials/xray_sources>`
-     - background, blended sources, a broken power-law population, nested sampling
-     - `notebook <tutorials/xray_sources.ipynb>`__
-
-The pages are generated from the Python scripts in
-`docs/tutorials <https://github.com/JSiyangLi/jumufraktiv/tree/main/docs/tutorials>`_.
-Each script runs on its own. With `Jupytext <https://jupytext.readthedocs.io>`_ installed
-it also opens as a notebook in Jupyter.
+     - `xray_sources.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/xray_sources.py>`__
+     - `xray_sources.ipynb <tutorials/xray_sources.ipynb>`__
 
 Notebooks and scripts in the repository
 ---------------------------------------
@@ -59,7 +94,8 @@ The README's quick start is a shorter starting point.
 
 Compares backends against each other and against closed forms, for the
 conjugate Gamma/Poisson problem and for a Gamma likelihood with an Exponential
-prior. Read this one first. It runs in about a minute.
+prior. Read this one before the other notebook. It runs in about a minute.
+`View on GitHub <https://github.com/JSiyangLi/jumufraktiv/blob/main/notebooks/examples.ipynb>`__
 
 ``ParetoPumpFailureExample.ipynb``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -69,6 +105,7 @@ Pareto prior, following the paper. It covers the evidence against the paper's
 analytic formula, the posterior density, CDF, credible intervals and sampling,
 the posterior predictive, the posterior MGF and moments, and sequential
 updating on a split of the data.
+`View on GitHub <https://github.com/JSiyangLi/jumufraktiv/blob/main/notebooks/ParetoPumpFailureExample.ipynb>`__
 
 Two of its cells demonstrate a *refusal* on purpose, for a symbolic moment
 order and for a negative moment order below the posterior's bound. They catch
@@ -90,6 +127,7 @@ the prior's MGF, and `dynesty <https://dynesty.readthedocs.io>`_ samples it. The
 script then builds a broken power-law prior from the posterior medians of the four
 parameters and applies it to the brightest isolated source, with all its counts
 taken as source counts.
+`View on GitHub <https://github.com/JSiyangLi/jumufraktiv/blob/main/examples/ngc2516_xray_bpl.py>`__
 
 .. code-block:: bash
 

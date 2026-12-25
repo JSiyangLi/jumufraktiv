@@ -1,25 +1,63 @@
-Welcome to jumufraktiv's documentation!
-=======================================
+===========
+jumufraktiv
+===========
+
+.. rst-class:: hero-tagline
 
 **jumufraktiv** is a Python package for Bayesian inference using MGF marginalisation.
 It provides tools for posterior density, CDF, quantiles, moments, MGF, and sequential updating.
 
+.. container:: hero-buttons
+
+   .. button-ref:: installation
+      :ref-type: doc
+      :color: primary
+
+      Install
+
+   .. button-ref:: tutorial
+      :ref-type: doc
+      :color: primary
+      :outline:
+
+      Core concepts
+
+   .. button-ref:: examples
+      :ref-type: doc
+      :color: primary
+      :outline:
+
+      Examples
+
+   .. button-ref:: api
+      :ref-type: doc
+      :color: primary
+      :outline:
+
+      API reference
+
 .. include:: ../README.rst
    :start-after: .. readme-body-start
 
-
 .. toctree::
-   :maxdepth: 2
-   :caption: Contents:
+   :hidden:
+   :caption: Getting started
 
    installation
    tutorial
-   api
+
+.. toctree::
+   :hidden:
+   :caption: Tutorials and examples
+
    examples
 
-.. image:: _static/jumufraktiv_logo.png
-   :width: 200px
-   :alt: Logo
+.. toctree::
+   :hidden:
+   :caption: Reference
+
+   api
+   Changelog <https://github.com/JSiyangLi/jumufraktiv/blob/main/CHANGELOG.md>
 
 Indices and tables
 ==================
@@ -27,4 +65,3 @@ Indices and tables
 * :ref:`genindex`
 * :ref:`modindex`
 * :ref:`search`
-
