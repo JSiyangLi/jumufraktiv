@@ -43,6 +43,7 @@ nb_custom_formats = {".py": ["jupytext.reads", {"fmt": "py:percent"}]}
 nb_execution_mode = os.environ.get("JUMUFRAKTIV_DOCS_EXECUTE", "cache")
 nb_execution_timeout = 900  # seconds per cell
 nb_execution_raise_on_error = True
+nb_execution_show_tb = True
 nb_merge_streams = True
 myst_enable_extensions = ["dollarmath"]
 
