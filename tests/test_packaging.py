@@ -39,16 +39,12 @@ SDIST_METADATA = [
     "pyproject.toml",
 ]
 
-#: The example script, the tutorials and the data they read.
+#: The example script, the tutorials and the description of the data in the package.
 SDIST_EXAMPLES = [
     "docs/tutorials/matplotlibrc",
     "docs/tutorials/pump_failure.py",
     "examples/ngc2516_xray_bpl.py",
-    "jumufraktiv/data/cake/README.md",
-    "jumufraktiv/data/cake/cake.csv",
     "jumufraktiv/data/ngc2516/README.md",
-    "jumufraktiv/data/ships/README.md",
-    "jumufraktiv/data/ships/ships.csv",
 ]
 
 #: Modules the test files import. Without them the suite cannot be collected.
@@ -222,7 +218,7 @@ def test_the_wheel_ships_the_example_data(built):
         for path in folder.rglob("*")
         if path.suffix in {".md", ".txt", ".csv"}
     }
-    assert len(on_disk) == 10
+    assert len(on_disk) == 6
     assert shipped == on_disk
 
 

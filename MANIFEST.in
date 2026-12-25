@@ -38,7 +38,7 @@ recursive-include notebooks *.ipynb
 recursive-include examples *.py
 
 # Example datasets shipped inside the package, with their descriptions.
-recursive-include jumufraktiv/data *.md *.txt *.csv *.png
+recursive-include jumufraktiv/data *.md *.txt *.png
 
 # The benchmark, which is not collected by pytest but is referenced by
 # CLAUDE.md as the way to measure cost per evaluation point.

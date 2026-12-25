@@ -30,11 +30,12 @@
 # ## The data
 #
 # Each row counts the incidents of one type of ship, built in one period and operated
-# in one period, over the total months that such ships were in service.
+# in one period, over the total months that such ships were in service. The counts are
+# not part of this package. The script downloads a fixed version of the table from
+# [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/), which holds the copy in
+# the R package MASS. Six combinations had no service, and the script leaves them out.
 
 # %%
-from importlib.resources import files
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -47,7 +48,21 @@ from jumufraktiv.MGFdictionary.inverseGaussianMGF import (
     inverse_gaussian_log_mgf_derivative,
 )
 
-ships = pd.read_csv(files("jumufraktiv") / "data" / "ships" / "ships.csv")
+table = pd.read_csv(
+    "https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/"
+    "1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/csv/MASS/ships.csv"
+).query("service > 0")
+built = {60: "1960-64", 65: "1965-69", 70: "1970-74", 75: "1975-79"}
+operated = {60: "1960-74", 75: "1975-79"}
+ships = pd.DataFrame(
+    {
+        "type": table["type"],
+        "built": table["year"].map(built),
+        "operated": table["period"].map(operated),
+        "service_months": table["service"],
+        "incidents": table["incidents"],
+    }
+).reset_index(drop=True)
 display(ships.head(4))
 
 totals = ships.groupby("type")[["service_months", "incidents"]].sum()
@@ -399,8 +414,8 @@ plt.show()
 # also available as a
 # [notebook](https://jsiyangli.github.io/jumufraktiv/tutorials/ship_damage.ipynb). In a
 # checkout of the repository, `pip install -e ".[examples]"` installs what the script
-# needs. Its random numbers come from a generator with a fixed seed, and it runs in
-# about half a minute.
+# needs. It downloads the data. Its random numbers come from a generator with a fixed
+# seed, and it runs in about half a minute.
 #
 # ## References
 #
