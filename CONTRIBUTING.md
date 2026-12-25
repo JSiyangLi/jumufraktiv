@@ -42,14 +42,16 @@ python -m sphinx -W -E -b html docs docs/_build/html
 - The documentation build runs the tutorials in `docs/tutorials/`, which takes a few
   minutes. Their results are cached in `docs/_build/.jupyter_cache`, and a later build
   runs only the tutorials whose own code changed. Delete that directory after changing
-  the package, a data file or `docs/tutorials/matplotlibrc`. Set
+  the package, a data file or `docs/tutorials/matplotlibrc`. The cake and ship tutorials
+  download their data, so the build needs a network connection. Set
   `JUMUFRAKTIV_DOCS_EXECUTE=off` to build the pages without output.
 
 **A tutorial is a script in Jupytext's percent format.** Its output is never stored, and
 its text quotes numbers that the code prints. `tests/test_tutorials.py` checks most of
 those numbers against closed forms and quadrature written in the test. It does not run the
-nested sampling of the X-ray tutorial. After changing a tutorial, build the page and read
-the text beside the output.
+nested sampling of the X-ray tutorial. Without a network connection the cake and ship
+tests are skipped, except under CI, where they fail. After changing a tutorial, build the
+page and read the text beside the output.
 
 **The notebooks and the example script are run by hand.** The suite checks that every
 notebook cell parses, that no output is stored and that no retired name is used. Run both

@@ -28,10 +28,13 @@
 
 # %% [markdown]
 # ## The data
+#
+# The angles are not part of this package. The script downloads a fixed version of the
+# table from [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/), which holds
+# the copy in the R package lme4. The temperatures are in degrees Celsius. The help page
+# of lme4 gives them in degrees Fahrenheit, but the thesis lists 175 °C as 347 °F.
 
 # %%
-from importlib.resources import files
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -41,12 +44,16 @@ from scipy.optimize import minimize
 
 from jumufraktiv import MGFDerivative, MGFLinearModel, MGFPrior
 
-table = pd.read_csv(files("jumufraktiv") / "data" / "cake" / "cake.csv")
+cakes = pd.read_csv(
+    "https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/"
+    "1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/csv/lme4/cake.csv"
+).rename(columns={"replicate": "batch"})
+table = cakes.pivot(index=["recipe", "batch"], columns="temperature", values="angle")
 display(table.head(3))
 
-temperature = table.columns[2:].astype(int).to_numpy()
-angles = table.iloc[:, 2:].to_numpy(dtype=float)  # shape (45 batches, 6)
-recipe = table["recipe"].to_numpy()
+temperature = table.columns.to_numpy()
+angles = table.to_numpy(dtype=float)  # shape (45 batches, 6)
+recipe = table.index.get_level_values("recipe").to_numpy()
 
 # %% mystnb={"image": {"alt": "Breaking angle against temperature by recipe"}}
 fig, axes = plt.subplots(1, 3, sharey=True, figsize=(6.2, 3.4))
@@ -392,7 +399,7 @@ print(f"inverse Gaussian {other_log_evidence:.2f}   slope {other[3]:.4f}")
 # also available as a
 # [notebook](https://jsiyangli.github.io/jumufraktiv/tutorials/cake_baking.ipynb). In a
 # checkout of the repository, `pip install -e ".[examples]"` installs what the script
-# needs. It uses no random numbers and runs in about ten seconds.
+# needs. It downloads the data, uses no random numbers and runs in about ten seconds.
 #
 # ## References
 #

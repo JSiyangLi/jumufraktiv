@@ -5,10 +5,12 @@ These tests compare what the tutorials compute with closed forms and quadrature 
 out here, and check the statements that the text makes about the results.
 """
 
+import os
 import pathlib
 import re
 import sys
 import types
+import urllib.error
 
 import numpy as np
 import pytest
@@ -32,6 +34,12 @@ def run(name, monkeypatch):
     variables = {"__name__": name, "display": lambda _: None}
     try:
         exec(compile(source, f"{name}.py", "exec"), variables)
+    except urllib.error.URLError as error:
+        # Two tutorials download their data. A missing file fails the test, and so does
+        # any failed download under CI. A machine without a network skips the test.
+        if isinstance(error, urllib.error.HTTPError) or "CI" in os.environ:
+            raise
+        pytest.skip(f"{name} could not download its data: {error.reason}")
     finally:
         matplotlib.pyplot.close("all")
     return types.SimpleNamespace(**variables)
@@ -246,7 +254,7 @@ def test_ship_damage(monkeypatch):
     assert arrays[0] == pytest.approx(total, abs=1e-7)
 
     # The published estimates of McCullagh and Nelder, as Lawless (1987) prints them,
-    # maximize the Poisson likelihood of the shipped data.
+    # maximize the Poisson likelihood of the data.
     published = [-0.54, -0.69, -0.08, 0.33, 0.70, 0.82, 0.45, 0.38]
     beta = np.zeros(9)
     for _ in range(25):
