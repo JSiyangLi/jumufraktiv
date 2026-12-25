@@ -31,6 +31,8 @@ script applies this shift and checks the shapes.
 - **Unit of `xEroi.txt`.** The values for the segments lie between 5.9e6 and
   1.18e7. The script calls them effective areas and multiplies them by the
   exposure time, 5e4 s. Divided by 5e4 s they are 118 to 237.
+- **Background.** The rest of the field has 2.35 times as many counts per pixel as
+  the background region. Whether both were selected in the same way is not recorded.
 - **Processing.** The software versions and settings that produced the four
   segment files, the background region and its exclusions, and the meaning and
   unit of "Max theta".
