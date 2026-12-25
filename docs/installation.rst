@@ -27,11 +27,12 @@ Optional extras
 Three extras are declared. The package imports and computes without any of them.
 
 ``examples``
-   ``matplotlib``, ``jupyter`` and ``dynesty``, for the two notebooks under
-   ``notebooks/`` and the script under ``examples/``.
+   ``matplotlib``, ``jupyter`` and ``dynesty``, for the :doc:`tutorials <examples>`, the
+   two notebooks under ``notebooks/`` and the script under ``examples/``.
 
 ``docs``
-   ``sphinx`` and ``sphinx-rtd-theme``, for building this documentation.
+   ``sphinx``, ``sphinx-rtd-theme``, ``myst-nb`` and ``jupytext``, for building this
+   documentation, and ``matplotlib`` and ``dynesty``, which the tutorials need.
 
 ``dev``
    ``pytest``, ``pytest-cov``, ``hypothesis``, ``ruff``, ``docutils``, ``build``,

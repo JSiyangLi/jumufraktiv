@@ -66,10 +66,14 @@ examples = [
     "jupyter>=1.0",
 ]
 
-# Building the Sphinx documentation.
+# Building the Sphinx documentation, which runs the tutorials in docs/tutorials.
 docs = [
     "sphinx>=7.0",
     "sphinx-rtd-theme>=2.0",
+    "myst-nb>=1.1",
+    "jupytext>=1.16",
+    "dynesty>=2.1",
+    "matplotlib>=3.7",
 ]
 
 # Test suite and linting. Kept in sync with the CI workflow.
@@ -84,7 +88,7 @@ dev = [
     # citation file against the CFF schema.
     "build>=1.0",
     "cffconvert>=2.0",
-    # tests/test_ngc2516_example.py loads a script that plots.
+    # tests/test_ngc2516_example.py and tests/test_tutorials.py run code that plots.
     "matplotlib>=3.7",
 ]
 
@@ -150,5 +154,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 allowed-confusables = ["α", "ρ", "σ", "γ", "−"]
 
 [tool.ruff.lint.per-file-ignores]
+# The text of a tutorial is typeset on a web page, where a range takes an en dash.
+"docs/tutorials/*.py" = ["RUF001", "RUF003"]
 # The library is held to the same rules as `tests/`. A new exemption needs a reason.
 "jumufraktiv/**" = []

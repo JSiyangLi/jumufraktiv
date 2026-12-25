@@ -18,7 +18,7 @@ include conftest.py
 # from the package directory and never loads `tests/conftest.py`.
 
 # Documentation sources, so the docs can be built from the sdist.
-recursive-include docs *.rst *.md *.py *.bat
+recursive-include docs *.rst *.md *.py *.bat matplotlibrc
 include docs/Makefile
 recursive-include docs/_static *
 
@@ -38,7 +38,7 @@ recursive-include notebooks *.ipynb
 recursive-include examples *.py
 
 # Example datasets shipped inside the package, with their descriptions.
-recursive-include jumufraktiv/data *.md *.txt *.png
+recursive-include jumufraktiv/data *.md *.txt *.csv *.png
 
 # The benchmark, which is not collected by pytest but is referenced by
 # CLAUDE.md as the way to measure cost per evaluation point.

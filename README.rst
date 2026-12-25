@@ -68,8 +68,8 @@ The package is not on PyPI yet. To work from a checkout:
    cd jumufraktiv
    pip install -e ".[dev]"
 
-Optional extras: ``docs`` (Sphinx), ``examples`` (what the notebooks and the
-example script need), ``dev`` (tests and linting).
+Optional extras: ``docs`` (Sphinx), ``examples`` (what the tutorials,
+notebooks and example script need), ``dev`` (tests and linting).
 
 None of the extras are needed for the built-in priors, which run on the
 core dependencies alone.

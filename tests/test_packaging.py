@@ -39,10 +39,16 @@ SDIST_METADATA = [
     "pyproject.toml",
 ]
 
-#: The example script and the description of the data it reads.
+#: The example script, the tutorials and the data they read.
 SDIST_EXAMPLES = [
+    "docs/tutorials/matplotlibrc",
+    "docs/tutorials/pump_failure.py",
     "examples/ngc2516_xray_bpl.py",
+    "jumufraktiv/data/cake/README.md",
+    "jumufraktiv/data/cake/cake.csv",
     "jumufraktiv/data/ngc2516/README.md",
+    "jumufraktiv/data/ships/README.md",
+    "jumufraktiv/data/ships/ships.csv",
 ]
 
 #: Modules the test files import. Without them the suite cannot be collected.
@@ -206,16 +212,17 @@ def test_the_wheel_ships_the_example_data(built):
         shipped = {
             name
             for name in archive.namelist()
-            if name.startswith("jumufraktiv/data/") and name.endswith((".md", ".txt"))
+            if name.startswith("jumufraktiv/data/")
+            and name.endswith((".md", ".txt", ".csv"))
         }
 
     folder = REPO / "jumufraktiv" / "data"
     on_disk = {
         path.relative_to(REPO).as_posix()
         for path in folder.rglob("*")
-        if path.suffix in {".md", ".txt"}
+        if path.suffix in {".md", ".txt", ".csv"}
     }
-    assert len(on_disk) == 6
+    assert len(on_disk) == 10
     assert shipped == on_disk
 
 
