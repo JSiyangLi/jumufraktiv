@@ -77,9 +77,9 @@ display(pumps.round(3))
 #      = c(y)\, \frac{\mathrm{d}^{a} M}{\mathrm{d}t^{a}}\bigg|_{t=-b} .
 # $$
 #
-# The package evaluates that derivative. The [tutorial page](../tutorial.rst) states the
-# result of Li, van Dyk and Autenrieth (2026) in general, including derivatives of
-# fractional order.
+# The package evaluates that derivative. The [core concepts page](../tutorial.rst)
+# states the result of Li, van Dyk and Autenrieth (2026) in general, including
+# derivatives of fractional order.
 #
 # ## A prior, the evidence and the posterior
 #

@@ -29,6 +29,8 @@ extensions = [
     "sphinx.ext.napoleon",  # for NumPy/Google docstrings
     "sphinx.ext.viewcode",  # optional: links to source
     "myst_nb",  # the tutorials
+    "sphinx_copybutton",  # copies a code block without its prompts
+    "sphinx_design",  # cards and buttons
 ]
 
 # -- Tutorials ---------------------------------------------------------------
@@ -44,8 +46,9 @@ nb_execution_raise_on_error = True
 nb_merge_streams = True
 myst_enable_extensions = ["dollarmath"]
 
-html_theme = "sphinx_rtd_theme"
-html_static_path = ["_static"]
+# The copy button is on code, and skips the prompts and output of docstring examples.
+copybutton_selector = "div:not(.output) > div.highlight pre"
+copybutton_exclude = ".linenos, .gp, .go"
 
 autodoc_default_options = {
     "members": True,
@@ -58,10 +61,39 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "dev"]
 
 
 # -- Options for HTML output -------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
+# https://pradyunsg.me/furo/customisation/
 
-# `html_theme` and `html_static_path` are set above. A second assignment here would
-# override them.
+html_theme = "furo"
+html_title = "jumufraktiv"
+html_logo = "_static/jumufraktiv_logo.png"
+html_static_path = ["_static"]
+html_css_files = ["jumufraktiv.css"]
+
+_repository = "https://github.com/JSiyangLi/jumufraktiv"
+
+# The purple is the logo's, darker on a light page and lighter on a dark one so that
+# text in it is readable. `docs/tutorials/matplotlibrc` uses it for the figures.
+html_theme_options = {
+    # A link to the source of every page, scripts of the tutorials included.
+    "source_repository": f"{_repository}/",
+    "source_branch": "main",
+    "source_directory": "docs/",
+    "top_of_page_buttons": ["view"],
+    "footer_icons": [{"name": "GitHub", "url": _repository, "html": "GitHub"}],
+    "light_css_variables": {
+        "color-brand-primary": "#5E3F8C",
+        "color-brand-content": "#6B4C9A",
+        "color-brand-visited": "#7A5BA8",
+        "mystnb-source-margin-color": "var(--color-brand-primary)",
+    },
+    "dark_css_variables": {
+        "color-brand-primary": "#C3ADE3",
+        "color-brand-content": "#B79CDC",
+        "color-brand-visited": "#A78BD0",
+        "color-link-underline": "var(--color-foreground-border)",
+        "mystnb-source-margin-color": "var(--color-brand-primary)",
+    },
+}
 
 
 def write_notebooks(app, exception):

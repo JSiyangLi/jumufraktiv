@@ -69,7 +69,9 @@ examples = [
 # Building the Sphinx documentation, which runs the tutorials in docs/tutorials.
 docs = [
     "sphinx>=7.0",
-    "sphinx-rtd-theme>=2.0",
+    "furo>=2024.5.6",
+    "sphinx-design>=0.5",
+    "sphinx-copybutton>=0.5",
     "myst-nb>=1.1",
     "jupytext>=1.16",
     "dynesty>=2.1",

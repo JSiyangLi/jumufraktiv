@@ -104,7 +104,7 @@ plt.show()
 # $D^{a} e^{t\theta} = \theta^{a} e^{t\theta}$ holds at every $a > 0$ and $\theta > 0$.
 # The evidence of the [pump tutorial](pump_failure.py) is then
 # $D^{a} M(t) = E[\theta^{a} e^{t\theta}]$ at every order. The
-# [tutorial page](../tutorial.rst) gives the definition.
+# [core concepts page](../tutorial.rst) gives the definition.
 #
 # ## Building the model
 #

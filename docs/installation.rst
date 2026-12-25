@@ -31,8 +31,9 @@ Three extras are declared. The package imports and computes without any of them.
    two notebooks under ``notebooks/`` and the script under ``examples/``.
 
 ``docs``
-   ``sphinx``, ``sphinx-rtd-theme``, ``myst-nb`` and ``jupytext``, for building this
-   documentation, and ``matplotlib`` and ``dynesty``, which the tutorials need.
+   ``sphinx``, ``furo``, ``sphinx-design``, ``sphinx-copybutton``, ``myst-nb`` and
+   ``jupytext``, for building this documentation, and ``matplotlib`` and ``dynesty``,
+   which the tutorials need.
 
 ``dev``
    ``pytest``, ``pytest-cov``, ``hypothesis``, ``ruff``, ``docutils``, ``build``,
@@ -50,3 +51,9 @@ Verifying the install
    python -c "import jumufraktiv; print(jumufraktiv.__version__)"
 
 Then run the quick start in the README. CI runs it on every pull request.
+
+Next steps
+----------
+
+:doc:`tutorial` explains the calculation and the main methods. The
+:doc:`pump failure example <tutorials/pump_failure>` is the first complete analysis.
