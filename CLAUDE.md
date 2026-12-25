@@ -137,7 +137,8 @@ them.
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
 | `numeric_symbolic_decision.py` | whether SymPy or JAX supplies the cumulants for `bell` |
-| `data/`, `examples/`, `notebooks/` | the NGC 2516 counts, the script that uses them, the two notebooks |
+| `data/`, `docs/tutorials/` | the example data sets, and the tutorials that use them |
+| `examples/`, `notebooks/` | a longer script for the NGC 2516 counts, the two notebooks |
 
 **Layer rules**
 
@@ -451,7 +452,7 @@ pytest -m "not slow" -x -q         # quick pass, while working
 pytest                             # full suite, before committing
 ruff check --no-cache .            # lint
 ruff format --check .              # formatting
-python -m sphinx -W -E -b html docs docs/_build/html      # needs ".[docs]"
+python -m sphinx -W -E -b html docs docs/_build/html      # needs ".[docs]", runs the tutorials
 python tests/benchmarks/bench_vectorisation.py            # timings, never collected
 ```
 
@@ -477,7 +478,7 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
 | priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
-| the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example` |
+| the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
 | shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods) |
 
 **The command that collects a fixture decides which `conftest.py` holds it.**

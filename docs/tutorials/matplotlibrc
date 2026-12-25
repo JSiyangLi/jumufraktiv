@@ -1,0 +1,21 @@
+# Style of the tutorial figures. Matplotlib reads this file because each tutorial
+# runs in this directory. The colours are the logo's purple and the Okabe-Ito set.
+figure.dpi: 144
+figure.figsize: 6.2, 3.8
+figure.constrained_layout.use: True
+figure.facecolor: white
+axes.facecolor: white
+axes.prop_cycle: cycler('color', ['6B4C9A', 'D55E00', '009E73', 'E69F00', '0072B2', '7F7F7F'])
+axes.spines.top: False
+axes.spines.right: False
+axes.edgecolor: 444444
+axes.labelsize: 12
+axes.titlesize: 12
+xtick.labelsize: 11
+ytick.labelsize: 11
+xtick.color: 444444
+ytick.color: 444444
+font.size: 12
+legend.fontsize: 11
+legend.frameon: False
+lines.linewidth: 2.0

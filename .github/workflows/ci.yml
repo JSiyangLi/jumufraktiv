@@ -95,8 +95,10 @@ jobs:
 
       # `-W` makes any warning an error. `-E` discards the saved environment, so
       # that every page is read again: Sphinx skips unchanged pages, and with them
-      # their warnings.
+      # their warnings. The Docs workflow runs the tutorials, so this job does not.
       - name: Build the documentation
+        env:
+          JUMUFRAKTIV_DOCS_EXECUTE: 'off'
         run: |
           pip install -e ".[docs]"
           python -m sphinx -W -E -b html docs /tmp/docbuild
