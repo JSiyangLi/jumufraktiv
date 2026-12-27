@@ -1,29 +1,22 @@
-"""
-BurrXII.py
+r"""Burr Type XII likelihood statistics for MGF marginalisation.
 
-Functions for preparing Burr Type XII likelihood statistics for MGF marginalisation.
+For known shape :math:`c > 0` (scalar or vector) and unknown shape
+:math:`k > 0`, the Burr Type XII density for :math:`y > 0` is
 
-For a Burr Type XII distribution with known shape parameter c (scalar or
-vector) and unknown shape k, the density for y > 0 is:
+.. math::
 
-    f(y; c, k) = c * k * y^{c-1} / (1 + y^c)^{k+1}
+   f(y; c, k) = \frac{c\, k\, y^{c-1}}{(1 + y^c)^{k+1}}
+              = c(y)\, k^{a(y)} e^{-b(y)\, k},
 
-This can be written as:
-    L(k; y) = C(y) * k^{a(y)} * exp(-b(y) k)
+with :math:`a(y) = 1`, :math:`b(y) = \log(1 + y^c)`, and
+:math:`c(y) = c\, y^{c-1} / (1 + y^c)`. For a sample of size :math:`n`:
 
-with a(y) = 1,
-    b(y) = log(1 + y^c),
-    C(y) = c * y^{c-1} / (1 + y^c).
+- :math:`a = n`
+- :math:`b = \sum_i \log(1 + y_i^{c_i})`
+- :math:`\log c = \sum_i \big[\log c_i + (c_i - 1)\log y_i - \log(1 + y_i^{c_i})\big]`
 
-For a sample of size n:
-    a = n
-    b = Σ log(1 + y_i^{c_i})
-    log_C = Σ log(c_i) + Σ (c_i-1) log(y_i) - Σ log(1 + y_i^{c_i})
-
-If c is a scalar, it is recycled. If c is a vector, it must have length n.
-
-The user-facing argument is `known_shape`, which corresponds to the known
-shape parameter c.
+The user-facing keyword argument is ``known_shape``, corresponding to
+:math:`c`. Scalar values are broadcast to length :math:`n`.
 """
 
 import numpy as np
@@ -55,37 +48,29 @@ def readyBurrXII(
     known_shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Burr Type XII likelihood with known shape.
+    """Compute sufficient statistics for a Burr Type XII likelihood with known shape.
 
-    The likelihood (in terms of unknown shape k) is:
-        L(k; y) = [c * y^{c-1} / (1 + y^c)] * k * exp(-k * log(1 + y^c))
-
-    Here `known_shape` is the known parameter c.
-
-    For a sample of size n:
-        a = n
-        b = Σ log(1 + y_i^{c_i})
-        log_C = Σ log(c_i) + Σ (c_i-1) log(y_i) - Σ log(1 + y_i^{c_i})
+    Parameterised in the unknown shape ``k``; ``known_shape`` is the known
+    shape ``c``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    known_shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) c. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    known_shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``c`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, c_vals = _inputs(data, known_shape)
     n = len(data_vals)
@@ -112,27 +97,22 @@ def eachBurrXII(
     known_shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Burr Type XII likelihood.
-
-    For each observation y_i and known shape c_i:
-        a_i = 1
-        b_i = log(1 + y_i^{c_i})
-        log_c_i = log(c_i) + (c_i - 1)*log(y_i) - log(1 + y_i^{c_i})
+    """Compute per-element sufficient statistics for a Burr Type XII likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    known_shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) c. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    known_shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``c`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

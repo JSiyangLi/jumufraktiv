@@ -1,22 +1,21 @@
-"""
-numeric_fractionalDeriv_mpmath.py
+r"""Liouville--Caputo fractional derivatives of MGFs via ``mpmath.quad``.
 
-Numerical computation of Liouville-Caputo fractional derivatives of MGFs
-using mpmath.quad (arbitrary precision) with the substitution z = e^u.
+Uses arbitrary-precision tanh-sinh quadrature with the substitution
+:math:`z = e^u`. The main function :func:`fractionalDeriv_numeric_mpmath`
+derives its integration range from the decay of the integrand by default. With
+``use_tan=True`` it uses :func:`fractionalDeriv_numeric_mpmath_tan`, which maps
+:math:`(-\infty, \infty)` to :math:`(-\pi/2, \pi/2)`.
 
-The main function fractionalDeriv_numeric_mpmath() derives its integration range
-from the decay of the integrand (default). With use_tan=True it uses the
-tan-transform method (fractionalDeriv_numeric_mpmath_tan), which maps (-∞,∞) to
-(-π/2, π/2).
+With :math:`n = \lfloor \alpha \rfloor` and :math:`\gamma = n + 1 - \alpha`,
+the operator with lower terminal :math:`-\infty` is
 
-The formula computed is::
+.. math::
 
-    D^α_{(-∞)+} M(t) = 1/Γ(γ) ∫_{-∞}^{∞} e^{γ u} M^{(n+1)}(t - e^{u}) du,
+    D^\alpha M(t) = \frac{1}{\Gamma(\gamma)}
+                    \int_{-\infty}^{\infty} e^{\gamma u} M^{(n+1)}(t - e^u)\, du
 
-where n = floor(α), γ = n+1-α.
-
-Arithmetic is performed with the precision given by the `dps` argument. The
-caller's own `mpmath.mp.dps` is left alone.
+Arithmetic is performed with the precision given by the ``dps`` argument. The
+caller's own ``mpmath.mp.dps`` is left alone.
 """
 
 import functools
@@ -150,9 +149,10 @@ def fractionalDeriv_numeric_mpmath_tan(
     dps: int = 50,
     u: float | np.ndarray | list | None = None,
 ):
-    """
-    Compute fractional derivative using scaled tan-transform with mpmath.
-    Supports tuple-vectorisation: t and u are broadcast to a common shape.
+    """Compute fractional derivative using scaled tan-transform with mpmath.
+
+    Supports tuple-vectorisation: ``t`` and ``u`` are broadcast to a common
+    shape.
 
     Parameters
     ----------
@@ -161,9 +161,10 @@ def fractionalDeriv_numeric_mpmath_tan(
     prior : MGFPrior
         Prior object providing the MGF.
     t : float or array-like
-        Evaluation point(s) for t.
+        Evaluation point(s) for ``t``.
     method : str, optional
-        Method for computing integer derivatives: 'symbolic', 'bell', 'jax'.
+        Method for computing integer derivatives: ``'symbolic'``, ``'bell'``,
+        or ``'jax'``.
     simplify : bool, optional
         Passed on to the symbolic integer derivative where the integrand is
         evaluated in double precision. It does not change the result.
@@ -171,22 +172,23 @@ def fractionalDeriv_numeric_mpmath_tan(
         If True (default), differentiate the complete MGF.
         If False, differentiate the incomplete MGF.
     return_log : bool, optional
-        If True, return (log_abs, sign) instead of ordinary value.
-    margin : float
+        If True, return ``(log_abs, sign)`` instead of ordinary value.
+    margin : float, optional
         Offset from the asymptotes to avoid infinities.
-    max_u : float
-        Maximum absolute value of u after transformation (default 20).
-    dps : int
+    max_u : float, optional
+        Maximum absolute value of ``u`` after transformation (default 20).
+    dps : int, optional
         Number of decimal digits for mpmath (default 50).
     u : float or array-like, optional
-        Truncation point(s) for incomplete MGF (used when complete=False).
-        If array-like, broadcast with t to form evaluation points (t, u).
+        Truncation point(s) for incomplete MGF (used when ``complete=False``).
+        If array-like, broadcast with ``t`` to form evaluation points
+        ``(t, u)``.
 
     Returns
     -------
-    float or tuple (log_abs, sign)
-        If t and u are scalar, returns scalar or tuple.
-        If either is array, returns array(s) with the broadcasted shape.
+    float, numpy.ndarray, or tuple
+        Scalar or ``(log_abs, sign)`` when ``t`` and ``u`` are scalar;
+        array(s) with the broadcast shape otherwise.
     """
     if order <= 0:
         raise ValueError("Fractional order must be positive.")
@@ -328,9 +330,10 @@ def fractionalDeriv_numeric_mpmath(
     dps: int = 50,
     u: float | np.ndarray | list | None = None,
 ):
-    """
-    Compute the Liouville-Caputo fractional derivative using mpmath.
-    Supports tuple-vectorisation: t and u are broadcast to a common shape.
+    """Compute the Liouville--Caputo fractional derivative using mpmath.
+
+    Supports tuple-vectorisation: ``t`` and ``u`` are broadcast to a common
+    shape.
 
     Parameters
     ----------
@@ -339,12 +342,12 @@ def fractionalDeriv_numeric_mpmath(
     prior : MGFPrior
         Prior object providing the MGF.
     t : float or array-like
-        Evaluation point(s) for t.
+        Evaluation point(s) for ``t``.
     method : str, optional
-        'symbolic', 'jax', or 'bell' -- method for computing the integer
-        derivative. Read when `use_tan` is True or the prior has no symbolic
-        MGF. Otherwise the symbolic MGF is differentiated, and naming another
-        method gives a warning.
+        ``'symbolic'``, ``'jax'``, or ``'bell'``: method for computing the
+        integer derivative. Read when ``use_tan`` is True or the prior has no
+        symbolic MGF. Otherwise the symbolic MGF is differentiated, and naming
+        another method emits a warning.
     complete : bool, optional
         If True (default), differentiate the complete MGF.
         If False, differentiate the incomplete MGF.
@@ -352,21 +355,22 @@ def fractionalDeriv_numeric_mpmath(
         Passed on to the symbolic integer derivative where the integrand is
         evaluated in double precision. It does not change the result.
     return_log : bool, optional
-        If True, return (log_abs, sign) instead of ordinary value.
-    use_tan : bool
+        If True, return ``(log_abs, sign)`` instead of ordinary value.
+    use_tan : bool, optional
         If True, directly use the tan-transform method.
-    dps : int
+    dps : int, optional
         Number of decimal digits for mpmath (default 50). Raise it to ask for
         more digits.
     u : float or array-like, optional
-        Truncation point(s) for incomplete MGF (used when complete=False).
-        If array-like, broadcast with t to form evaluation points (t, u).
+        Truncation point(s) for incomplete MGF (used when ``complete=False``).
+        If array-like, broadcast with ``t`` to form evaluation points
+        ``(t, u)``.
 
     Returns
     -------
-    float or tuple (log_abs, sign)
-        If t and u are scalar, returns scalar or tuple.
-        If either is array, returns array(s) with the broadcasted shape.
+    float, numpy.ndarray, or tuple
+        Scalar or ``(log_abs, sign)`` when ``t`` and ``u`` are scalar;
+        array(s) with the broadcast shape otherwise.
 
     Raises
     ------
@@ -375,8 +379,8 @@ def fractionalDeriv_numeric_mpmath(
 
     Notes
     -----
-    The truncation range is derived from ``dps`` -- the target is ``10**-dps``
-    -- and is not tunable by any argument.
+    The truncation range is derived from ``dps`` (targeting ``10**-dps``) and is
+    not tunable by any argument.
     """
     if order <= 0:
         raise ValueError("Fractional order must be positive.")

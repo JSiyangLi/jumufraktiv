@@ -1,27 +1,22 @@
-"""
-Dagum.py
+r"""Dagum likelihood statistics for MGF marginalisation.
 
-Functions for preparing Dagum likelihood statistics for MGF marginalisation.
+For known shape :math:`r > 0`, known scale :math:`s > 0`, and unknown shape
+:math:`q > 0`, the Dagum density for :math:`y > 0` is
 
-For a Dagum distribution with known shape r (scalar or vector) and known
-scale s (scalar or vector), and unknown shape q, the density for y > 0 is:
+.. math::
 
-    f(y; r, s, q) = (r * q / y) * (y/s)^(r*q) / ( (y/s)^r + 1 )^(q+1)
+   f(y; r, s, q) = \frac{r q}{y}\,
+                   \frac{(y/s)^{rq}}{\big((y/s)^r + 1\big)^{q+1}}
+                 = c(y)\, q^{a(y)} e^{-b(y)\, q},
 
-This can be written as:
-    L(q; y) = C(y) * q^{a(y)} * exp(-b(y) q)
+with :math:`a(y) = 1`, :math:`b(y) = \log(1 + (y/s)^r) - r\log(y/s)`, and
+:math:`c(y) = (r/y) / (1 + (y/s)^r)`. For a sample of size :math:`n`:
 
-with a(y) = 1,
-    b(y) = log(1 + (y/s)^r) - r * log(y/s),
-    C(y) = (r / y) / (1 + (y/s)^r).
+- :math:`a = n`
+- :math:`b = \sum_i \big[\log(1 + (y_i/s_i)^{r_i}) - r_i\log(y_i/s_i)\big]`
+- :math:`\log c = \sum_i \big[\log(r_i / y_i) - \log(1 + (y_i/s_i)^{r_i})\big]`
 
-For a sample of size n:
-    a_stat = n
-    b_stat = Σ [ log(1 + (y_i/s_i)^{r_i}) - r_i * log(y_i/s_i) ]
-    log_C = Σ log(r_i / y_i) - Σ log(1 + (y_i/s_i)^{r_i})
-
-If the known parameters are scalars, they are recycled. If they are vectors,
-they must have the same length as data.
+Scalar known parameters are broadcast to length :math:`n`.
 """
 
 import numpy as np
@@ -57,42 +52,30 @@ def readyDagum(
     s: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Dagum likelihood with known r and s.
+    """Compute sufficient statistics for a Dagum likelihood with known ``r`` and ``s``.
 
-    The likelihood (in terms of unknown shape q) is:
-        L(q; y) = C(y) * q * exp(-q * b(y))
-
-    where:
-        b(y) = log(1 + (y/s)^r) - r * log(y/s)
-        C(y) = (r / y) / (1 + (y/s)^r)
-
-    Here `r` is the known shape parameter, and `s` is the known scale parameter.
-
-    For a sample of size n:
-        a_stat = n
-        b_stat = Σ [ log(1 + (y_i/s_i)^{r_i}) - r_i * log(y_i/s_i) ]
-        log_C = Σ log(r_i / y_i) - Σ log(1 + (y_i/s_i)^{r_i})
+    Parameterised in the unknown shape ``q``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    r : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s). If scalar, recycled; if vector, same length as data.
-    s : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known scale parameter(s). If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    r : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) (scalar or length ``n``).
+    s : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive scale parameter(s) (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, r_vals, s_vals = _inputs(data, r, s)
     n = len(data_vals)
@@ -118,28 +101,24 @@ def eachDagum(
     s: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Dagum likelihood.
-
-    For each observation y_i, known shape r_i, known scale s_i:
-        a_i = 1
-        b_i = log(1 + (y_i/s_i)^{r_i}) - r_i * log(y_i/s_i)
-        log_c_i = log(r_i / y_i) - log(1 + (y_i/s_i)^{r_i})
+    """Compute per-element sufficient statistics for a Dagum likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    r : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s). If scalar, recycled; if vector, same length as data.
-    s : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known scale parameter(s). If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    r : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) (scalar or length ``n``).
+    s : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive scale parameter(s) (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

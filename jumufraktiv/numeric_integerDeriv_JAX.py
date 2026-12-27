@@ -1,26 +1,18 @@
-"""
-numeric_integerDeriv_JAX.py
-
-Compute integer-order derivatives of MGFs using JAX.
+"""Compute integer-order derivatives of MGFs using JAX.
 
 This module provides a vectorised JAX-based backend for integer derivatives
-of both complete and incomplete MGFs. It uses JAX's `jet` (Taylor mode) by
-default, with a fallback to nested `grad` (reverse mode) when `jet` fails
-(e.g., due to unsupported primitives like `igamma`).
+of both complete and incomplete MGFs. It uses JAX's ``jet`` (Taylor mode) by
+default, with a fallback to nested ``grad`` (reverse mode) when ``jet`` fails
+(for example, due to unsupported primitives such as ``igamma``).
 
-The main function, `integerDeriv_numeric_jax`, follows the **tuple-vectorisation
-principle**: evaluation points are `(t)` for complete MGFs and `(t, u)` for
-incomplete MGFs. If `t` or `u` are array-like, they are broadcast to a common
-shape and the derivative is evaluated for all points simultaneously using
-`jax.vmap`.
+:func:`integerDeriv_numeric_jax` follows the tuple-vectorisation principle:
+evaluation points are ``(t)`` for complete MGFs and ``(t, u)`` for incomplete
+MGFs. If ``t`` or ``u`` are array-like, they are broadcast to a common shape
+and evaluated simultaneously via ``jax.vmap``.
 
 The MGF itself is differentiated wherever it is representable. Where it leaves
 float64's range the CGF is differentiated instead, and the cumulants are
 combined through Bell polynomials.
-
-Functions:
-    - integerDeriv_numeric_jax : vectorised wrapper for derivative evaluation.
-    - _integerDeriv_numeric_jax_scalar : scalar core (internal).
 """
 
 import logging
@@ -101,48 +93,41 @@ def _integerDeriv_numeric_jax_scalar(func, t, order):
 
 
 def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
-    """
-    Evaluate a fixed-order derivative at one or more evaluation points.
+    """Evaluate a fixed-order derivative at one or more evaluation points.
 
-    The evaluation point is:
-        - complete MGF: (t)
-        - incomplete MGF: (t, u)
-
-    If either t or u is array-like, the function vectorises over the
-    combined batch of evaluation points (tuple-vectorisation principle).
+    Evaluation points are ``(t)`` for the complete MGF and ``(t, u)`` for the
+    incomplete MGF. If either ``t`` or ``u`` is array-like, they are broadcast
+    and evaluated as a batch.
 
     Parameters
     ----------
     t : scalar or array-like
-        Evaluation point(s) for t.
+        Evaluation point(s) for ``t``.
     prior : MGFPrior
-        The prior whose MGF is differentiated. Supplies `mgf_jax` for the
-        complete MGF and `imgf_jax` for the incomplete one. Where those leave
-        float64's range, `cgf_jax` or `logimgf_jax` is used.
+        Prior whose MGF is differentiated. Supplies ``mgf_jax`` for the
+        complete MGF and ``imgf_jax`` for the incomplete one. Where those leave
+        float64's range, ``cgf_jax`` or ``logimgf_jax`` is used.
     order : int
-        Must be scalar.
+        Scalar non-negative derivative order.
     complete : bool, optional
-        If True, differentiate the complete MGF. If False, differentiate
-        the incomplete MGF (requires `u`).
+        If True (default), differentiate the complete MGF. If False,
+        differentiate the incomplete MGF (requires ``u``).
     u : scalar or array-like, optional
-        Upper limit(s) for the incomplete MGF.
-
-        Together with t, defines the evaluation point (t,u).
-        t and u are broadcast using NumPy broadcasting rules before
-        vectorised evaluation.
+        Upper limit(s) for the incomplete MGF. Broadcast with ``t`` under NumPy
+        broadcasting rules.
 
     Returns
     -------
-    (log_abs, sign)
-        Python numbers if both inputs are scalar.
-        Arrays with the broadcasted shape if either input is array-like.
-        `log_abs` is nan at a point where the result is known to be wrong.
+    tuple of (float, int) or tuple of numpy.ndarray
+        ``(log_abs, sign)`` as Python numbers if inputs are scalar, or arrays
+        with the broadcast shape otherwise. ``log_abs`` is ``nan`` at any point
+        where the result is known to be wrong.
 
     Raises
     ------
     ValueError
-        If `order` is negative or not scalar, if `u` is missing or not wanted,
-        or if the prior provides no JAX-compatible function.
+        If ``order`` is negative or not scalar, if ``u`` is missing or
+        unexpected, or if the prior provides no JAX-compatible function.
     """
     if np.ndim(order) != 0:
         raise ValueError(

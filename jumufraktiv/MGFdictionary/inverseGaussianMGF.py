@@ -1,34 +1,27 @@
-"""
-inverseGaussianMGF.py
+r"""Inverse Gaussian prior MGF, CGF, incomplete MGF, and derivatives.
 
-Functions for the inverse Gaussian prior in the MGF-marginalisable framework.
+For mean :math:`\mu > 0` and shape :math:`\lambda > 0`, the inverse Gaussian
+density on :math:`\theta > 0` is
 
-The inverse Gaussian distribution with mean μ and shape λ has density:
-    p(θ; μ, λ) = sqrt(λ / (2π θ^3)) * exp(-λ (θ - μ)^2 / (2 μ^2 θ)),  θ > 0,
+.. math::
 
-with variance μ^3 / λ.
+   p(\theta; \mu, \lambda)
+       = \sqrt{\frac{\lambda}{2\pi\theta^3}}
+         \exp\!\left(-\frac{\lambda(\theta - \mu)^2}{2\mu^2\theta}\right),
 
-The MGF is:
-    M(t) = exp{(λ/μ) (1 - r(t))},  r(t) = sqrt(1 - 2 μ^2 t / λ),
-for t <= λ / (2 μ^2).
+with variance :math:`\mu^3 / \lambda`. Its MGF for
+:math:`t \le \lambda / (2\mu^2)` is
 
-Exponential tilting stays inside the family: e^{tθ} p(θ) / M(t) is the
-inverse Gaussian density with mean μ/r(t) and the same shape λ. Every other
-quantity in this module follows from that one fact.
+.. math::
 
-- **Derivatives of any real order a >= 0** are moments of the tilted
-  distribution, in closed form with modified Bessel functions; see
-  ``inverse_gaussian_log_mgf_derivative``.
+   M(t) = \exp\!\left(\frac{\lambda}{\mu}\big(1 - r(t)\big)\right),
+   \qquad r(t) = \sqrt{1 - \frac{2\mu^2 t}{\lambda}}.
 
-- **Incomplete MGF** (iMGF), upper-truncated at u:
-    M(t, u) = M(t) * F(u; m, λ),
-  where F is the inverse Gaussian CDF, itself two normal CDFs:
-    F(u; m, λ) = Φ(sqrt(λ/u) (u/m - 1)) + e^{2λ/m} Φ(-sqrt(λ/u) (u/m + 1)).
-
-- ``inverse_gaussian_factory``, which the registry calls to build the prior.
-
-The parameters are named ``mu`` and ``lam``, because ``lambda`` is a Python
-keyword and could not be passed as a keyword argument.
+Exponential tilting stays within the inverse Gaussian family with tilted mean
+:math:`m = \mu / r(t)` and unchanged shape :math:`\lambda`, yielding closed
+forms for fractional derivatives of any real order :math:`a \ge 0` (via
+modified Bessel functions) and for the incomplete MGF (via two normal CDFs).
+Parameters are named ``mu`` and ``lam`` because ``lambda`` is a Python keyword.
 """
 
 from collections.abc import Callable, Mapping
@@ -93,22 +86,21 @@ def _cgf(t_val: Any, mu_val: Any, lam_val: Any, xp: ModuleType) -> Any:
 def inverse_gaussian_cgf(
     t_val: ArrayLike, mu_val: float, lam_val: float
 ) -> float | np.ndarray:
-    """
-    Numeric CGF ``log M(t)`` of the inverse Gaussian prior (vectorised).
+    """Numeric CGF ``log M(t)`` of the inverse Gaussian prior (vectorised).
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point (must be <= lam_val / (2 mu_val**2)).
+    t_val : float or array-like
+        Evaluation point(s), at most ``lam_val / (2 * mu_val**2)``.
     mu_val : float
-        Mean.
+        Mean parameter.
     lam_val : float
-        Shape.
+        Shape parameter.
 
     Returns
     -------
-    float or array
-        ``log M(t)``, in the shape of `t_val`.
+    float or numpy.ndarray
+        ``log M(t)`` matching the shape of ``t_val``.
 
     Raises
     ------
@@ -122,22 +114,21 @@ def inverse_gaussian_cgf(
 def inverse_gaussian_logpdf(
     theta_val: ArrayLike, mu_val: float, lam_val: float
 ) -> float | np.ndarray:
-    """
-    Numeric log-density of the inverse Gaussian prior (vectorised).
+    """Numeric log-density of the inverse Gaussian prior (vectorised).
 
     Parameters
     ----------
-    theta_val : float or array
-        Evaluation point; the density is zero for ``theta_val <= 0``.
+    theta_val : float or array-like
+        Evaluation point(s); the density is zero for ``theta_val <= 0``.
     mu_val : float
-        Mean.
+        Mean parameter.
     lam_val : float
-        Shape.
+        Shape parameter.
 
     Returns
     -------
-    float or array
-        ``log p(theta)``, in the shape of `theta_val`.
+    float or numpy.ndarray
+        ``log p(theta)`` matching the shape of ``theta_val``.
     """
     x = np.asarray(theta_val, dtype=float)
     positive = x > 0.0
@@ -311,25 +302,24 @@ def _logimgf(
 def inverse_gaussian_logimgf(
     t_val: ArrayLike, mu_val: float, lam_val: float, u_val: ArrayLike
 ) -> float | np.ndarray:
-    """
-    Numeric log-incomplete MGF of the inverse Gaussian prior (vectorised).
+    """Numeric log incomplete MGF of the inverse Gaussian prior (vectorised).
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point (must be <= lam_val / (2 mu_val**2)).
+    t_val : float or array-like
+        Evaluation point(s), at most ``lam_val / (2 * mu_val**2)``.
     mu_val : float
-        Mean.
+        Mean parameter.
     lam_val : float
-        Shape.
-    u_val : float or array
-        Upper truncation point.
+        Shape parameter.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
 
     Returns
     -------
-    float or array
-        ``log ∫_0^u e^{tθ} p(θ) dθ``, in the broadcast shape of `t_val` and
-        `u_val`; ``-inf`` for ``u_val <= 0``.
+    float or numpy.ndarray
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``
+        (``-inf`` where ``u_val <= 0``).
 
     Raises
     ------
@@ -355,6 +345,17 @@ def inverse_gaussian_factory(params: Mapping[str, float]) -> dict[str, Any]:
     ----------
     params : dict
         Must contain ``mu`` (mean) and ``lam`` (shape), both positive.
+
+    Returns
+    -------
+    dict
+        Specification dictionary returned by
+        :func:`~jumufraktiv.registry.make_prior_spec`.
+
+    Raises
+    ------
+    ValueError
+        If a hyperparameter is missing, unknown, or not positive.
     """
     mu_val, lam_val = read_hyperparameters("inverse gaussian", params, ("mu", "lam"))
 

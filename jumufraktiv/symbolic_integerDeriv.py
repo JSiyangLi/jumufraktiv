@@ -1,23 +1,13 @@
-"""
-symbolic_integerDeriv.py
+"""Symbolic differentiation of MGFs with respect to ``t``.
 
-Symbolic differentiation of moment-generating functions (MGFs) with respect to t.
+Provides :func:`integerDeriv_symbolic` to compute the symbolic derivative of
+order ``order`` of either the complete MGF (``prior.mgf_sym``) or the
+incomplete MGF (``prior.imgf_sym``, when ``complete=False``), using the
+canonical symbol :data:`jumufraktiv.symbols.t`.
 
-This module provides a single function `integerDeriv_symbolic` that computes
-the symbolic derivative of order `order` of either the complete MGF or the
-incomplete MGF (iMGF) of a given prior. The derivative is returned as a
-SymPy expression.
-
-The function respects the **symbol-numeric principle** in the sense that
-it always returns a symbolic expression; numeric evaluation is handled by
-the caller (e.g., by substituting numeric values for `t` and evaluating
-with `.evalf()`).
-
-Supports:
-    - Complete MGF (`prior.mgf_sym`)
-    - Incomplete MGF (`prior.imgf_sym`) via the `complete=False` flag.
-
-The module uses the canonical symbol `t` from `jumufraktiv.symbols`.
+The function always returns a SymPy expression; numeric evaluation is handled
+by the caller (for example, by substituting values for ``t`` and calling
+``.evalf()``).
 """
 
 import numpy as np
@@ -101,9 +91,10 @@ def integerDeriv_symbolic(
     simplify: bool = False,
     complete: bool = True,
 ):
-    """
-    Returns the symbolic derivative of order `order` of the MGF (or incomplete MGF)
-    with respect to t.
+    """Return the symbolic derivative of order ``order`` with respect to ``t``.
+
+    Differentiates the complete MGF (``prior.mgf_sym``) or the incomplete MGF
+    (``prior.imgf_sym``).
 
     Parameters
     ----------
@@ -112,13 +103,13 @@ def integerDeriv_symbolic(
         integer, or a SymPy expression that evaluates to an integer and carries
         no free symbols, is accepted as well.
     prior : MGFPrior
-        Prior object providing the symbolic MGF expression (mgf_sym) and optionally
-        the incomplete MGF expression (imgf_sym).
+        Prior object providing the symbolic MGF expression (``mgf_sym``) and
+        optionally the incomplete MGF expression (``imgf_sym``).
     simplify : bool, optional
         If True, simplify the resulting expression (default False).
     complete : bool, optional
-        If True (default), differentiate the complete MGF (prior.mgf_sym).
-        If False, differentiate the incomplete MGF (prior.imgf_sym).
+        If True (default), differentiate the complete MGF (``prior.mgf_sym``).
+        If False, differentiate the incomplete MGF (``prior.imgf_sym``).
 
     Returns
     -------
@@ -128,11 +119,12 @@ def integerDeriv_symbolic(
     Raises
     ------
     ValueError
-        If order is negative, or if `complete=False` and `imgf_sym` is missing.
+        If ``order`` is negative, or if ``complete=False`` and ``imgf_sym`` is
+        missing.
     RuntimeError
-        If no 't' symbol is found in the chosen expression.
+        If no ``t`` symbol is found in the chosen expression.
     NotImplementedError
-        If order is not integer-valued, or still carries free symbols.
+        If ``order`` is not integer-valued, or still carries free symbols.
     """
     order = _as_integer_order(order)
     if order < 0:

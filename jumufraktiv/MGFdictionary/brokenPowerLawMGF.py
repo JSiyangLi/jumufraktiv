@@ -1,35 +1,33 @@
-"""
-Broken power-law (double Pareto) MGF and related functions for symbolic and
-numeric use.
+r"""Broken power-law (double Pareto) prior MGF, CGF, iMGF, and derivatives.
 
-The two-component broken power-law density on ``(g1, inf)`` is
+On :math:`\theta \ge g_1`, the two-component broken power-law density is
 
-    p(theta) = (gamma1 / g1) * (theta / g1) ** (-(gamma1 + 1)) * 1{g1 <= theta < g2}
-             + (g2 / g1) ** (-gamma1) * (gamma2 / g2)
-               * (theta / g2) ** (-(gamma2 + 1)) * 1{theta >= g2},
+.. math::
 
-where ``g1`` is the population minimum, ``g2`` the breakpoint, and
-``gamma1, gamma2 > 0`` the two power-law slopes.  It is the mixture of a
-Pareto distribution truncated to ``[g1, g2)`` and a Pareto distribution on
-``[g2, inf)`` with mixing weight ``(g1 / g2) ** gamma1`` on the second
-component.
+   p(\theta) &= \frac{\gamma_1}{g_1}
+                \left(\frac{\theta}{g_1}\right)^{-(\gamma_1 + 1)}
+                \mathbf{1}\{g_1 \le \theta < g_2\} \\
+             &\quad + \left(\frac{g_2}{g_1}\right)^{-\gamma_1}
+                      \frac{\gamma_2}{g_2}
+                      \left(\frac{\theta}{g_2}\right)^{-(\gamma_2 + 1)}
+                      \mathbf{1}\{\theta \ge g_2\},
 
-For ``s = -t > 0`` its MGF is
+where :math:`g_1 < g_2` are the minimum and breakpoint and
+:math:`\gamma_1, \gamma_2 > 0` are the two tail indices. For :math:`s = -t > 0`,
+its MGF is
 
-    M(t) = gamma1 * [E_{1 + gamma1}(s g1) - (g1 / g2) ** gamma1 E_{1 + gamma1}(s g2)]
-           + gamma2 * (g1 / g2) ** gamma1 * E_{1 + gamma2}(s g2),
+.. math::
 
-where ``E_n(z) = z ** (n - 1) * Gamma(1 - n, z)`` is the generalised
-exponential integral, and ``M(0) = 1``.  Because the upper tail is a power
-law, the MGF is finite only for ``t <= 0`` and ``E[Theta ** a]`` is finite
-only for ``a < gamma2``.  The bracket is an integral over ``[g1, g2]``.  It is
-computed as one function, `jumufraktiv.special.Expint`, because its two terms
-nearly cancel for a narrow interval or a small ``s``.
+   M(t) = \gamma_1\left[E_{1+\gamma_1}(s g_1)
+          - \left(\frac{g_1}{g_2}\right)^{\gamma_1} E_{1+\gamma_1}(s g_2)\right]
+          + \gamma_2 \left(\frac{g_1}{g_2}\right)^{\gamma_1} E_{1+\gamma_2}(s g_2),
 
-Symbolic and numeric (SciPy) backends are supported.  JAX has neither an
-incomplete gamma at negative order nor an exponential integral at real order,
-so the JAX entry points raise ``NotImplementedError`` exactly as the Pareto
-prior's do.
+with :math:`M(0) = 1`. The MGF is finite only for :math:`t \le 0`, and
+:math:`\mathbb{E}[\Theta^a]` is finite only for :math:`a < \gamma_2`. The
+bracketed integral over :math:`[g_1, g_2]` is represented as a single
+:class:`jumufraktiv.special.Expint` to avoid cancellation. JAX entry points
+raise ``NotImplementedError`` because JAX lacks negative-order incomplete
+gamma functions and real-order exponential integrals.
 """
 
 import math
@@ -91,8 +89,7 @@ def _log_expectation(order, t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val
 # Numeric CGF / MGF
 # ============================================================
 def broken_power_law_cgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric CGF of the broken power-law prior, vectorised.
+    """Numeric CGF of the broken power-law prior, vectorised.
 
     Parameters
     ----------
@@ -101,12 +98,12 @@ def broken_power_law_cgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
     gamma1_val, gamma2_val : float
         Power-law slopes below and above the break.
     g1_val, g2_val : float
-        Population minimum and break.
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        ``log M(t)``, with the shape of `t_val`. Exactly 0 at ``t = 0``.
+        ``log M(t)`` matching the shape of ``t_val`` (``0.0`` at ``t = 0``).
 
     Raises
     ------
@@ -119,16 +116,22 @@ def broken_power_law_cgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
 
 
 def broken_power_law_mgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric MGF of the broken power-law prior, vectorised.
+    """Numeric MGF of the broken power-law prior, vectorised.
 
-    The exponential of :func:`broken_power_law_cgf`, which documents the
-    arguments. It underflows to 0 where the CGF is still finite.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``.
+    gamma1_val, gamma2_val : float
+        Power-law slopes below and above the break.
+    g1_val, g2_val : float
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        ``M(t)``, with the shape of `t_val`.
+        ``M(t)`` matching the shape of ``t_val`` (underflows to 0 where
+        :func:`broken_power_law_cgf` remains finite).
     """
     return np.exp(broken_power_law_cgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val))
 
@@ -137,8 +140,7 @@ def broken_power_law_mgf(t_val, gamma1_val, gamma2_val, g1_val, g2_val):
 # Numeric PDF / log-PDF
 # ============================================================
 def broken_power_law_logpdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric log-density of the broken power-law prior, vectorised.
+    """Numeric log-density of the broken power-law prior, vectorised.
 
     Parameters
     ----------
@@ -147,19 +149,18 @@ def broken_power_law_logpdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val):
     gamma1_val, gamma2_val : float
         Power-law slopes below and above the break.
     g1_val, g2_val : float
-        Population minimum and break.
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        The log-density, with the shape of `theta_val`, and ``-inf`` below
-        `g1_val`.
+        Log-density matching the shape of ``theta_val``, and ``-inf`` below
+        ``g1_val``.
 
     Notes
     -----
-    Written in ``theta / g1`` and ``theta / g2``. The unscaled constants
-    ``g1**gamma1`` and ``g2**(gamma2 - gamma1)`` leave float64's range for
-    steep slopes or small scales, where the density itself does not.
+    Written in ``theta / g1`` and ``theta / g2`` so that unscaled powers such
+    as ``g1**gamma1`` do not overflow float64 for steep slopes or small scales.
     """
     theta_arr = np.asarray(theta_val, dtype=float)
     # Points below the support are masked; g1 there only avoids a log warning.
@@ -178,16 +179,22 @@ def broken_power_law_logpdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val):
 
 
 def broken_power_law_pdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric density of the broken power-law prior, vectorised.
+    """Numeric density of the broken power-law prior, vectorised.
 
-    The exponential of :func:`broken_power_law_logpdf`, which documents the
-    arguments.
+    Parameters
+    ----------
+    theta_val : float or array-like
+        Evaluation point(s).
+    gamma1_val, gamma2_val : float
+        Power-law slopes below and above the break.
+    g1_val, g2_val : float
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        The density, with the shape of `theta_val`, and 0 below `g1_val`.
+        Density matching the shape of ``theta_val``, and ``0`` below
+        ``g1_val``.
     """
     return np.exp(
         broken_power_law_logpdf(theta_val, gamma1_val, gamma2_val, g1_val, g2_val)
@@ -258,25 +265,24 @@ def broken_power_law_imgf_symbolic(u_sym):
 # Numeric incomplete MGF (upper-truncated at u)
 # ============================================================
 def broken_power_law_logimgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric log incomplete MGF of the broken power-law prior, vectorised.
+    """Numeric log incomplete MGF of the broken power-law prior, vectorised.
 
     Parameters
     ----------
     t_val : float or array-like
         Evaluation point(s), ``<= 0``.
     u_val : float or array-like
-        Upper truncation point(s), broadcast against `t_val`.
+        Upper truncation point(s), broadcast against ``t_val``.
     gamma1_val, gamma2_val : float
         Power-law slopes below and above the break.
     g1_val, g2_val : float
-        Population minimum and break.
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        ``log M(t, u)``: ``-inf`` where ``u <= g1``, and the CGF at
-        ``u = inf``.
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``
+        (``-inf`` where ``u <= g1``, and the CGF at ``u = inf``).
 
     Raises
     ------
@@ -287,16 +293,23 @@ def broken_power_law_logimgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_va
 
 
 def broken_power_law_imgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val):
-    """
-    Numeric incomplete MGF of the broken power-law prior, vectorised.
+    """Numeric incomplete MGF of the broken power-law prior, vectorised.
 
-    The exponential of :func:`broken_power_law_logimgf`, which documents the
-    arguments.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
+    gamma1_val, gamma2_val : float
+        Power-law slopes below and above the break.
+    g1_val, g2_val : float
+        Population minimum and breakpoint.
 
     Returns
     -------
     float or numpy.ndarray
-        ``M(t, u)``.
+        ``M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``.
     """
     return np.exp(
         broken_power_law_logimgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val)
@@ -309,24 +322,29 @@ def broken_power_law_imgf(t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val):
 def broken_power_law_log_mgf_derivative(
     order, t_val, gamma1_val, gamma2_val, g1_val, g2_val
 ):
-    """Log of ``D^order M(t)`` for the broken power-law prior, vectorised.
+    r"""Log of ``D^order M(t)`` for the broken power-law prior, vectorised.
 
-    For ``t = -c < 0`` the derivative is
+    For :math:`t = -c < 0` the derivative is
 
-        D^a M(-c) = c ** (-a) * {
-            gamma1 * z1 ** gamma1 * [Gamma(a - gamma1, z1) - Gamma(a - gamma1, z2)]
-            + gamma2 * (g1 / g2) ** gamma1 * z2 ** gamma2 * Gamma(a - gamma2, z2)
-        },
+    .. math::
 
-    with ``z1 = c g1`` and ``z2 = c g2``.  At ``t = 0`` the value is the
-    raw moment ``E[Theta ** a]``, which exists for ``a < gamma2``.
+       D^a M(-c) = c^{-a} \left\{
+           \gamma_1 z_1^{\gamma_1}
+           \big[\Gamma(a - \gamma_1, z_1) - \Gamma(a - \gamma_1, z_2)\big]
+           + \gamma_2 (g_1 / g_2)^{\gamma_1} z_2^{\gamma_2}
+             \Gamma(a - \gamma_2, z_2)
+       \right\},
+
+    with :math:`z_1 = c g_1` and :math:`z_2 = c g_2`. At :math:`t = 0` the
+    value is the raw moment :math:`\mathbb{E}[\Theta^a]`, which exists for
+    :math:`a < \gamma_2`.
 
     Parameters
     ----------
     order : float or array-like
         Derivative order(s), non-negative.
     t_val : float or array-like
-        Evaluation point(s), must be <= 0.  Broadcast with `order`.
+        Evaluation point(s), ``<= 0``. Broadcast against ``order``.
     gamma1_val, gamma2_val : float
         Power-law slopes.
     g1_val, g2_val : float
@@ -335,13 +353,13 @@ def broken_power_law_log_mgf_derivative(
     Returns
     -------
     float or numpy.ndarray
-        ``log D^order M(t)`` with the broadcast shape of `order` and `t_val`.
+        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``.
 
     Raises
     ------
     ValueError
         If any order is negative, if any ``t_val > 0``, or if ``t_val = 0``
-        meets an order of `gamma2_val` or more.
+        meets an order greater than or equal to ``gamma2_val``.
     """
     order = np.asarray(order, dtype=float)
     if np.any(order < 0.0):

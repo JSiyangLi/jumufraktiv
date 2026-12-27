@@ -1,10 +1,9 @@
-"""
-numeric_integerDeriv_Bell.py
+"""Compute integer derivatives of MGFs via Bell polynomials.
 
-Compute integer derivatives of MGFs via Bell polynomials.
-Uses suggest_symbolic(), a low-order test, to decide between
-symbolic (SymPy) and numeric (JAX) derivatives of the CGF. A symbolic path that
-exceeds its time budget raises TimeoutError.
+Uses :func:`~jumufraktiv.numeric_symbolic_decision.suggest_symbolic`, a
+low-order test, to decide between symbolic (SymPy) and numeric (JAX)
+derivatives of the CGF. A symbolic path that exceeds its time budget raises
+``TimeoutError``.
 """
 
 import logging
@@ -101,21 +100,21 @@ def _cgf_derivatives_jax_scalar(cgf_func, t, order, cgf_mode):
 # Batched Bell polynomial (multiple t values)
 # ======================================================================
 def bell_polynomial_log_batched(logv, vsign):
-    """
-    Compute the Bell polynomials ``B_0..B_n`` for a batch of cumulant vectors.
+    """Compute the Bell polynomials ``B_0..B_n`` for a batch of cumulant vectors.
 
     Parameters
     ----------
-    logv : np.ndarray, shape (n, batch_size)
-        log absolute values of cumulants κ_1..κ_n for each batch element.
-    vsign : np.ndarray, shape (n, batch_size)
-        signs of cumulants (1 or -1).
+    logv : numpy.ndarray, shape (n, batch_size)
+        Log absolute values of cumulants ``kappa_1..kappa_n`` for each batch
+        element.
+    vsign : numpy.ndarray, shape (n, batch_size)
+        Signs of cumulants (``1`` or ``-1``).
 
     Returns
     -------
-    logB, signB : np.ndarray, shape (n + 1, batch_size)
-        ``log |B_k|`` and its sign for k = 0..n.
-    log_error : np.ndarray, shape (n + 1, batch_size)
+    logB, signB : numpy.ndarray, shape (n + 1, batch_size)
+        ``log |B_k|`` and its sign for ``k = 0..n``.
+    log_error : numpy.ndarray, shape (n + 1, batch_size)
         Log of the accumulated rounding error of ``B_k``, in units of the
         rounding of one operation, for cumulants exact to rounding.
     """
@@ -188,19 +187,18 @@ def probe_points(t_flat):
 
 
 def keep_if_smooth(log_abs, sign):
-    """
-    Reduce values at :func:`probe_points` to those at ``t``, dropping noise.
+    """Reduce values at :func:`probe_points` to those at ``t``, dropping noise.
 
     Parameters
     ----------
-    log_abs, sign : np.ndarray, shape (4 * n_points,)
+    log_abs, sign : numpy.ndarray, shape (4 * n_points,)
         A derivative of the MGF at the probe points.
 
     Returns
     -------
-    log_abs, sign : np.ndarray, shape (n_points,)
-        `log_abs` is nan where the values are not all positive or do not lie on
-        a smooth curve, as those of ``E[Theta^n e^{t Theta}]`` do.
+    log_abs, sign : numpy.ndarray, shape (n_points,)
+        ``log_abs`` is ``nan`` where the values are not all positive or do not
+        lie on a smooth curve, as those of ``E[Theta^n e^{t Theta}]`` do.
     """
     at, before, after, last = np.reshape(log_abs, (4, -1))
     positive = np.all(np.reshape(sign, (4, -1)) > 0, axis=0)
@@ -229,27 +227,26 @@ def _combine_cumulants(cgf_t, logv, vsign):
 
 
 def derivative_from_cgf(cgf_func, t_flat, u_flat, order, cgf_mode="auto"):
-    """
-    Compute ``D^order M`` from a JAX function for ``log M``.
+    """Compute ``D^order M`` from a JAX function for ``log M``.
 
     Parameters
     ----------
     cgf_func : callable
-        ``log M`` as a JAX function of ``t``, or of ``(t, u)`` when `u_flat` is
-        given.
-    t_flat : np.ndarray, shape (n_points,)
+        ``log M`` as a JAX function of ``t``, or of ``(t, u)`` when ``u_flat``
+        is given.
+    t_flat : numpy.ndarray, shape (n_points,)
         Evaluation points.
-    u_flat : np.ndarray, shape (n_points,), or None
+    u_flat : numpy.ndarray, shape (n_points,), or None
         Truncation points of the incomplete MGF.
     order : int
         Derivative order.
     cgf_mode : {'auto', 'jet', 'grad'}, optional
-        How to differentiate `cgf_func`.
+        How to differentiate ``cgf_func``.
 
     Returns
     -------
-    log_abs, sign : np.ndarray, shape (n_points,)
-        `log_abs` is nan where the result is known to be wrong.
+    log_abs, sign : numpy.ndarray, shape (n_points,)
+        ``log_abs`` is ``nan`` where the result is known to be wrong.
     """
     points = (jnp.asarray(probe_points(t_flat)),)
     if u_flat is not None:
@@ -347,47 +344,38 @@ def integerDeriv_numeric_bell(
     complete: bool = True,
     u: float | np.ndarray | None = None,
 ):
-    """
-    Compute the order-th derivative of M(t) or imgf(t,u) using Bell polynomials.
+    """Compute the ``order``-th derivative of the MGF via Bell polynomials.
 
-    The evaluation point is:
-
-    - complete MGF: (t)
-    - incomplete MGF: (t, u)
-
-    If either t or u is array-like, they are broadcast to a common shape and the
-    computation is vectorised over that batch (tuple-vectorisation principle).
+    Differentiates ``M(t)`` (complete MGF, ``complete=True``) or ``imgf(t, u)``
+    (incomplete MGF, ``complete=False``). If either ``t`` or ``u`` is
+    array-like, they are broadcast to a common shape and evaluated as a batch.
 
     Parameters
     ----------
     t : scalar or array-like
-        Evaluation point(s) for t.
+        Evaluation point(s) for ``t``.
     prior : MGFPrior
         Prior object.
     order : int
-        Derivative order.
+        Derivative order (non-negative).
     symbolic_timeout : float, optional
         Time budget in seconds for the symbolic path. It is checked before each
         order, so the order in progress always finishes.
-    cgf_mode : str, optional
-        'auto', 'jet', 'grad', or 'symbolic'.
+    cgf_mode : {'auto', 'symbolic', 'jet', 'grad'}, optional
+        Strategy for differentiating the CGF.
     complete : bool, optional
-        If True, complete MGF; else incomplete.
+        If True (default), differentiate the complete MGF; else the incomplete
+        MGF.
     u : scalar or array-like, optional
-        Upper limit(s) for the incomplete MGF.  Must be broadcastable with t
+        Upper limit(s) for the incomplete MGF. Must be broadcastable with ``t``
         when both are arrays.
 
     Returns
     -------
-    If t and u are scalar::
-
-        (log_abs, sign)  # Python floats
-
-    If either is array-like:
-        (log_abs_array, sign_array)  # np.ndarray with broadcasted shape
-
-    `log_abs` is nan at a point where the result is known to be wrong, because
-    the cumulants or the recursion that combines them have cancelled.
+    tuple of (float, int) or tuple of numpy.ndarray
+        ``(log_abs, sign)`` as Python scalars when inputs are scalar, or arrays
+        with the broadcast shape otherwise. ``log_abs`` is ``nan`` at any point
+        where cancellation compromises the result.
     """
     if order < 0:
         raise ValueError("Order must be non-negative.")

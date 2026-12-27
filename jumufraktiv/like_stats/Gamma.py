@@ -1,36 +1,23 @@
-"""
-Gamma.py
+r"""Gamma likelihood statistics for MGF marginalisation.
 
-Functions for preparing Gamma likelihood statistics for MGF marginalisation.
+For known shape :math:`\alpha_i > 0` (scalar or vector) and unknown rate
+:math:`\theta > 0`, the Gamma density for :math:`y > 0` is
 
-For a Gamma likelihood with known shape α_i (scalar or vector) and unknown rate θ,
-the density for y > 0 is:
+.. math::
 
-    f(y; α, θ) = (θ^α / Γ(α)) * y^{α-1} * exp(-θ y)
+   f(y; \alpha, \theta) = \frac{\theta^\alpha}{\Gamma(\alpha)}\,
+                          y^{\alpha - 1} e^{-\theta y}
+                        = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-This can be written as:
-    L(θ; y) = C(y) * θ^{a(y)} * exp(-b(y) θ)
+with :math:`a(y) = \alpha`, :math:`b(y) = y`, and
+:math:`c(y) = y^{\alpha - 1} / \Gamma(\alpha)`. For a sample of size :math:`n`:
 
-with a(y) = α,
-    b(y) = y,
-    C(y) = y^{α-1} / Γ(α).
+- :math:`a = \sum_i \alpha_i`
+- :math:`b = \sum_i y_i`
+- :math:`\log c = \sum_i \big[(\alpha_i - 1)\log y_i - \log\Gamma(\alpha_i)\big]`
 
-For a sample of size n with per-observation shapes α_i:
-    a = Σ α_i
-    b = Σ y_i
-    log_C = Σ ( (α_i - 1) * log(y_i) - log Γ(α_i) )
-
-If shape is a scalar, it is recycled. If shape is a vector, it must have length n.
-
-The user-facing argument is `shape`, which corresponds to the known shape parameter α.
-
-This module provides two statistics functions:
-
-- `readyGamma` : aggregated sufficient statistics (scalars) for the whole sample.
-- `eachGamma` : per-element sufficient statistics (arrays) for vectorised
-  predictive evaluation.
-
-Additionally, `cGamma()` returns a symbolic expression for the normalising constant.
+The user-facing keyword argument is ``shape``, corresponding to :math:`\alpha`.
+Scalar values are broadcast to length :math:`n`.
 """
 
 import numpy as np
@@ -58,36 +45,28 @@ def readyGamma(
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Gamma likelihood (vectorized).
+    """Compute sufficient statistics for a Gamma likelihood with known shape.
 
-    For observation i:
-        a_i = α_i
-        b_i = y_i
-        log_c_i = (α_i - 1) * log(y_i) - log Γ(α_i)
-
-    Joint:
-        a = Σ a_i
-        b = Σ b_i
-        log_c = Σ log_c_i
+    Parameterised in the unknown rate ``theta``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Shape parameters α_i. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``alpha`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, shape_vals = _inputs(data, shape)
 
@@ -105,27 +84,22 @@ def eachGamma(
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Gamma likelihood.
-
-    For each observation y_i and shape α_i:
-        a_i = α_i
-        b_i = y_i
-        log_c_i = (α_i - 1) * log(y_i) - log Γ(α_i)
+    """Compute per-element sufficient statistics for a Gamma likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Shape parameters α_i. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``alpha`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

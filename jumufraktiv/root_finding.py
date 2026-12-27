@@ -1,22 +1,24 @@
-"""
-root_finding.py
+"""Vectorised root-finding methods (NumPy and JAX) for scalar equations.
 
-Vectorised root-finding methods (NumPy and JAX) for scalar equations.
+NumPy implementations:
 
-Functions:
-    - bisection_np: pure bisection (NumPy)
-    - newton_np: pure Newton (NumPy)
-    - bisectioned_newton_np: Newton with bisection fallback (NumPy, recommended)
-    - bisection_jax: pure bisection (JAX)
-    - newton_jax: pure Newton (JAX)
-    - bisectioned_newton_jax: Newton with bisection fallback (JAX)
+- :func:`bisection_np`: pure bisection
+- :func:`newton_np`: pure Newton
+- :func:`bisectioned_newton_np`: Newton with bisection fallback (recommended)
+
+JAX implementations:
+
+- :func:`bisection_jax`: pure bisection
+- :func:`newton_jax`: pure Newton
+- :func:`bisectioned_newton_jax`: Newton with bisection fallback
 
 The NumPy functions return a root only once it has converged, and raise
-otherwise. The JAX functions run a fixed number of iterations and return the last
-iterate.
+otherwise. The JAX functions run a fixed number of iterations and return the
+last iterate.
 
 Dispatcher:
-    - solve_root: choose method based on root_method argument.
+
+- :func:`solve_root`: choose a method based on ``root_method``.
 """
 
 import logging
@@ -149,17 +151,17 @@ def bisection_np(
     maxiter: int = 100,
     tol: float = 1e-8,
 ) -> np.ndarray:
-    """
-    Vectorised bisection method (NumPy).
+    """Vectorised bisection method (NumPy).
 
     Parameters
     ----------
     f : callable
-        Function f(x) whose roots are sought. Must accept and return NumPy arrays.
-    lower : np.ndarray
-        Lower bounds of the search intervals (must satisfy f(lower) < 0).
-    upper : np.ndarray
-        Upper bounds of the search intervals (must satisfy f(upper) > 0).
+        Function ``f(x)`` whose roots are sought. Must accept and return NumPy
+        arrays.
+    lower : numpy.ndarray
+        Lower bounds of the search intervals (must satisfy ``f(lower) < 0``).
+    upper : numpy.ndarray
+        Upper bounds of the search intervals (must satisfy ``f(upper) > 0``).
     maxiter : int, optional
         Maximum number of iterations.
     tol : float, optional
@@ -168,15 +170,15 @@ def bisection_np(
 
     Returns
     -------
-    np.ndarray
-        Roots such that f(root) ≈ 0.
+    numpy.ndarray
+        Roots such that ``f(root) ≈ 0``.
 
     Raises
     ------
     ValueError
-        If f does not change sign on a bracket, or returns NaN.
+        If ``f`` does not change sign on a bracket, or returns ``nan``.
     RuntimeError
-        If an element has not converged after `maxiter` iterations.
+        If an element has not converged after ``maxiter`` iterations.
     """
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
@@ -196,16 +198,15 @@ def newton_np(
     tol: float = 1e-8,
     rel_tol: float = 1e-8,
 ) -> np.ndarray:
-    """
-    Vectorised pure Newton method (NumPy).
+    """Vectorised pure Newton method (NumPy).
 
     Parameters
     ----------
     f : callable
-        Function f(x) whose roots are sought.
+        Function ``f(x)`` whose roots are sought.
     df : callable
-        Derivative f'(x).
-    x0 : np.ndarray
+        Derivative ``f'(x)``.
+    x0 : numpy.ndarray
         Initial guesses.
     maxiter : int, optional
         Maximum number of iterations.
@@ -216,17 +217,17 @@ def newton_np(
 
     Returns
     -------
-    np.ndarray
-        Roots such that f(root) ≈ 0.
+    numpy.ndarray
+        Roots such that ``f(root) ≈ 0``.
 
     Raises
     ------
     ValueError
-        If f returns NaN.
+        If ``f`` returns ``nan``.
     RuntimeError
-        If a step is not finite, or an element has not converged after `maxiter`
-        iterations. Nothing keeps the iteration near the root; prefer
-        :func:`bisectioned_newton_np` when a bracket is available.
+        If a step is not finite, or an element has not converged after
+        ``maxiter`` iterations. Nothing keeps the iteration near the root;
+        prefer :func:`bisectioned_newton_np` when a bracket is available.
     """
     x = np.array(x0, dtype=float)
     done = np.zeros(x.shape, dtype=bool)
@@ -263,27 +264,26 @@ def bisectioned_newton_np(
     tol: float = 1e-8,
     rel_tol: float = 1e-8,
 ) -> np.ndarray:
-    """
-    Vectorised safeguarded Newton method (NumPy) -- Newton with bisection fallback.
+    """Vectorised safeguarded Newton method with bisection fallback (NumPy).
 
     This is the recommended method for general root finding. It maintains
-    brackets [lower, upper] and uses Newton steps when they stay within
-    the bracket and shrink fast enough; otherwise, it
-    falls back to bisection. This combines the fast local convergence of
-    Newton with the robustness of bisection.
+    brackets ``[lower, upper]`` and uses Newton steps when they stay within
+    the bracket and shrink fast enough; otherwise, it falls back to bisection.
+    This combines the fast local convergence of Newton with the robustness of
+    bisection.
 
     Parameters
     ----------
     f : callable
-        Function f(x) whose roots are sought.
+        Function ``f(x)`` whose roots are sought.
     df : callable
-        Derivative f'(x).
-    x0 : np.ndarray
-        Initial guesses (must lie within [lower, upper]).
-    lower : np.ndarray
-        Lower bounds of the search intervals (must satisfy f(lower) < 0).
-    upper : np.ndarray
-        Upper bounds of the search intervals (must satisfy f(upper) > 0).
+        Derivative ``f'(x)``.
+    x0 : numpy.ndarray
+        Initial guesses (must lie within ``[lower, upper]``).
+    lower : numpy.ndarray
+        Lower bounds of the search intervals (must satisfy ``f(lower) < 0``).
+    upper : numpy.ndarray
+        Upper bounds of the search intervals (must satisfy ``f(upper) > 0``).
     maxiter : int, optional
         Maximum number of iterations.
     tol : float, optional
@@ -295,15 +295,15 @@ def bisectioned_newton_np(
 
     Returns
     -------
-    np.ndarray
-        Roots such that f(root) ≈ 0.
+    numpy.ndarray
+        Roots such that ``f(root) ≈ 0``.
 
     Raises
     ------
     ValueError
-        If f does not change sign on a bracket, or returns NaN.
+        If ``f`` does not change sign on a bracket, or returns ``nan``.
     RuntimeError
-        If an element has not converged after `maxiter` iterations.
+        If an element has not converged after ``maxiter`` iterations.
     """
     return _solve_bracketed(
         f, df, x0, lower, upper, maxiter, tol, rel_tol, "bisectioned_newton_np"
@@ -322,31 +322,30 @@ def bisection_jax(
     maxiter=100,
     tol=1e-8,
 ):
-    """
-    JAX vectorised bisection method.
+    """JAX vectorised bisection method.
 
     Parameters
     ----------
     f : callable
         JAX-compatible function.
-    lower : array
-        Lower brackets, f(lower)<0.
-    upper : array
-        Upper brackets, f(upper)>0.
+    lower : array-like
+        Lower brackets, ``f(lower) < 0``.
+    upper : array-like
+        Upper brackets, ``f(upper) > 0``.
     maxiter : int, optional
         Number of bisection steps, always taken in full. This is the only
         control over the result's accuracy; each step halves the bracket, so
         the default of 100 exhausts double precision for any bracket.
     tol : float, optional
-        **Accepted and not used.** `solve_root` passes the same arguments to
-        every backend, and the NumPy bisection stops early once ``|f(x)|``
-        falls below this; the JAX one runs a fixed `jax.lax.fori_loop`, which
+        **Accepted and not used.** :func:`solve_root` passes the same arguments
+        to every backend, and the NumPy bisection stops early once ``|f(x)|``
+        falls below this; the JAX one runs a fixed ``jax.lax.fori_loop``, which
         cannot exit on a data-dependent condition. Tightening it changes
-        nothing here — reduce `maxiter` to stop sooner.
+        nothing here; reduce ``maxiter`` to stop sooner.
 
     Returns
     -------
-    array
+    jax.Array
         Approximate roots.
     """
     lower = jnp.asarray(lower, dtype=jnp.float64)
@@ -373,8 +372,7 @@ def newton_jax(
     tol=1e-8,
     rel_tol=1e-8,
 ):
-    """
-    JAX vectorised pure Newton method.
+    """JAX vectorised pure Newton method.
 
     Parameters
     ----------
@@ -382,27 +380,27 @@ def newton_jax(
         JAX-compatible function whose roots are sought.
     df : callable
         Its derivative.
-    x0 : array
+    x0 : array-like
         Initial guesses, one per element of the batch.
     maxiter : int, optional
         Number of Newton steps, always taken in full. This is the only
         control over the result's accuracy.
     tol, rel_tol : float, optional
-        **Accepted and not used.** `solve_root` passes the same arguments to
-        every backend, and the NumPy Newton stops early on them; this one runs
-        a fixed `jax.lax.fori_loop`, which cannot exit on a data-dependent
-        condition. Adjust `maxiter` instead.
+        **Accepted and not used.** :func:`solve_root` passes the same arguments
+        to every backend, and the NumPy Newton stops early on them; this one
+        runs a fixed ``jax.lax.fori_loop``, which cannot exit on a
+        data-dependent condition. Adjust ``maxiter`` instead.
 
     Returns
     -------
-    array
+    jax.Array
         Approximate roots.
 
     Notes
     -----
     There is no safeguard against a step leaving a sensible region, and no
     convergence test on the result: a batch element whose derivative is near
-    zero is divided by 1e-300 and diverges silently. Prefer
+    zero is divided by ``1e-300`` and diverges silently. Prefer
     :func:`bisectioned_newton_jax`, which keeps every step inside a bracket.
     """
     x0 = jnp.asarray(x0, dtype=jnp.float64)
@@ -427,11 +425,10 @@ def bisectioned_newton_jax(
     tol=1e-8,
     rel_tol=1e-8,
 ):
-    """
-    JAX vectorised safeguarded Newton method.
+    """JAX vectorised safeguarded Newton method.
 
-    Newton steps are accepted only when they remain inside
-    the bracket; otherwise bisection is used.
+    Newton steps are accepted only when they remain inside the bracket;
+    otherwise bisection is used.
 
     Parameters
     ----------
@@ -439,9 +436,9 @@ def bisectioned_newton_jax(
         JAX-compatible function whose roots are sought.
     df : callable
         Its derivative.
-    x0 : array
+    x0 : array-like
         Initial guesses, one per element of the batch.
-    lower, upper : array
+    lower, upper : array-like
         Brackets, with ``f(lower) < 0 < f(upper)``. A Newton step landing
         outside them, or taken where the derivative underflows, is replaced by
         a bisection step, so the bracket is an invariant rather than a hint.
@@ -450,12 +447,12 @@ def bisectioned_newton_jax(
         the result's accuracy.
     tol, rel_tol : float, optional
         **Accepted and not used**, for the same reason as in
-        :func:`newton_jax`: the loop is a fixed `jax.lax.fori_loop` and cannot
-        exit on a data-dependent condition. Adjust `maxiter` instead.
+        :func:`newton_jax`: the loop is a fixed ``jax.lax.fori_loop`` and
+        cannot exit on a data-dependent condition. Adjust ``maxiter`` instead.
 
     Returns
     -------
-    array
+    jax.Array
         Approximate roots.
     """
     x = jnp.asarray(x0, dtype=jnp.float64)
@@ -515,15 +512,14 @@ def solve_root(
     rel_tol=1e-8,
     verbose=False,
 ):
-    """
-    Unified dispatcher for root finding.
+    """Unified dispatcher for root finding.
 
     Parameters
     ----------
     f : callable
-        Function f(x) whose roots are sought.
+        Function ``f(x)`` whose roots are sought.
     df : callable, optional
-        Derivative f'(x). Required for Newton-based methods.
+        Derivative ``f'(x)``. Required for Newton-based methods.
     x0 : array-like, optional
         Initial guesses. Required for Newton-based methods.
     lower : array-like, optional
@@ -531,41 +527,41 @@ def solve_root(
     upper : array-like, optional
         Upper brackets. Required for bisection-based methods.
     root_method : str, optional
-        One of::
+        One of:
 
-            "auto"                      -- the first of the NumPy methods
-                                           below whose arguments are given.
-            "bisectioned-newton-np"     -- needs df, x0, lower and upper.
-            "bisection-np"              -- needs lower and upper.
-            "newton-np"                 -- needs df and x0.
-            "bisectioned-newton-jax"
-            "bisection-jax"
-            "newton-jax"
+        - ``"auto"``: the first NumPy method below whose arguments are given.
+        - ``"bisectioned-newton-np"``: needs ``df``, ``x0``, ``lower``, and
+          ``upper``.
+        - ``"bisection-np"``: needs ``lower`` and ``upper``.
+        - ``"newton-np"``: needs ``df`` and ``x0``.
+        - ``"bisectioned-newton-jax"``
+        - ``"bisection-jax"``
+        - ``"newton-jax"``
 
-        The JAX methods need `f` and `df` to be JAX functions, and are used only
-        when named.
+        The JAX methods need ``f`` and ``df`` to be JAX functions, and are used
+        only when named.
     maxiter : int, optional
         Maximum iterations.
     tol : float, optional
         Absolute tolerance for ``|f(x)|``.
     rel_tol : float, optional
-        Tolerance for the change in x, relative to x (Newton only).
+        Tolerance for the change in ``x``, relative to ``x`` (Newton only).
     verbose : bool, optional
-        If True, report which method is used, at
-        ``logging.INFO`` on the ``jumufraktiv.root_finding`` logger. Nothing is
-        written to stdout; configure logging to see it.
+        If True, report which method is used at ``logging.INFO`` on the
+        ``jumufraktiv.root_finding`` logger. Nothing is written to stdout;
+        configure logging to see it.
 
     Returns
     -------
-    array
+    numpy.ndarray or jax.Array
         Roots.
 
     Raises
     ------
     ValueError
-        If `root_method` is unknown, or an argument it needs is missing. An
-        exception raised by the method, or by `f` or `df`, reaches the caller
-        unchanged.
+        If ``root_method`` is unknown, or an argument it needs is missing. An
+        exception raised by the method, or by ``f`` or ``df``, reaches the
+        caller unchanged.
     """
     if root_method != "auto" and root_method not in _SOLVERS:
         raise ValueError(

@@ -79,7 +79,8 @@ def signed_logsumexp(log_abs, sign, axis=0):
     Returns
     -------
     log_abs, sign : numpy.ndarray
-        ``log |sum|`` and its sign, with `axis` removed. A sum of zero has sign 1.
+        ``log |sum|`` and its sign, with ``axis`` removed. A sum of zero has
+        sign 1.
     """
     log_abs = np.asarray(log_abs, dtype=float)
     sign = np.asarray(sign, dtype=float)

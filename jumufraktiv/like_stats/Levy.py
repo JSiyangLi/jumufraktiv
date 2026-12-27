@@ -1,24 +1,23 @@
-"""
-Levy.py
+r"""Lévy likelihood statistics for MGF marginalisation.
 
-Functions for preparing Lévy likelihood statistics for MGF marginalisation.
+For a Lévy distribution with known location :math:`\mu_i` (scalar or vector)
+and unknown scale :math:`\theta > 0`, the density for :math:`y > \mu` is
 
-For a Lévy distribution with known location μ (scalar or vector) and unknown scale θ,
-the density for y > μ is:
+.. math::
 
-    f(y; μ, θ) = sqrt(θ / (2π)) * (y - μ)^(-3/2) * exp(-θ / (2 * (y - μ)))
+   f(y; \mu, \theta) = \sqrt{\frac{\theta}{2\pi}}\, (y - \mu)^{-3/2}
+                       \exp\!\left(-\frac{\theta}{2(y - \mu)}\right)
+                     = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-This can be written as:
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
+with :math:`a(y) = 1/2`, :math:`b(y) = 1 / [2(y - \mu)]`, and
+:math:`c(y) = (2\pi)^{-1/2} (y - \mu)^{-3/2}`. For a sample of size :math:`n`:
 
-with a(y) = 1/2, b(y) = 1 / (2*(y - μ)), c(y) = (2π)^(-1/2) * (y - μ)^(-3/2).
+- :math:`a = n / 2`
+- :math:`b = \sum_i \frac{1}{2(y_i - \mu_i)}`
+- :math:`\log c = -\frac{n}{2}\log(2\pi) - \frac{3}{2}\sum_i \log(y_i - \mu_i)`
 
-For a sample of size n:
-    a = n/2
-    b = Σ 1 / (2*(y_i - μ_i))
-    log_c = -(n/2) * log(2π) - (3/2) * Σ log(y_i - μ_i)
-
-If μ is a scalar, it is recycled. If μ is a vector, it must have length n.
+The user-facing keyword argument is ``location``, corresponding to :math:`\mu`.
+Scalar values are broadcast to length :math:`n`.
 """
 
 import math
@@ -48,35 +47,28 @@ def readyLevy(
     location: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Lévy likelihood with known location.
+    """Compute sufficient statistics for a Lévy likelihood with known location.
 
-    The likelihood (in terms of scale θ) is:
-        L(θ; y) = (2π)^(-1/2) * (y - μ)^(-3/2) * θ^{1/2} * exp(-θ / (2*(y - μ)))
-
-    For a sample of size n:
-        a = n/2
-        b = Σ 1 / (2*(y_i - μ_i))
-        log_c = -(n/2) * log(2π) - (3/2) * Σ log(y_i - μ_i)
+    Parameterised in the unknown scale ``theta``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be > location).
-    location : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known location parameter(s) μ. If scalar, it is recycled to match
-        length of data. If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``, each strictly greater than ``location``.
+    location : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known location parameter(s) ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or violate ``data > location``.
     """
     diff = _inputs(data, location)
     n = len(diff)
@@ -96,27 +88,22 @@ def eachLevy(
     location: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Lévy likelihood.
-
-    For each observation y_i and known location μ_i:
-        a_i = 0.5
-        b_i = 1 / (2 * (y_i - μ_i))
-        log_c_i = -0.5 * log(2π) - 1.5 * log(y_i - μ_i)
+    """Compute per-element sufficient statistics for a Lévy likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be > location).
-    location : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known location parameter(s) μ. If scalar, recycled; if vector, same
-        length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``, each strictly greater than ``location``.
+    location : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known location parameter(s) ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -135,18 +122,17 @@ def eachLevy(
 
 
 def cLevy() -> sp.Expr:
-    """
-    Return a symbolic expression for the Lévy normalising constant:
+    r"""Return a symbolic expression for the Lévy normalising constant.
 
-        ∏_{i=1}^{n} ( (2π)^(-1/2) * (y_i - μ_i)^(-3/2) )
-        = (2π)^(-n/2) * ∏ (y_i - μ_i)^(-3/2)
+    .. math::
 
-    where n and μ_i are symbolic.
+       \prod_{i=1}^{n} (2\pi)^{-1/2} (y_i - \mu_i)^{-3/2}
+       = (2\pi)^{-n/2} \prod_{i=1}^{n} (y_i - \mu_i)^{-3/2}
 
     Returns
     -------
     sympy.Expr
-        (2π)^(-n/2) * ∏ (y_i - μ_i)^(-3/2)
+        Symbolic product expression in ``n``, ``y``, and ``mu``.
     """
     n = sp.Symbol("n", integer=True, positive=True)
     mu = sp.IndexedBase("mu")

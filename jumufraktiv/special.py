@@ -1,15 +1,16 @@
-"""Special functions that SciPy or SymPy lack, or evaluate inaccurately here.
+r"""Special functions that SciPy or SymPy lack, or evaluate inaccurately here.
 
 The power-law priors need one function: the exponential integral
 
-.. math:: E_p(z) = \\int_1^\\infty x^{-p} e^{-z x}\\, dx
-                 = z^{p-1}\\, \\Gamma(1 - p, z)
+.. math::
+
+   E_p(z) = \int_1^\infty x^{-p} e^{-z x}\, dx = z^{p-1}\, \Gamma(1 - p, z)
 
 at real order, together with the same integral stopped at ``x = 1 + span``,
 which is what an incomplete MGF and a power law between two breaks reduce to.
 SciPy has it at integer order only, and its ``gammaincc`` needs a positive
 first argument. ``mpmath.expint`` takes a real order but loses every digit at
-steep slopes: ``E_101(300)`` comes out 1e49 times too large at 30 digits.
+steep slopes: ``E_101(300)`` comes out ``1e49`` times too large at 30 digits.
 
 Three forms are supplied:
 
@@ -17,10 +18,10 @@ Three forms are supplied:
 - :func:`expint`, its exponential;
 - :class:`Expint`, the SymPy function, evaluated at any precision.
 
-`lambdify` compiles an expression against a stack of modules, and every name
-it cannot resolve is left as a bare global, so the compiled function raises
-``NameError`` on its first call. :data:`LAMBDIFY_NAMESPACE` supplies the names
-that would otherwise do that.
+``sympy.lambdify`` compiles an expression against a stack of modules, and every
+name it cannot resolve is left as a bare global, so the compiled function
+raises ``NameError`` on its first call. :data:`LAMBDIFY_NAMESPACE` supplies
+the names that would otherwise do that.
 
 This module belongs to neither the prior layer nor the dispatch layer in the
 sense the architecture rules police. An exponential integral is a mathematical
@@ -211,8 +212,7 @@ def _log_between(a, z, span):
 # Numeric functions
 # ============================================================
 def log_upper_gamma_scaled(a, z, span=np.inf):
-    """
-    Log of an upper incomplete gamma of real order, with its power removed.
+    r"""Log of an upper incomplete gamma of real order, with its power removed.
 
     Parameters
     ----------
@@ -229,12 +229,14 @@ def log_upper_gamma_scaled(a, z, span=np.inf):
     float or numpy.ndarray
         The log of
 
-        .. math:: \\int_1^{1 + span} x^{a-1} e^{-z x}\\, dx
-                  = z^{-a} [\\Gamma(a, z) - \\Gamma(a, z (1 + span))],
+        .. math::
+
+           \int_1^{1 + \mathrm{span}} x^{a - 1} e^{-z x}\, dx
+           = z^{-a} \big[\Gamma(a, z) - \Gamma(a, z (1 + \mathrm{span}))\big],
 
         with the broadcast shape of the arguments; a float if all are scalar.
         ``-inf`` where ``span = 0``, and ``inf`` where the integral diverges,
-        which is at ``z = 0`` with ``a >= 0`` and infinite `span`.
+        which is at ``z = 0`` with ``a >= 0`` and infinite ``span``.
 
     Raises
     ------
@@ -247,7 +249,7 @@ def log_upper_gamma_scaled(a, z, span=np.inf):
     the log itself. The scaling keeps the result finite where ``z**-a`` or
     ``Gamma(a, z)`` alone would leave float64's range.
 
-    `span` is the distance past the lower limit, so an interval much shorter
+    ``span`` is the distance past the lower limit, so an interval much shorter
     than its distance from the origin keeps its digits.
     """
     a_all, z_all, span_all = np.broadcast_arrays(
@@ -279,15 +281,14 @@ def log_upper_gamma_scaled(a, z, span=np.inf):
 
 
 def log_gammainc(a, x):
-    """
-    Log of the regularised lower incomplete gamma function.
+    """Log of the regularised lower incomplete gamma function.
 
     Parameters
     ----------
     a : float or array-like
         Order, ``> 0``.
     x : float or array-like
-        Argument, ``>= 0``. Broadcast against `a`.
+        Argument, ``>= 0``. Broadcast against ``a``.
 
     Returns
     -------
@@ -333,19 +334,18 @@ _log_lower_tail_jax.defjvp(_log_lower_tail_jvp, symbolic_zeros=True)
 
 
 def log_gammainc_jax(a, x):
-    """
-    JAX version of :func:`log_gammainc`.
+    """JAX version of :func:`log_gammainc`.
 
     Parameters
     ----------
-    a : float or JAX array
+    a : float or jax.Array
         Order, ``> 0``.
-    x : float or JAX array
+    x : float or jax.Array
         Argument, ``>= 0``.
 
     Returns
     -------
-    JAX array
+    jax.Array
         Log of the regularised lower incomplete gamma function. It can be
         differentiated in both arguments.
     """
@@ -364,7 +364,7 @@ def expint(n, z, span=np.inf):
     n : float or array-like
         Order. Real, and not restricted to integers.
     z : float or array-like
-        Argument, ``>= 0``. Broadcast against `n`.
+        Argument, ``>= 0``. Broadcast against ``n``.
     span : float or array-like, optional
         If finite, the integral over ``x`` stops at ``1 + span``.
 
@@ -391,8 +391,7 @@ def expint(n, z, span=np.inf):
 
 
 def refuse_jax(quantity):
-    """
-    Raise for a quantity whose JAX form would need :func:`expint`.
+    """Raise for a quantity whose JAX form would need :func:`expint`.
 
     Parameters
     ----------
@@ -509,8 +508,7 @@ def _mp_expint(p, z, span):
 
 
 class Expint(sp.Function):
-    """
-    ``E_p(z)`` as a SymPy function, optionally stopped at ``x = 1 + span``.
+    """``E_p(z)`` as a SymPy function, optionally stopped at ``x = 1 + span``.
 
     ``Expint(p, z)`` is ``int_1^inf x**(-p) exp(-z x) dx`` and
     ``Expint(p, z, span)`` is the same integral over ``[1, 1 + span]``.
@@ -543,6 +541,24 @@ class Expint(sp.Function):
 
     @classmethod
     def eval(cls, p, z, span=None):
+        """Canonicalise trivial cases of ``Expint(p, z, span)``.
+
+        Parameters
+        ----------
+        p : sympy.Expr
+            Order of the exponential integral.
+        z : sympy.Expr
+            Non-negative argument.
+        span : sympy.Expr, optional
+            Interval width past ``x = 1``. Infinite ``span`` collapses to the
+            two-argument form; zero ``span`` returns ``0``.
+
+        Returns
+        -------
+        sympy.Expr or None
+            Simplified expression for boundary cases, or ``None`` to remain
+            unevaluated.
+        """
         if span is sp.S.Infinity:
             return cls(p, z)
         if span is not None:
@@ -552,6 +568,24 @@ class Expint(sp.Function):
         return None
 
     def fdiff(self, argindex=1):
+        """Return the derivative with respect to argument ``argindex``.
+
+        Parameters
+        ----------
+        argindex : int, optional
+            1-based argument index (``2`` for ``z``, ``3`` for ``span``).
+
+        Returns
+        -------
+        sympy.Expr
+            Partial derivative expression.
+
+        Raises
+        ------
+        sympy.core.function.ArgumentIndexError
+            If ``argindex`` is not ``2`` or ``3`` (no closed-form derivative in
+            ``p`` is implemented).
+        """
         p, z, *rest = self.args
         if argindex == 2:
             return -self.func(p - 1, z, *rest)

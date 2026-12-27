@@ -1,40 +1,31 @@
-"""
-Poisson.py
+r"""Poisson likelihood statistics for MGF marginalisation.
 
-Functions for preparing Poisson likelihood statistics for MGF marginalisation.
+For a Poisson likelihood with unknown rate :math:`\theta > 0` and known
+exposure :math:`s_i > 0` (scalar or vector), the probability mass function for
+:math:`y_i \ge 0` is
 
-For a Poisson likelihood with rate parameter θ and exposure s_i (scalar or vector),
-the density for y_i ≥ 0 is:
+.. math::
 
-    P(Y_i = y_i | θ, s_i) = (s_i θ)^{y_i} e^{-s_i θ} / y_i!
+   P(Y_i = y_i \mid \theta, s_i) = \frac{(s_i \theta)^{y_i} e^{-s_i \theta}}{y_i!}
+                                  = c(y_i, s_i)\, \theta^{a(y_i)} e^{-b(s_i)\, \theta},
 
-This can be written as:
-    L(θ; y, s) = C(y, s) * θ^{a(y)} * exp(-b(y, s) θ)
+with :math:`a(y_i) = y_i`, :math:`b(s_i) = s_i`, and
+:math:`c(y_i, s_i) = s_i^{y_i} / y_i!`. For a sample of size :math:`n`:
 
-with a(y) = Σ y_i,
-    b(y, s) = Σ s_i,
-    log_C(y, s) = Σ ( y_i log(s_i) - log(y_i!) ).
+- :math:`a = \sum_i y_i`
+- :math:`b = \sum_i s_i`
+- :math:`\log c = \sum_i \big[y_i \log s_i - \log(y_i!)\big]`
 
-If scale (s_i) is a scalar, it is recycled. If scale is a vector, it must have
-length equal to the number of observations.
-
-The user-facing argument is `scale`, which corresponds to the exposure s_i.
-
-This module provides two statistics functions:
-
-- `readyPoisson` : aggregated sufficient statistics (scalars) for the whole sample.
-- `eachPoisson` : per-element sufficient statistics (arrays) for vectorised
-  predictive evaluation (used in `post_predictive` when `individual=True`).
-
-Additionally, `cPoisson()` returns a symbolic expression for the normalising constant.
+The user-facing keyword argument is ``scale``, corresponding to the exposure
+:math:`s_i`. Scalar values are broadcast to length :math:`n`.
 
 Examples
 --------
 >>> data = [1, 2, 3]
 >>> stats = readyPoisson(data, scale=1.0)
->>> stats['a']  # Σ y_i
+>>> stats['a']  # sum of y_i
 6.0
->>> stats['b']  # Σ s_i
+>>> stats['b']  # sum of s_i
 3.0
 """
 
@@ -63,35 +54,29 @@ def readyPoisson(
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray = 1.0,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Poisson likelihood.
+    """Compute sufficient statistics for a Poisson likelihood.
 
-    L(θ; y, s) = ∏ ( (s_i θ)^{y_i} e^{-s_i θ} / y_i! )
-               = θ^{Σ y_i} exp(-θ Σ s_i) * ∏ ( s_i^{y_i} / y_i! )
-
-    Returns a dictionary:
-        a = Σ y_i
-        b = Σ s_i
-        log_c = Σ ( y_i log(s_i) - log(y_i!) )
+    Parameterised in the unknown rate ``theta``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed counts (must be non-negative).
-    scale : numeric scalar or 1-column pandas DataFrame/Series/array-like, default 1.0
-        Exposure values. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed non-negative counts, length ``n``.
+    scale : float, array-like, pandas.Series, or 1-column pandas.DataFrame, default 1.0
+        Known positive exposure(s) ``s`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, have negative counts, or have
+        non-positive exposures.
     """
     data_vals, scale_vals = _inputs(data, scale)
 
@@ -109,26 +94,22 @@ def eachPoisson(
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray = 1.0,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Poisson likelihood.
-
-    For each observation y_i and exposure s_i:
-        a_i = y_i
-        b_i = s_i
-        log_c_i = y_i * log(s_i) - log(y_i!)
+    """Compute per-element sufficient statistics for a Poisson likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed counts (must be non-negative).
-    scale : numeric scalar or 1-column pandas DataFrame/Series/array-like, default 1.0
-        Exposure values. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed non-negative counts, length ``n``.
+    scale : float, array-like, pandas.Series, or 1-column pandas.DataFrame, default 1.0
+        Known positive exposure(s) ``s`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -147,18 +128,16 @@ def eachPoisson(
 
 
 def cPoisson() -> sp.Expr:
-    """
-    Return a symbolic expression for the Poisson normalising constant:
+    r"""Return a symbolic expression for the Poisson normalising constant.
 
-        ∏_{i=1}^{n} (s_i^{y_i} / y_i!)
+    .. math::
 
-    where s_i and y_i are symbolic variables, and n is a symbolic integer.
-    This expression can be used in symbolic MGF marginalisation.
+       \prod_{i=1}^{n} \frac{s_i^{y_i}}{y_i!}
 
     Returns
     -------
     sympy.Expr
-        A product over i of (s_i^{y_i} / y_i!).
+        Symbolic product expression in ``n``, ``y``, and ``s``.
     """
     # Define symbolic variables
     n = sp.Symbol("n", integer=True, positive=True)

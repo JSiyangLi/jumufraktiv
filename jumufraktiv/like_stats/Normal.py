@@ -1,25 +1,23 @@
-"""
-Normal.py
+r"""Normal likelihood statistics for MGF marginalisation.
 
-Functions for preparing Normal likelihood statistics for MGF marginalisation.
+For a Normal distribution with known mean :math:`\mu_i` (scalar or vector) and
+unknown precision :math:`\theta = 1 / \sigma^2 > 0`, the density is
 
-For a Normal distribution with known mean μ and precision parameter θ = 1/σ²,
-the likelihood in terms of θ is:
+.. math::
 
-    L(θ; y) = sqrt(θ / (2π)) * exp(-θ (y - μ)² / 2)
+   f(y; \mu, \theta) = \sqrt{\frac{\theta}{2\pi}}\,
+                       \exp\!\left(-\frac{\theta (y - \mu)^2}{2}\right)
+                     = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-This can be written as:
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
+with :math:`a(y) = 1/2`, :math:`b(y) = (y - \mu)^2 / 2`, and
+:math:`c(y) = (2\pi)^{-1/2}`. For a sample of size :math:`n`:
 
-with a(y) = 1/2, b(y) = (y - μ)² / 2, c(y) = 1 / sqrt(2π).
+- :math:`a = n / 2`
+- :math:`b = \frac{1}{2} \sum_i (y_i - \mu_i)^2`
+- :math:`\log c = -\frac{n}{2}(\log 2 + \log \pi)`
 
-For a sample of size n, the joint likelihood is:
-    L(θ; y) = (1 / sqrt(2π))^n * θ^{n/2} * exp(-θ * (Σ (y_i - μ)²) / 2)
-
-Thus:
-    a = n/2
-    b = Σ (y_i - μ)² / 2
-    log_c = n * log(1 / sqrt(2π)) = -n/2 * (log(2) + log(π))
+The user-facing keyword argument is ``mean``, corresponding to :math:`\mu`.
+Scalar values are broadcast to length :math:`n`.
 """
 
 import math
@@ -37,35 +35,28 @@ def readyNormal(
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Normal likelihood with known mean.
+    """Compute sufficient statistics for a Normal likelihood with known mean.
 
-    The likelihood (in terms of precision θ = 1/σ²) is:
-        L(θ; y) = sqrt(θ / (2π)) * exp(-θ (y - μ)² / 2)
-
-    For a sample of size n:
-        a = n/2
-        b = Σ (y_i - μ)² / 2
-        log_c = -n/2 * (log(2) + log(π))
+    Parameterised in the unknown precision ``theta = 1 / sigma**2``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values.
-    mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known mean μ. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data (though mean is typically scalar).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``.
+    mean : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known mean parameter(s) ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible or contain non-finite values.
     """
     data_vals = _sample(data)
     n = len(data_vals)
@@ -87,26 +78,22 @@ def eachNormal(
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Normal likelihood.
-
-    For each observation y_i and known mean μ_i:
-        a_i = 0.5
-        b_i = (y_i - μ_i)^2 / 2
-        log_c_i = -0.5 * (log(2) + log(π))
+    """Compute per-element sufficient statistics for a Normal likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values.
-    mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known mean μ. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``.
+    mean : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known mean parameter(s) ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -127,17 +114,16 @@ def eachNormal(
 
 
 def cNormal() -> sp.Expr:
-    """
-    Return a symbolic expression for the Normal normalising constant:
+    r"""Return a symbolic expression for the Normal normalising constant.
 
-        ∏_{i=1}^{n} (1 / sqrt(2π)) = (1 / sqrt(2π))^n
+    .. math::
 
-    where n is a symbolic integer.
+       \prod_{i=1}^{n} (2\pi)^{-1/2} = (2\pi)^{-n/2}
 
     Returns
     -------
     sympy.Expr
-        (1 / sqrt(2π))^n
+        Symbolic expression in ``n``.
     """
     n = sp.Symbol("n", integer=True, positive=True)
     return (1 / sp.sqrt(2 * sp.pi)) ** n

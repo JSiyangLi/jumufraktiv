@@ -1,18 +1,15 @@
 """Automatic discovery of prior modules.
 
-Importing this subpackage imports every module in it whose filename contains
-``MGF``, which runs their ``@register_prior`` decorators and populates
+Importing this subpackage imports every module whose filename contains ``MGF``,
+running their ``@register_prior`` decorators and populating
 :data:`jumufraktiv.registry.PRIOR_REGISTRY`.
 
 Discovery is **isolated per module**. Each module is imported inside its own
-``try``/``except`` so that one module which cannot import — because an optional
-backend is missing, or because it has a genuine bug — cannot stop the modules
-after it from registering.
-
-The failure is never discarded: it is recorded in :data:`FAILED_MODULES`,
-warned about by name, and reported again by
-:func:`jumufraktiv.registry.get_prior` if anyone asks for a prior that is
-missing as a result.
+``try``/``except`` block so that a module that fails to import (for example
+because of a missing optional dependency or a runtime error) does not prevent
+other prior modules from registering. Failures are recorded in
+:data:`FAILED_MODULES`, warned about by name, and reported by
+:func:`jumufraktiv.registry.get_prior` when a missing prior is requested.
 """
 
 import importlib

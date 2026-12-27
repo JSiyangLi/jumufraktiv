@@ -1,20 +1,20 @@
-"""
-symbolic_fractionalDeriv.py
+r"""Symbolic computation of Liouville--Caputo fractional derivatives of MGFs.
 
-Symbolic computation of Liouville-Caputo fractional derivatives of MGFs.
+This module evaluates the defining integral of the Liouville--Caputo
+derivative with lower terminal :math:`-\infty` directly. Substituting
+:math:`x = t - z` gives
 
-This module evaluates the defining integral of the Liouville-Caputo derivative
-with lower terminal -∞ directly. Substituting x = t - z gives::
+.. math::
 
-    D^α_{(-∞)+} M(t) = 1/Γ(γ) ∫_0^∞ z^{γ-1} M^{(n+1)}(t - z) dz
+   D^\alpha M(t) = \frac{1}{\Gamma(\gamma)}
+                   \int_0^\infty z^{\gamma - 1} M^{(n + 1)}(t - z)\, dz,
 
-where n = floor(α) and γ = n+1-α.
+where :math:`n = \lfloor \alpha \rfloor` and :math:`\gamma = n + 1 - \alpha`.
 
-The main function `fractionalDeriv_symbolic` hands that single integral to SymPy
-under a wall-clock budget (default 30s), and raises NotImplementedError when
-SymPy declines it or overruns.
-
-Supports both complete and incomplete MGFs via the `complete` flag.
+:func:`fractionalDeriv_symbolic` hands that single integral to SymPy under a
+wall-clock budget (default 30 s), and raises ``NotImplementedError`` when SymPy
+declines it or overruns. Both complete and incomplete MGFs are supported via
+the ``complete`` flag.
 """
 
 import concurrent.futures
@@ -30,8 +30,7 @@ class FunctionTimedOut(TimeoutError):
 
 
 def func_timeout(timeout_seconds, func, args=()):
-    """
-    Run ``func`` with a wall-clock budget, raising if it overruns.
+    """Run ``func`` with a wall-clock budget, raising if it overruns.
 
     Parameters
     ----------
@@ -92,8 +91,7 @@ def fractionalDeriv_symbolic(
     complete: bool = True,
     timeout_seconds: float = 30.0,
 ):
-    """
-    Compute the Liouville-Caputo fractional derivative in closed form.
+    """Compute the Liouville--Caputo fractional derivative in closed form.
 
     Evaluates the defining integral with SymPy, under the wall-clock budget
     given by ``timeout_seconds``.
@@ -103,16 +101,16 @@ def fractionalDeriv_symbolic(
     order : float
         Fractional order (positive, non-integer).
     prior : MGFPrior
-        Prior object providing the symbolic MGF expression (mgf_sym).
+        Prior object providing the symbolic MGF expression (``mgf_sym``).
     simplify : bool, optional
         If True, simplify the final expression.
     complete : bool, optional
-        If True (default), differentiate the complete MGF (prior.mgf_sym).
-        If False, differentiate the incomplete MGF (prior.imgf_sym).
+        If True (default), differentiate the complete MGF (``prior.mgf_sym``).
+        If False, differentiate the incomplete MGF (``prior.imgf_sym``).
     timeout_seconds : float, optional
         Time budget, in seconds, for the integration and again for the optional
-        simplification (default 30). A `simplify=True` call can therefore spend
-        it twice.
+        simplification (default 30). A ``simplify=True`` call can therefore
+        spend it twice.
 
     Returns
     -------

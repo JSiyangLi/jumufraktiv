@@ -1,24 +1,23 @@
-"""
-InverseGamma.py
+r"""Inverse-Gamma likelihood statistics for MGF marginalisation.
 
-Functions for preparing Inverse-Gamma likelihood statistics for MGF marginalisation.
+For known shape :math:`\alpha > 0` (scalar or vector) and unknown rate
+:math:`\beta > 0`, the Inverse-Gamma density for :math:`y > 0` is
 
-For an Inverse-Gamma distribution with known shape α (scalar or vector) and
-unknown rate β, the density for y > 0 is:
+.. math::
 
-    f(y; α, β) = β^α / Γ(α) * y^{-α-1} * exp(-β / y)
+   f(y; \alpha, \beta) = \frac{\beta^\alpha}{\Gamma(\alpha)}\,
+                         y^{-\alpha - 1} e^{-\beta / y}
+                       = c(y)\, \beta^{a(y)} e^{-b(y)\, \beta},
 
-This can be written as:
-    L(β; y) = c(y) * β^{a(y)} * exp(-b(y) β)
+with :math:`a(y) = \alpha`, :math:`b(y) = 1/y`, and
+:math:`c(y) = y^{-\alpha - 1} / \Gamma(\alpha)`. For a sample of size
+:math:`n`:
 
-with a(y) = α, b(y) = 1/y, c(y) = y^{-α-1} / Γ(α).
+- :math:`a = \sum_i \alpha_i`
+- :math:`b = \sum_i 1/y_i`
+- :math:`\log c = \sum_i \big[-(\alpha_i + 1)\log y_i - \log\Gamma(\alpha_i)\big]`
 
-For a sample of size n:
-    a = Σ α_i
-    b = Σ 1/y_i
-    log_c = Σ ( -(α_i+1) log(y_i) - log Γ(α_i) )
-
-If α is a scalar, it is recycled. If α is a vector, it must have length n.
+Scalar values of ``shape`` are broadcast to length :math:`n`.
 """
 
 import numpy as np
@@ -46,35 +45,28 @@ def readyInverseGamma(
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for an Inverse-Gamma likelihood with known shape.
+    """Compute sufficient statistics for an Inverse-Gamma likelihood with known shape.
 
-    The likelihood (in terms of rate β) is:
-        L(β; y) = (y^{-α-1} / Γ(α)) * β^α * exp(-β / y)
-
-    For a sample of size n:
-        a = Σ α_i
-        b = Σ 1/y_i
-        log_c = Σ ( -(α_i+1) log(y_i) - log Γ(α_i) )
+    Parameterised in the unknown rate ``beta`` (entering as ``exp(-beta/y)``).
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) α. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``alpha`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, shape_vals = _inputs(data, shape)
 
@@ -92,26 +84,22 @@ def eachInverseGamma(
     shape: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for an Inverse-Gamma likelihood.
-
-    For each observation y_i and known shape α_i:
-        a_i = α_i
-        b_i = 1 / y_i
-        log_c_i = -(α_i + 1) * log(y_i) - log Γ(α_i)
+    """Compute per-element sufficient statistics for an Inverse-Gamma likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    shape : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) α. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    shape : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``alpha`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
