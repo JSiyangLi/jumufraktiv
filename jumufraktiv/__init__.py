@@ -1,24 +1,34 @@
 """Bayesian inference for the MGF-marginalisable family of likelihoods.
 
-See :file:`README.rst` for the method and :file:`CLAUDE.md` for the internals.
+See :file:`README.rst` for an overview of the method, :file:`CONTRIBUTING.md`
+for development workflow, and the online documentation for worked tutorials
+and the full API reference.
 
-The names below are the supported surface. Three workflows reach for them:
+The names below form the supported top-level API across four workflows:
 
-* **Infer.** Build a prior with :class:`MGFPrior`, hand it and your data to
-  :class:`MGFDerivative`, and ask that for the evidence, density, CDF,
-  quantiles, moments, predictive or a sequential update.
+* **Single-parameter inference.** Build a prior with :class:`MGFPrior`, pass
+  it and your data to :class:`MGFDerivative`, and evaluate the evidence,
+  density, CDF, quantiles, moments, MGF, predictive density, or a sequential
+  update.
 
-* **Compute a single derivative.** :func:`mgfDerivative` and its two
-  order-specific siblings evaluate ``D^a M(t)`` directly, without a posterior.
+* **Multi-parameter linear models.** Use :class:`MGFLinearModel` when the
+  observation parameters are a non-negative linear transformation of
+  independent positive latent parameters.
 
-* **Add a prior.** Decorate a factory with :func:`register_prior` and have it
-  return :func:`make_prior_spec`; :func:`list_priors` reports what is
-  available and :func:`failed_prior_modules` reports what failed to import.
+* **Single derivative evaluation.** :func:`mgfDerivative` and its two
+  order-specific siblings (:func:`mgfDerivative_integer` and
+  :func:`mgfDerivative_fractional`) evaluate ``D^a M(t)`` directly without
+  constructing a posterior object.
 
-Writing a prior also needs the canonical SymPy symbols, which live in
-:mod:`jumufraktiv.symbols` and must be imported from there rather than
-redefined -- two symbols that print alike but were constructed separately do
-not substitute for each other, so a redefined one silently fails to match.
+* **Prior discovery and registration.** Decorate a factory with
+  :func:`register_prior` and return :func:`make_prior_spec`;
+  :func:`list_priors` reports registered priors and
+  :func:`failed_prior_modules` reports any modules that failed to import.
+
+Writing a custom prior also requires the canonical SymPy symbols from
+:mod:`jumufraktiv.symbols`. Import them from there rather than redefining them,
+because two SymPy symbols that print alike but were constructed separately do
+not substitute for each other and silently fail to match.
 """
 
 from ._version import __version__

@@ -1,24 +1,14 @@
-"""
-registry.py
-
-Global registry for prior distributions in the MGF-marginalisable framework.
+"""Global registry for prior distributions in the MGF-marginalisable framework.
 
 This module manages the registration and retrieval of prior factories.
-Priors are registered using the `@register_prior` decorator, typically
-inside the `MGFdictionary` subpackage. The registry is lazily initialised
-on first use.
-
-Functions:
-    - register_prior : decorator to add a prior factory to the registry.
-    - initialize : explicitly load all prior modules.
-    - get_prior : retrieve a registered prior by name.
-    - list_priors : list all registered prior names.
-    - make_prior_spec : helper to create a standard prior specification dict.
-    - read_hyperparameters : helper to check and unpack a factory's `params`.
+Priors are registered using the :func:`register_prior` decorator, typically
+inside the :mod:`jumufraktiv.MGFdictionary` subpackage. The registry is
+lazily initialised on first use.
 """
 
 import math
 
+#: Mapping from registered prior name to its factory callable.
 PRIOR_REGISTRY = {}
 _LOADED = False
 
@@ -27,21 +17,20 @@ _LOADED = False
 # Registration decorator (used by priors)
 # ============================================================
 def register_prior(name: str):
-    """
-    Decorator used inside MGFdictionary prior modules to register a prior.
+    """Decorator used inside ``MGFdictionary`` prior modules to register a prior.
 
-    The decorated function (the factory) must accept a `params` dictionary
-    and return a specification dict (as produced by `make_prior_spec`).
+    The decorated factory must accept a ``params`` dictionary and return a
+    specification dictionary as produced by :func:`make_prior_spec`.
 
     Parameters
     ----------
     name : str
-        Unique name of the prior (e.g., 'gamma', 'pareto').
+        Unique name of the prior (for example ``'gamma'`` or ``'pareto'``).
 
     Returns
     -------
     callable
-        The decorator that registers the factory in `PRIOR_REGISTRY`.
+        Decorator that registers the factory in :data:`PRIOR_REGISTRY`.
 
     Examples
     --------
@@ -63,11 +52,10 @@ def register_prior(name: str):
 # Initialization (IMPORTANT: explicit control point)
 # ============================================================
 def initialize():
-    """
-    Trigger import-time discovery of all priors.
+    """Trigger import-time discovery of all priors.
 
-    This function imports `jumufraktiv.MGFdictionary`, which in turn imports all
-    prior modules and runs their `@register_prior` decorators. It is safe to
+    Imports :mod:`jumufraktiv.MGFdictionary`, which in turn imports all prior
+    modules and runs their :func:`register_prior` decorators. It is safe to
     call multiple times, and every public function in this module calls it, so
     callers rarely need to.
 
@@ -82,10 +70,10 @@ def initialize():
     Raises
     ------
     ImportError
-        If the `MGFdictionary` subpackage itself cannot be imported. This is a
-        packaging or installation fault rather than a missing optional backend,
-        so it is raised, unlike a failure in an individual prior module, which
-        is recorded in `FAILED_MODULES` and only warned about.
+        If the ``MGFdictionary`` subpackage itself cannot be imported. This is
+        a packaging or installation fault rather than a missing optional
+        dependency, so it is raised, unlike a failure in an individual prior
+        module, which is recorded in ``FAILED_MODULES`` and only warned about.
     """
     global _LOADED
 
@@ -192,37 +180,38 @@ def list_priors():
 
 
 def make_prior_spec(**kwargs):
-    """
-    Create a standard prior specification dictionary.
+    """Create a standard prior specification dictionary.
 
-    This function validates that the required fields are present and
-    returns the kwargs as a dictionary. It is used by prior factories
-    to produce a consistent output format expected by `MGFPrior`.
+    Validates that the required fields are present and returns the keyword
+    arguments as a dictionary. Prior factories use this helper to produce a
+    consistent structure expected by :class:`~jumufraktiv.MGFPrior`.
 
     Parameters
     ----------
     **kwargs : dict
-        Must contain at least `mgf` and `cgf` callables.
-        Typically also includes `mgf_sym`, `pdf_sym`, `mgf_jax`, `cgf_jax`,
-        `pdf_func`, `logpdf_func`, `imgf` (for incomplete MGF), etc.
-        `support` and `breakpoints` are optional and tell the default route
-        where to integrate the density; see :class:`MGFPrior`.
+        Must contain at least ``mgf`` and ``cgf`` callables. Typically also
+        includes ``mgf_sym``, ``pdf_sym``, ``mgf_jax``, ``cgf_jax``,
+        ``pdf_func``, ``logpdf_func``, ``imgf`` (for incomplete MGF), and
+        optional domain fields (``max_finite_moment``, ``mgf_finite_below``,
+        ``support``, ``breakpoints``, and ``log_mgf_derivative``). See
+        :class:`~jumufraktiv.MGFPrior` for details.
 
     Returns
     -------
     dict
-        The input kwargs, validated.
-
-    Notes
-    -----
-    `pdf_func` and `logpdf_func` are called at every quadrature node. A factory
-    that takes them from ``scipy.stats`` freezes the distribution once and
-    passes its methods, because building an ``rv_frozen`` takes about 430 us.
+        The validated specification dictionary.
 
     Raises
     ------
     ValueError
-        If `mgf` or `cgf` are missing.
+        If ``mgf`` or ``cgf`` is missing.
+
+    Notes
+    -----
+    ``pdf_func`` and ``logpdf_func`` are called at every quadrature node. A
+    factory that takes them from ``scipy.stats`` should freeze the distribution
+    once and pass its methods, because constructing an ``rv_frozen`` instance
+    per call is substantially slower than evaluating it.
 
     Examples
     --------
@@ -242,28 +231,27 @@ def make_prior_spec(**kwargs):
 
 
 def read_hyperparameters(prior_name, params, names, positive=True):
-    """
-    Check a prior's hyperparameters and return them as floats.
+    """Check a prior's hyperparameters and return them as floats.
 
-    Prior factories call this on the `params` dictionary they are given.
+    Prior factories call this on the ``params`` dictionary they receive.
 
     Parameters
     ----------
     prior_name : str
-        Name of the prior, quoted in the messages.
+        Name of the prior, quoted in error messages.
     params : dict
-        Hyperparameters by name. Values may be anything `float` accepts,
+        Hyperparameters by name. Values may be anything ``float`` accepts,
         including SymPy numbers.
     names : sequence of str
-        The hyperparameters the prior takes. All are required.
+        The hyperparameters the prior accepts. All are required.
     positive : bool, default True
-        Whether every hyperparameter must be greater than 0. A prior with
-        another condition passes False and checks it itself.
+        Whether every hyperparameter must be strictly positive. A prior with
+        a different domain passes ``False`` and checks its own condition.
 
     Returns
     -------
     list of float
-        The values, in the order of `names`.
+        The validated values, in the order of ``names``.
 
     Raises
     ------
