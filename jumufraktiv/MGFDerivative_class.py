@@ -1550,10 +1550,10 @@ class MGFDerivative:
         Returns
         -------
         float, numpy.ndarray, sympy.Expr, or list of sympy.Expr
-            Scalar float (or SymPy expression) when ``new_data`` is scalar or
-            ``individual=False``. Otherwise a 1-D NumPy array of length
-            ``len(new_data)``, or a list of SymPy expressions when
-            hyperparameters remain free.
+            Scalar float (or SymPy expression) when ``new_data`` is scalar,
+            ``individual=False``, or a length-1 array/list. Otherwise a 1-D
+            NumPy array of length ``len(new_data)``, or a list of SymPy
+            expressions when hyperparameters remain free.
 
         Raises
         ------
@@ -1569,7 +1569,7 @@ class MGFDerivative:
 
         Notes
         -----
-        For a new observation :math:`y_{\\mathrm{new}}`, the predictive density is
+        For a new observation :math:`y_{\mathrm{new}}`, the predictive density is
 
         .. math::
 
@@ -1737,23 +1737,26 @@ class MGFDerivative:
 
         Parameters
         ----------
-        r_val : scalar, array-like, or sympy.Expr
-            Evaluation point(s) for the posterior MGF.
+        r_val : scalar, array-like, sympy.Expr, or None
+            Evaluation point(s) for the posterior MGF. Passing ``None`` returns
+            a symbolic expression in ``r`` when the posterior derivative is
+            symbolic, and raises ``ValueError`` otherwise.
         log : bool, default True
             If ``True``, return the log-MGF; otherwise the ordinary MGF.
 
         Returns
         -------
         float, numpy.ndarray, or sympy.Expr
-            Scalar float for scalar numeric input, array matching the shape of
-            ``r_val`` for array-like input, or SymPy expression when free
-            symbols remain.
+            Scalar float for scalar numeric input (and for a length-1 array/list
+            when the posterior derivative is symbolic), array matching the shape
+            of ``r_val`` for other array-like inputs, or SymPy expression when
+            free symbols remain or ``r_val`` is ``None``.
 
         Raises
         ------
         ValueError
-            If ``r_val`` contains ``NaN`` or lies outside the MGF's domain of
-            convergence.
+            If ``r_val`` is ``None`` on a numeric posterior, contains ``NaN``,
+            or lies outside the MGF's domain of convergence.
         NotImplementedError
             If ``r_val`` is symbolic and the posterior has no symbolic
             derivative.
@@ -2488,6 +2491,14 @@ class MGFDerivative:
             array of shape ``(len(level), 2)`` where each row is
             ``[lower, upper]`` when ``level`` is 1-D.
 
+        Raises
+        ------
+        ValueError
+            If ``level`` is not a scalar or 1-D array, or if any entry lies
+            outside ``(0, 1)``.
+        RuntimeError
+            If the prior does not support an incomplete MGF.
+
         Notes
         -----
         All endpoint quantiles are evaluated in a single vectorised call to
@@ -2558,7 +2569,7 @@ class MGFDerivative:
         Notes
         -----
         - The posterior density is
-          :math:`p(\\theta)\\,\\theta^a e^{-b\\theta} / \\mathrm{D}^a M(-b)`. For a
+          :math:`p(\theta)\,\theta^a e^{-b\theta} / \mathrm{D}^a M(-b)`. For a
           numeric posterior, the returned prior evaluates it in log space from
           the original prior's log density across any number of updates.
         - Symbolic expressions in ``t`` and ``theta`` are built lazily when the
@@ -2650,10 +2661,11 @@ class MGFDerivative:
         Raises
         ------
         ValueError
-            If ``method`` differentiates the MGF when the current posterior has
-            no symbolic MGF expression, or if a stored array parameter
-            (likelihood parameter or ``parameter_scale``) is not supplied for
-            ``new_data``.
+            If ``method`` differentiates the MGF or CGF when this posterior has
+            no symbolic derivative (for example, a fractional-order posterior
+            under ``method='auto'`` or a posterior built with a numeric
+            backend), or if a stored array parameter (likelihood parameter or
+            ``parameter_scale``) is not supplied for ``new_data``.
 
         Notes
         -----

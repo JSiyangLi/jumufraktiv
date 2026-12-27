@@ -182,8 +182,8 @@ def _reject_unknown_options(kwargs, function_name):
     Notes
     -----
     Only names that reach *no* backend are refused here. A name that some
-    backend understands but the selected one does not -- ``dps`` under
-    ``method="scipy"``, say -- is accepted, dropped, and reported by
+    backend understands but the selected one does not (for example, ``dps``
+    under ``method="scipy"``) is accepted, dropped, and reported by
     :func:`_warn_discarded_options` as a ``UserWarning`` naming a method that
     would read it. The distinction matters under ``filterwarnings = error``,
     where the second case raises and this one does too, but with different
@@ -1472,7 +1472,8 @@ def mgfDerivative(
         ``'symbolic'``; both accept ``'expectation'`` (which integrates
         :math:`\\theta^a e^{t\\theta}` against the prior density). ``'auto'``
         uses ``'expectation'`` when ``t`` is given and ``'symbolic'`` when
-        ``t`` is ``None``.
+        ``t`` is ``None`` at integer orders (at fractional orders it resolves
+        to ``'scipy'`` and raises ``ValueError`` unless ``t`` is provided).
     t : float or array-like, optional
         Evaluation point(s) for :data:`jumufraktiv.symbols.t`.
     simplify : bool, default False

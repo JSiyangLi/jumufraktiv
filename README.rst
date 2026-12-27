@@ -76,7 +76,12 @@ derivative of the prior MGF :math:`M`, of order :math:`a(y)`, evaluated at
 So the two components play different roles: :math:`a(y)` sets the order of
 differentiation and :math:`b(y)` the point of evaluation. When :math:`a(y)` is
 not an integer the derivative is fractional. This package uses the Liouville--Caputo
-definition of the fractional derivative. Everything else
+fractional derivative with lower terminal at :math:`-\infty`. That terminal is what
+gives :math:`D^{a} e^{t\theta} = \theta^{a} e^{t\theta}`, and hence
+:math:`D^{a} M(t) = \mathbb{E}[\theta^{a} e^{t\theta}]`. It also means the operator
+reads :math:`M` only on :math:`(-\infty, t]`, so the method works for priors whose
+MGF exists only for :math:`t \le 0`, such as the Pareto, or only for :math:`t < 0`,
+such as the improper heaviside prior. Everything else
 (density, CDF, quantiles, moments, predictive, MGF, sequential updating) follows from
 the same object. See the bibliography for more details on how these posterior quantities are analytically
 related to each other via fractional derivatives of the prior MGF, and how to compute them efficiently.
@@ -207,7 +212,7 @@ another package will serve you better.
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
    integrates the density. The `core concepts page
-   <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`_ has an example.
+   <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__ has an example.
 
 .. readme-body-end
 
@@ -228,8 +233,8 @@ The package is not on PyPI yet. To work from a checkout:
 
 Optional extras: ``docs`` (Sphinx), ``examples`` (what the tutorials,
 notebooks and example script need), ``dev`` (tests and linting). None of the
-extras are needed for the built-in priors, which run on the core dependencies
-alone. See the `installation guide
+extras are needed to use the package itself; the built-in priors and
+likelihoods run on the core dependencies alone. See the `installation guide
 <https://jsiyangli.github.io/jumufraktiv/installation.html>`__ for full details.
 
 Documentation and tutorials
@@ -269,17 +274,10 @@ Posterior quantities:
    Manuscript available on request.
 
 Please cite the relevant papers above if you use ``jumufraktiv`` in published work.
-See ``CITATION.cff`` and the `citing page
-<https://jsiyangli.github.io/jumufraktiv/citing.html>`__ for machine-readable
-metadata and BibTeX entries.
-
-The derivative is the Liouville--Caputo fractional derivative with lower terminal
-at :math:`-\infty`. That terminal is essential, because it is
-what gives :math:`D^{a} e^{t\theta} = \theta^{a} e^{t\theta}`, and hence
-:math:`D^{a} M(t) = \mathbb{E}[\theta^{a} e^{t\theta}]`. It also means the
-operator reads :math:`M` only on :math:`(-\infty, t]`, so the method works for
-priors whose MGF exists only for :math:`t \le 0`, such as the Pareto, or only for
-:math:`t < 0`, such as the improper heaviside prior.
+See ``CITATION.cff`` for machine-readable metadata for the first paper, and the
+`citing page <https://jsiyangli.github.io/jumufraktiv/citing.html>`__ for BibTeX
+entries for both papers and the
+`mathematical convention <https://jsiyangli.github.io/jumufraktiv/citing.html#mathematical-convention>`__.
 
 Status
 ======

@@ -1607,7 +1607,7 @@ def expectationDeriv(
     order : float or array-like
         Derivative order. Any non-negative real; integer and fractional orders
         take the same path, since the expectation does not care. An array is
-        broadcast against `t` and `u`.
+        broadcast against ``t`` and ``u``.
     prior : MGFPrior
         Prior supplying a density. Check with :func:`expectation_is_available`.
         Its ``support`` and ``breakpoints`` are used where it declares them.
@@ -1623,7 +1623,7 @@ def expectationDeriv(
     tol : float, optional
         Relative tolerance on the integral, applied to each requested point on
         its own. Defaults to :data:`DEFAULT_TOL`. Where rounding in the density
-        is larger than `tol` the result carries that rounding, up to a relative
+        is larger than ``tol`` the result carries that rounding, up to a relative
         1e-2, above which it is refused.
 
     Returns

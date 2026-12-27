@@ -518,8 +518,8 @@ class MGFPrior:
         -----
         Registry entries must supply at least ``mgf_sym``, ``pdf_sym``,
         ``mgf``, ``cgf``, and ``pdf_func``. Optional incomplete MGF entries
-        (``imgf_sym``, ``imgf``, ``logimgf``, ``imgf_jax``, ``logimgf_jax``)
-        and ``log_mgf_derivative`` are attached when present.
+        (``imgf_sym``, ``logimgf_sym``, ``imgf``, ``logimgf``, ``imgf_jax``,
+        ``logimgf_jax``) and ``log_mgf_derivative`` are attached when present.
 
         Examples
         --------

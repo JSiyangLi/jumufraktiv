@@ -123,7 +123,7 @@ Fits the population of X-ray source intensities in the open cluster NGC 2516 to
 photon counts from the Chandra X-ray Observatory. The intensities have a broken
 power-law prior, and each count is the sum of a source and a background Poisson
 count. The likelihood of the four population parameters uses the derivatives of
-the prior's MGF, and `dynesty <https://dynesty.readthedocs.io>`_ samples it. The
+the prior's MGF, and `dynesty <https://dynesty.readthedocs.io>`__ samples it. The
 script then builds a broken power-law prior from the posterior medians of the four
 parameters and applies it to the brightest isolated source, with all its counts
 taken as source counts.

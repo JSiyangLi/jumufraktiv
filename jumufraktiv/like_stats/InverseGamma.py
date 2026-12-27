@@ -1,6 +1,6 @@
 r"""Inverse-Gamma likelihood statistics for MGF marginalisation.
 
-For known shape :math:`\alpha > 0` (scalar or vector) and unknown rate
+For known shape :math:`\alpha > 0` (scalar or vector) and unknown scale
 :math:`\beta > 0`, the Inverse-Gamma density for :math:`y > 0` is
 
 .. math::

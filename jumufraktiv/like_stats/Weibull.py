@@ -18,7 +18,7 @@ with :math:`a(y) = 1`, :math:`b(y) = y^\rho`, and
    The alternative convention :math:`\lambda' = 1 / \mathrm{scale}` gives
    :math:`\rho \lambda'^\rho y^{\rho - 1} e^{-\lambda'^\rho y^\rho}`; mixing
    the prefactor of one with the exponential of the other yields a function
-   integrating to :math:`\lambda^{\rho - 1}` rather than 1 and would imply
+   integrating to :math:`\lambda'^{\rho - 1}` rather than 1 and would imply
    :math:`a(y) = \rho` instead of 1.
 
 For a sample of size :math:`n`:

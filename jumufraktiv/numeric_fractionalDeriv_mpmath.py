@@ -266,8 +266,8 @@ def _mp_integer_derivative(prior, n_plus_1, complete, dps):
     that per-node work to one substitution and one evaluation.
 
     Returns ``None`` when no symbolic MGF is available, so the caller can fall
-    back rather than fail -- the Bell and JAX backends are float by
-    construction and cannot be lifted this way.
+    back rather than fail (the Bell and JAX backends are float by
+    construction and cannot be lifted this way).
     """
     attr = "mgf_sym" if complete else "imgf_sym"
     if getattr(prior, attr, None) is None:
@@ -300,8 +300,8 @@ def _right_endpoint(integrand, tol, start=8.0, cap=709.0):
 
     The left endpoint follows from the ``e^{gamma u}`` decay and can be written
     down. The right cannot: the integrand there is governed by how fast
-    ``M^{(n+1)}(t - z)`` falls off, which is a property of the prior -- only
-    polynomial in ``z`` for the priors here -- and is not exposed. So it is
+    ``M^{(n+1)}(t - z)`` falls off, which is a property of the prior (only
+    polynomial in ``z`` for the priors here) and is not exposed. So it is
     measured rather than assumed, by extending until the value at the endpoint
     is below ``tol`` relative to the largest value seen.
 
