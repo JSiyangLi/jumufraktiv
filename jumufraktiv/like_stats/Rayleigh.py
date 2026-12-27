@@ -1,28 +1,19 @@
-"""
-Rayleigh.py
+r"""Rayleigh likelihood statistics for MGF marginalisation.
 
-Functions for preparing Rayleigh likelihood statistics for MGF marginalisation.
+For a Rayleigh distribution with scale :math:`\sigma > 0`, setting the unknown
+rate to :math:`\theta = 1 / \sigma^2 > 0` gives the density for :math:`y > 0`:
 
-For a Rayleigh distribution with scale parameter σ, the density for y > 0 is:
+.. math::
 
-    f(y; σ) = (y / σ²) * exp(-y² / (2σ²))
+   f(y; \theta) = y\, \theta\, e^{-\theta y^2 / 2}
+                = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-In terms of rate θ = 1/σ², this becomes:
+with :math:`a(y) = 1`, :math:`b(y) = y^2 / 2`, and :math:`c(y) = y`. For a
+sample of size :math:`n`:
 
-    f(y; θ) = y * θ * exp(-θ * y² / 2)
-
-This can be written as:
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
-
-with a(y) = 1, b(y) = y² / 2, c(y) = y.
-
-For a sample of size n, the joint likelihood is:
-    L(θ; y) = (∏ y_i) * θ^n * exp(-θ * (Σ y_i²) / 2)
-
-Thus:
-    a = n
-    b = Σ y_i² / 2
-    log_c = Σ log(y_i)
+- :math:`a = n`
+- :math:`b = \frac{1}{2} \sum_i y_i^2`
+- :math:`\log c = \sum_i \log y_i`
 """
 
 import numpy as np
@@ -44,32 +35,26 @@ def _inputs(data):
 def readyRayleigh(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Rayleigh likelihood.
+    """Compute sufficient statistics for a Rayleigh likelihood.
 
-    The likelihood (in terms of rate θ = 1/σ²) is:
-        L(θ; y) = y * θ * exp(-θ * y² / 2)
-
-    For a sample of size n:
-        a = n
-        b = Σ y_i² / 2
-        log_c = Σ log(y_i)
+    Parameterised in the unknown rate ``theta = 1 / sigma**2``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals = _inputs(data)
     n = len(data_vals)
@@ -86,24 +71,20 @@ def readyRayleigh(
 def eachRayleigh(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Rayleigh likelihood.
-
-    For each observation y_i:
-        a_i = 1
-        b_i = y_i² / 2
-        log_c_i = log(y_i)
+    """Compute per-element sufficient statistics for a Rayleigh likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -121,17 +102,16 @@ def eachRayleigh(
 
 
 def cRayleigh() -> sp.Expr:
-    """
-    Return a symbolic expression for the Rayleigh normalising constant:
+    r"""Return a symbolic expression for the Rayleigh normalising constant.
 
-        ∏_{i=1}^{n} y_i
+    .. math::
 
-    where n is a symbolic integer.
+       \prod_{i=1}^{n} y_i
 
     Returns
     -------
     sympy.Expr
-        ∏ y_i
+        Symbolic product expression in ``n`` and ``y``.
     """
     n = sp.Symbol("n", integer=True, positive=True)
     i = sp.Idx("i")

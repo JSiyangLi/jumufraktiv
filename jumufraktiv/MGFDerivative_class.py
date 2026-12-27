@@ -1,32 +1,27 @@
-"""
-MGFDerivative_class.py
+"""Single-parameter posterior inference via MGF marginalisation.
 
-Defines the `MGFDerivative` class, which encapsulates the computation of
-posterior distributions via MGF marginalisation. It computes the marginal
-likelihood (evidence) and provides a wide range of inference methods:
+Defines :class:`MGFDerivative`, which computes the marginal likelihood
+(evidence) and posterior quantities for a positive latent parameter from a
+prior (:class:`~jumufraktiv.MGFPrior`) and a likelihood in the
+MGF-marginalisable family:
 
-- Posterior density (`post_density`)
-- Cumulative distribution function (`post_cdf`)
-- Quantiles (`post_quantile`)
-- Moment-generating function (`post_mgf`)
-- Raw and central moments (`post_raw_moment`, `post_central_moment`)
-- Credible intervals (`post_interval`)
-- Posterior sampling (`post_sample`)
-- Posterior predictive density (`post_predictive`)
+- Posterior density (:meth:`MGFDerivative.post_density`)
+- Cumulative distribution function (:meth:`MGFDerivative.post_cdf`)
+- Quantiles (:meth:`MGFDerivative.post_quantile`)
+- Credible intervals (:meth:`MGFDerivative.post_interval`)
+- Inverse-transform sampling (:meth:`MGFDerivative.post_sample`)
+- Moment-generating function (:meth:`MGFDerivative.post_mgf`)
+- Raw and central moments (:meth:`MGFDerivative.post_raw_moment`,
+  :meth:`MGFDerivative.post_central_moment`)
+- Posterior predictive density (:meth:`MGFDerivative.post_predictive`)
+- Sequential Bayesian updating (:meth:`MGFDerivative.update`,
+  :meth:`MGFDerivative.to_prior_object`)
 
-The class supports both symbolic and numeric evaluation, respecting the
+The class supports both symbolic and numeric evaluation, following the
 **symbol-numeric principle**: the return type depends only on whether
-unresolved symbols remain. Numeric methods are fully vectorised for array
-inputs, following the **tuple-vectorisation principle** for evaluation
-points `(t, u)`.
-
-Priors are represented as `MGFPrior` objects. The class also supports
-sequential Bayesian updating via the `update` method, which treats the
-current posterior as the prior for a new dataset.
-
-Likelihoods are registered with `ready_func` (aggregated sufficient
-statistics) and `each_func` (per-element statistics for vectorised
-predictive evaluation).
+unresolved symbols remain. Numeric methods are vectorised over array inputs,
+following the **tuple-vectorisation principle** for evaluation points
+``(t, u)``.
 """
 
 import difflib
@@ -490,81 +485,76 @@ class _PosteriorPrior(MGFPrior):
 # is registered twice and Sphinx warns. Methods and properties are documented
 # by their own docstrings for that reason; do not add a summary table back.
 class MGFDerivative:
-    """
-    Posterior quantities derived via MGF marginalisation.
+    """Posterior quantities derived via MGF marginalisation.
 
-    This class encapsulates model evidence and various posterior quantities
-    obtained from a prior (a `MGFPrior` object) and a likelihood from the
-    MGF-marginalisable family. It computes the posterior normalising constant
-    (evidence) and provides methods for density, CDF, quantiles, moments, MGF,
-    and predictive inference.
+    Encapsulates model evidence and posterior inference for a single positive
+    parameter given an :class:`~jumufraktiv.MGFPrior` and a likelihood in the
+    MGF-marginalisable family.
 
-    The core computation is based on fractional derivatives of the prior
-    moment-generating function (MGF), evaluated at `t = -b`. The class stores
-    the normalising constant as a number, on the log scale, or as a symbolic
-    expression when the prior has free hyperparameters.
+    The core computation evaluates the Liouville--Caputo fractional derivative
+    of the prior moment-generating function (MGF) at ``t = -b``. The
+    normalising constant is stored on the log scale when numeric, or as a
+    SymPy expression when the prior carries free hyperparameters.
 
     Parameters
     ----------
     prior : MGFPrior
-        The prior on `theta`.
-    data : array-like
-        Observations, one-dimensional.
-    likelihood : str, optional
-        Name of the likelihood, a key of `LIKELIHOOD_REGISTRY`.
-    method : str, optional
+        Prior on the positive parameter ``theta``.
+    data : array-like, shape (n,)
+        One-dimensional observations.
+    likelihood : str, default 'poisson'
+        Name of the likelihood, a key of ``LIKELIHOOD_REGISTRY``.
+    method : str, default 'auto'
         Derivative backend, passed to
         :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
-    simplify : bool, optional
+    simplify : bool, default False
         Whether to simplify symbolic expressions.
-    log : bool, optional
-        Whether `evidence` returns `log p(y)` (the default) or `p(y)`. The other
-        methods have a `log` argument of their own.
+    log : bool, default True
+        Whether :meth:`evidence` returns ``log p(y)`` (default) or ``p(y)``.
+        Other posterior methods accept their own ``log`` argument.
+    parameter_scale : float or array-like, default 1.0
+        Known positive multiple of ``theta`` entering each observation's
+        parameter (scalar or shape ``(n,)``). Observation ``i`` has its
+        likelihood evaluated at ``parameter_scale[i] * theta``.
     **kwargs
-        Known parameters of the likelihood, such as `scale` for Poisson, and
-        options of the derivative backend, such as `tol`.
+        Known parameters of the likelihood (such as ``scale`` for Poisson)
+        and options of the derivative backend (such as ``tol``).
 
     Attributes
     ----------
     a : float
-        Order of differentiation. Together with `b` this forms the pair
-        `(a, b)`, which is jointly minimal sufficient for `theta`. In general both are
-        needed. For each built-in likelihood one of them is fixed by the sample size
-        and the known parameters.
+        Order of differentiation. Together with ``b``, the pair ``(a, b)`` is
+        jointly minimal sufficient for ``theta``. For each built-in likelihood
+        one of the two is fixed by the sample size and known parameters.
     b : float
-        Evaluation point, entering as `t = -b`. See `a`.
+        Evaluation point, entering as ``t = -b``. See ``a``.
     log_c : float
-        Log-normalising constant from the likelihood.
+        Log normalising constant from the likelihood.
     log : bool
-        Whether `evidence` returns a logarithm.
+        Whether :meth:`evidence` returns a logarithm.
     log_abs : float or None
-        `log D^a M(-b)`, or `None` if it is symbolic.
+        ``log D^a M(-b)``, or ``None`` when symbolic.
     value : float or None
-        `D^a M(-b)`, or `None` if it is symbolic or `log` is True.
+        ``D^a M(-b)``, or ``None`` when symbolic or when ``log`` is ``True``.
     prior : MGFPrior
         The prior object used.
     method : str
-        Derivative backend method.
+        Derivative backend name.
     simplify : bool
         Whether to simplify symbolic expressions.
     parameter_scale : float or numpy.ndarray
-        Known positive multiple of `theta` that is each observation's own
-        parameter: observation `i` has the likelihood evaluated at
-        `parameter_scale[i] * theta`. A scalar applies to every observation.
-        In a regression this carries the covariates and exposures, for example
-        `E_i * exp(x_i @ beta)` for Poisson counts with a log link. Default 1.
+        Validated positive multiple(s) of ``theta`` for each observation.
 
     Notes
     -----
-    The class supports both symbolic and numeric evaluation, following the
-    **symbol-numeric principle**: the return type of methods depends on
-    whether free symbols remain. Numeric methods are vectorised for array
-    inputs (tuple-vectorisation for `(t, u)` pairs).
+    Supports both symbolic and numeric evaluation under the **symbol-numeric
+    principle**: the return type depends only on whether free symbols remain.
+    Numeric methods are vectorised over array inputs, with tuple-vectorisation
+    over ``(t, u)`` pairs.
 
     Examples
     --------
-    >>> from jumufraktiv.MGFPrior_class import MGFPrior
-    >>> from jumufraktiv.MGFDerivative_class import MGFDerivative
+    >>> from jumufraktiv import MGFDerivative, MGFPrior
     >>> prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
     >>> deriv = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
     >>> print(f"{deriv.evidence():.6f}")               # log marginal likelihood
@@ -594,9 +584,6 @@ class MGFDerivative:
         parameter_scale=1.0,
         **kwargs,
     ):
-        """
-        prior must be a MGFPrior instance.
-        """
         # ----------------------------------------------------
         # PRIOR HANDLING
         # ----------------------------------------------------
@@ -1039,32 +1026,29 @@ class MGFDerivative:
 
     @property
     def is_symbolic(self) -> bool:
-        """
-        Whether the normalising constant is held as a symbolic expression.
+        """Whether the normalising constant at ``t = -b`` is a symbolic expression.
 
-        `True` when free symbols remain — which happens on the `symbolic`
-        backend before an evaluation point is supplied — and `False` when it
-        is a number. This is the flag the symbol-numeric principle turns on:
-        methods that manipulate the derivative algebraically branch on it.
+        ``True`` when free symbols (for example unbound prior hyperparameters)
+        remain after evaluating the derivative at ``t = -b``, and ``False``
+        when the normalising constant is numeric.
         """
         return self._is_symbolic
 
     @property
     def value_numeric(self) -> float:
-        """
-        The normalising constant `D^a M(-b)` as an ordinary (non-log) number.
+        """The normalising constant ``D^a M(-b)`` on the ordinary (non-log) scale.
 
         Returns
         -------
         float
-            `exp(log_abs)`, which overflows to `inf` or underflows to 0 for large
-            data. This is the evidence without the factor `c(y)`.
+            ``exp(log_abs)``, which overflows to ``inf`` or underflows to ``0``
+            for large data. This excludes the likelihood factor ``c(y)``.
 
         Raises
         ------
         ValueError
-            If the normalising constant is symbolic, in which case there is no
-            number to return. Test `is_symbolic` first.
+            If the normalising constant is symbolic. Check :attr:`is_symbolic`
+            first.
         """
         if self._is_symbolic:
             raise ValueError("Result is symbolic")
@@ -1074,13 +1058,13 @@ class MGFDerivative:
 
     @property
     def prior_has_iMGF(self) -> bool:
-        """
-        Whether the prior supplies an incomplete MGF (iMGF).
+        r"""Whether the prior supplies an incomplete MGF (iMGF).
 
-        `post_cdf` needs `M(t, u) = int_{-inf}^{u} e^{tx} p(x) dx`, and
-        `post_quantile`, `post_interval` and `post_sample` are all built on
-        the CDF — so a prior without an iMGF loses four methods at once. The
-        registry priors supply one; a prior built by hand has none.
+        :meth:`post_cdf` requires
+        :math:`M(t, u) = \int_{-\infty}^{u} e^{tx} p(x)\,dx`, and
+        :meth:`post_quantile`, :meth:`post_interval`, and
+        :meth:`post_sample` build on it. Built-in registry priors supply an
+        incomplete MGF; hand-built priors do not.
         """
         return self.prior.has_iMGF()
 
@@ -1088,44 +1072,37 @@ class MGFDerivative:
     # EVIDENCE
     # ========================================================
     def evidence(self):
-        """
-        Return the marginal likelihood (evidence) of the model.
+        """Return the marginal likelihood (evidence) of the model.
 
         The marginal likelihood is the normalising constant of the posterior
-        distribution, i.e., p(y) = ∫ p(y|θ) p(θ) dθ.
+        distribution, :math:`p(y) = \\int p(y \\mid \\theta)\\, p(\\theta)\\, d\\theta`.
 
         Returns
         -------
         sympy.Expr or float
-            `log p(y)` when `self.log` is True and `p(y)` when it is False. A
-            symbolic posterior returns a SymPy expression for `p(y)` itself,
-            whatever `self.log` is.
+            ``log p(y)`` when ``self.log`` is ``True`` and ``p(y)`` when
+            ``self.log`` is ``False``. A symbolic posterior returns a SymPy
+            expression for ``p(y)`` itself regardless of ``self.log``.
 
         Raises
         ------
         ValueError
-            At construction, if the derivative at `t = -b` came out negative or
-            not finite.
+            At construction, if the derivative at ``t = -b`` is negative or
+            non-finite.
 
         Notes
         -----
-        The evidence is computed as::
+        The evidence is computed as
 
-            evidence = c_func() * D^a M(t) |_{t=-b}
+        .. math::
 
-        where `c_func` is the sampling distribution's normalising constant.
+           p(y) = c(y)\\, \\mathrm{D}^{a} M(t)\\big|_{t=-b},
 
-        No sign accompanies the logarithm, because the evidence cannot be
-        negative: `p(y) = c(y) D^a M(-b)`, `c(y) > 0`, and
-        `D^a M(t) = E[Theta^a e^{t Theta}] > 0` because `Theta` is positive.
-        A negative value therefore means the computation
-        failed rather than that the quantity is signed, and the constructor
-        rejects it outright rather than returning a flag for the caller to
-        notice.
-
-        `post_central_moment` is the one method here that does return
-        `(log_abs, sign)`, because an odd central moment genuinely can be
-        negative.
+        where ``c(y)`` is the likelihood normalising constant. No sign
+        accompanies the logarithm because ``c(y) > 0`` and
+        :math:`\\mathrm{D}^a M(t) = E[\\Theta^a e^{t\\Theta}] > 0` for positive
+        :math:`\\Theta`. Only :meth:`post_central_moment` returns a
+        ``(log_abs, sign)`` pair, because odd central moments can be negative.
 
         Examples
         --------
@@ -1201,48 +1178,42 @@ class MGFDerivative:
     # ========================================================
 
     def post_density(self, theta_val=None, log=True):
-        """
-        Compute the posterior density (or log-density) at given θ.
+        """Compute the posterior density (or log-density) at ``theta_val``.
 
-        This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain, not on the path taken.
-
-        - If `theta_val` is a SymPy symbol (canonically
-          :data:`jumufraktiv.symbols.theta`) or an expression containing one, or
-          if the prior has free hyperparameters, a symbolic expression is
-          returned.
-
-        - If `theta_val` is numeric (scalar or array), the expression is evaluated
-          numerically, respecting vectorisation.
+        Respects the **symbol-numeric principle**: if ``theta_val`` carries
+        free symbols (canonically :data:`jumufraktiv.symbols.theta`) or the
+        prior has free hyperparameters, a SymPy expression is returned;
+        otherwise a numeric scalar or array is returned.
 
         Parameters
         ----------
-        theta_val : scalar, array-like, or sympy Symbol, optional
-            Evaluation point(s). If array-like, must be convertible to a NumPy array.
-            The density is 0 outside `(0, inf)`. NaN is refused.
-            If a SymPy Symbol, the canonical symbol :data:`jumufraktiv.symbols.theta`
-            is typically used.
-        log : bool, optional
-            If True, return the log-density; otherwise the ordinary density.
+        theta_val : scalar, array-like, or sympy.Expr, optional
+            Evaluation point(s). The density is zero outside ``(0, inf)``.
+            ``NaN`` is refused. For symbolic output, pass
+            :data:`jumufraktiv.symbols.theta` or leave as ``None`` when the
+            derivative is symbolic.
+        log : bool, default True
+            If ``True``, return the log-density; otherwise the ordinary
+            density.
 
         Returns
         -------
-        scalar, np.ndarray, or sympy.Expr
-            - Scalar float for scalar numeric input.
-            - NumPy array for array-like input.
-            - SymPy expression if symbolic evaluation is requested or free
-              symbols remain.
+        float, numpy.ndarray, or sympy.Expr
+            Scalar float for scalar numeric input, array matching the shape of
+            ``theta_val`` for array-like input, or SymPy expression when free
+            symbols remain.
 
         Notes
         -----
-        The posterior density is computed as::
+        The posterior density is
 
-            p(θ | y) = p(θ) * θ^a * exp(-b θ) / D^a M(t) |_{t=-b}
+        .. math::
 
-        where `D^a M` is the fractional derivative of the prior MGF.
+           p(\\theta \\mid y) = \\frac{p(\\theta)\\,\\theta^a e^{-b\\theta}}
+                                    {\\mathrm{D}^a M(t)\\big|_{t=-b}}.
 
-        With free hyperparameters, a scalar `theta_val` gives an expression and
-        an array raises.
+        With free hyperparameters, a scalar ``theta_val`` returns an
+        expression and an array raises ``RuntimeError``.
 
         Examples
         --------
@@ -1338,61 +1309,52 @@ class MGFDerivative:
     # POSTERIOR CUMULATIVE DENSITY
     # ========================================================
     def post_cdf(self, u_val=None, log=True):
-        """
-        Compute the posterior CDF F(Θ ≤ u | y) (or log-CDF) at threshold(s) u.
+        """Compute the posterior CDF :math:`F(\\Theta \\le u \\mid y)` (or log-CDF).
 
-        This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain.
-
-        - If `u_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.u`)
-          or an expression containing one, a symbolic expression is returned.
-          This needs a closed form of the incomplete-MGF derivative, so some
-          priors refuse a fractional order.
-
-        - If `u_val` is numeric (scalar or array), the CDF is evaluated numerically,
-          supporting tuple-vectorisation: the evaluation point is the pair `(t, u)`,
-          where `t = -self.b` is fixed and `u` is broadcast to match the input.
+        Respects the **symbol-numeric principle**: passing a symbolic
+        ``u_val`` (canonically :data:`jumufraktiv.symbols.u`) or using free
+        hyperparameters returns a SymPy expression, which requires a closed
+        form of the incomplete-MGF derivative. For numeric inputs, ``t = -b``
+        is held fixed and ``u_val`` is evaluated as a single batch.
 
         Parameters
         ----------
-        u_val : scalar, array-like, or sympy Symbol, optional
-            Upper limit(s) for the CDF. If array-like, returns an array of CDFs.
-            The CDF is 0 at and below 0. NaN is refused.
-            If a SymPy symbol, the canonical symbol :data:`jumufraktiv.symbols.u`
-            is typically used.
-        log : bool, optional
-            If True, return the log-CDF; otherwise the ordinary CDF.
+        u_val : scalar, array-like, or sympy.Expr, optional
+            Upper limit(s) for the CDF. The CDF is zero at and below the start
+            of the support. ``NaN`` is refused.
+        log : bool, default True
+            If ``True``, return the log-CDF; otherwise the ordinary CDF.
 
         Returns
         -------
-        scalar, np.ndarray, or sympy.Expr
-            - Scalar float for scalar numeric input.
-            - NumPy array for array-like input.
-            - SymPy expression if symbolic evaluation is requested or free
-              symbols remain.
+        float, numpy.ndarray, or sympy.Expr
+            Scalar float for scalar numeric input, array matching the shape of
+            ``u_val`` for array-like input, or SymPy expression when free
+            symbols remain.
 
         Raises
         ------
         RuntimeError
-            If the prior does not support the incomplete MGF (iMGF) or if the
-            CDF comes out negative or above 1 (indicating a numerical issue).
+            If the prior does not provide an incomplete MGF (iMGF), or if the
+            CDF evaluates as negative or greater than 1.
         ValueError
-            If `u_val` contains NaN, or if hyperparameters are still free.
+            If ``u_val`` contains ``NaN``, is ``None`` for a numeric posterior,
+            or leaves free hyperparameters unresolved.
 
         Notes
         -----
-        The posterior CDF is computed as::
+        The posterior CDF is
 
-            F(u | y) = D^a M_inc(t; u) / D^a M(t) |_{t=-b}
+        .. math::
 
-        where `M_inc` is the incomplete MGF of the prior.
+           F(u \\mid y) = \\frac{\\mathrm{D}^a M_{\\mathrm{inc}}(t; u)}
+                               {\\mathrm{D}^a M(t)}\\Big|_{t=-b},
 
-        With `method='auto'` the numerator is an integral of a positive function,
-        and the log-CDF is accurate far into the lower tail. An explicit
-        `'symbolic'`, `'bell'` or `'jax'` differentiates `M_inc`, whose terms
-        cancel there. For the Gamma(8, 6) posterior of the examples the log-CDF
-        from `'symbolic'` is off by 1e-8 at `u = 0.05`, by 8e-5 at `u = 0.01` and
-        by 19 at `u = 1e-4`. Use `'auto'` for the lower tail.
+        where :math:`M_{\\mathrm{inc}}` is the prior's incomplete MGF. With
+        ``method='auto'`` the numerator is integrated from a positive density
+        and stays accurate deep in the lower tail. Explicit ``'symbolic'``,
+        ``'bell'``, or ``'jax'`` differentiate :math:`M_{\\mathrm{inc}}`, which
+        can cancel severely in the lower tail.
 
         Examples
         --------
@@ -1555,92 +1517,75 @@ class MGFDerivative:
     def post_predictive(
         self, new_data, log=True, individual=True, parameter_scale=None, **kwargs
     ):
-        """
-        Compute the posterior predictive density (or log-density) for new data.
+        r"""Compute the posterior predictive density (or log-density) for new data.
 
-        This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain. Symbols may come
-        from the prior's hyperparameters, which give a symbolic expression for
-        the predictive density, but not from `new_data` itself -- see Raises.
-
-        The `individual` flag controls the aggregation:
-
-        - `individual=True` (default): returns a density for each element of `new_data`
-          (array or scalar).
-
-        - `individual=False`: returns the joint density of all the new
-          observations as a scalar. This is not the product of the individual
-          densities, because the observations share the unknown parameter.
+        Respects the **symbol-numeric principle**: free hyperparameters in the
+        prior yield symbolic expressions, while ``new_data`` itself must be
+        numeric (see Raises).
 
         Parameters
         ----------
         new_data : scalar or array-like
-            New observation(s), numeric. If array-like, each element is treated
-            separately.
-        log : bool, optional
-            If True, return log-density; otherwise ordinary density.
-        individual : bool, optional
-            If True (default), return the density of each new data point.
-            If False, return the joint density of all of them.
+            New numeric observation(s).
+        log : bool, default True
+            If ``True``, return the log predictive density; otherwise the
+            ordinary density.
+        individual : bool, default True
+            If ``True``, return a predictive density for each element of
+            ``new_data``. If ``False``, return the joint predictive density of
+            all new observations together (not the product of marginals, since
+            they share the latent parameter).
         parameter_scale : float or array-like, optional
-            Multiple of `theta` that is each new observation's parameter, a
-            scalar or one value per element of `new_data`. Defaults to the
-            posterior's own scale when that is a scalar, and is required when
-            the posterior was built with one scale per observation.
-        **kwargs : additional arguments passed to the likelihood's
-            `ready_func` or `each_func`.
-            For example, `scale` for Poisson or `shape` for Gamma. Those not
-            given here keep the values used at construction. A parameter that
-            was given there as one value per observation must be given again.
+            Positive multiple of ``theta`` for each new observation (scalar or
+            one entry per element of ``new_data``). Defaults to the posterior's
+            scale when that is a scalar, and is required when the posterior was
+            built with an array of scales.
+        **kwargs
+            Additional known parameters forwarded to the likelihood (for
+            example ``scale`` for Poisson or ``shape`` for Gamma). Omitted
+            parameters reuse the values stored at construction unless those
+            were given as one value per observation, in which case new values
+            must be passed.
 
         Returns
         -------
-        scalar, np.ndarray, or sympy.Expr
-            - If `new_data` is a scalar, or `individual` is False: a Python
-              float, or a SymPy expression when the prior has free
-              hyperparameters.
-
-            - If `new_data` is array-like and `individual` is True: a NumPy
-              array of the same length, or a list of expressions in the
-              symbolic case.
+        float, numpy.ndarray, sympy.Expr, or list of sympy.Expr
+            Scalar float (or SymPy expression) when ``new_data`` is scalar,
+            ``individual=False``, or a length-1 array/list. Otherwise a 1-D
+            NumPy array of length ``len(new_data)``, or a list of SymPy
+            expressions when hyperparameters remain free.
 
         Raises
         ------
         NotImplementedError
-            If `new_data` is a `sympy.Symbol`. The predictive density
-            differentiates the posterior MGF `a(y_new)` times, so a symbolic
-            observation gives a symbolic differentiation order, which SymPy
-            cannot use. This is an (undesired) property of the construction
-            rather than a gap in one backend, so no `method` avoids it.
+            If ``new_data`` is a :class:`sympy.Symbol`, because a symbolic
+            observation produces a symbolic derivative order.
         ValueError
-            If a known parameter was given at construction as one value per
-            observation and is not given again.
+            If a known parameter or ``parameter_scale`` was given as an array
+            at construction and is not supplied for the new data, or if array
+            lengths do not match ``new_data``.
         RuntimeError
-            If a density comes out negative or undefined, which is a numerical
-            failure of the chosen `method`.
-        ValueError
-            If the posterior was built with one `parameter_scale` per
-            observation and none is given for the new data.
+            If a predictive density evaluates as negative or undefined.
 
         Notes
         -----
-        The posterior predictive density for a single new observation is::
+        For a new observation :math:`y_{\mathrm{new}}`, the predictive density is
 
-            p(y_new | y) = c(y_new) * D^{a(y_new)} M_{post}(t) |_{t = -b(y_new)}
+        .. math::
 
-        where `M_{post}` is the posterior MGF, and `c`, `a`, `b` are the likelihood
-        statistics. It is computed from the prior's MGF, as::
+           p(y_{\mathrm{new}} \mid y)
+               = c(y_{\mathrm{new}})\,
+                 \frac{\mathrm{D}^{a + a(y_{\mathrm{new}})}
+                       M(-b - b(y_{\mathrm{new}}))}
+                      {\mathrm{D}^{a} M(-b)}.
 
-            c(y_new) * D^{a + a(y_new)} M(-b - b(y_new)) / D^a M(-b)
+        The combined order ``a + a(y_new)`` can be an integer even when ``a``
+        is fractional. For ``method='scipy'`` and ``method='mpmath'``, integer
+        combined orders are routed through ``integer_method``.
 
-        The order ``a + a(y_new)`` can be an integer where `a` is not. The
-        `'scipy'` and `'mpmath'` methods take fractional orders only, so such an
-        observation is evaluated with `integer_method`.
-
-        With a symbolic posterior and `individual=True`, an array `new_data` is
-        evaluated one element at a time -- a full symbolic derivative per
-        observation, so the cost grows linearly with the array. The numeric
-        path evaluates all points in a single batched call.
+        On a numeric posterior, array ``new_data`` is evaluated in a single
+        batch; on a symbolic posterior with ``individual=True``, elements are
+        evaluated one at a time.
 
         Examples
         --------
@@ -1783,57 +1728,51 @@ class MGFDerivative:
     # POSTERIOR MGF
     # ========================================================
     def post_mgf(self, r_val, log=True):
-        """
-        Compute the posterior moment-generating function (MGF) at given r.
+        """Compute the posterior moment-generating function (MGF) at ``r_val``.
 
-        This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain.
-
-        - If `r_val` is a SymPy symbol (canonically :data:`jumufraktiv.symbols.r`)
-          or an expression containing one, or if the prior has free
-          hyperparameters, a symbolic expression is returned. The first needs a
-          posterior whose derivative was built symbolically, which means an
-          integer order `a` or `method='symbolic'`.
-
-        - If `r_val` is numeric (scalar or array), the MGF is evaluated numerically,
-          supporting vectorisation. The evaluation point is `r` (complete MGF only).
+        Respects the **symbol-numeric principle**: passing a SymPy symbol
+        (canonically :data:`jumufraktiv.symbols.r`) or using free
+        hyperparameters returns a SymPy expression when the posterior derivative
+        is symbolic. Numeric inputs are evaluated as a vectorised batch.
 
         Parameters
         ----------
-        r_val : scalar, array-like, or sympy.Symbol
-            Evaluation point(s). If array-like, must be convertible to a NumPy array.
-            If a SymPy symbol, the canonical symbol :data:`jumufraktiv.symbols.r`
-            is typically used.
-        log : bool, optional
-            If True, return the log-MGF; otherwise the ordinary MGF.
+        r_val : scalar, array-like, sympy.Expr, or None
+            Evaluation point(s) for the posterior MGF. Passing ``None`` returns
+            a symbolic expression in ``r`` when the posterior derivative is
+            symbolic, and raises ``ValueError`` otherwise.
+        log : bool, default True
+            If ``True``, return the log-MGF; otherwise the ordinary MGF.
 
         Returns
         -------
-        scalar, np.ndarray, or sympy.Expr
-            - Scalar float for scalar numeric input.
-            - NumPy array for array-like input.
-            - SymPy expression if symbolic evaluation is requested or free
-              symbols remain.
+        float, numpy.ndarray, or sympy.Expr
+            Scalar float for scalar numeric input (and for a length-1 array/list
+            when the posterior derivative is symbolic), array matching the shape
+            of ``r_val`` for other array-like inputs, or SymPy expression when
+            free symbols remain or ``r_val`` is ``None``.
 
         Raises
         ------
         ValueError
-            If the MGF does not exist at some `r_val`, or `r_val` contains NaN.
+            If ``r_val`` is ``None`` on a numeric posterior, contains ``NaN``,
+            or lies outside the MGF's domain of convergence.
         NotImplementedError
-            If `r_val` is symbolic and the posterior has no symbolic derivative.
+            If ``r_val`` is symbolic and the posterior has no symbolic
+            derivative.
         RuntimeError
-            If `r_val` is an array and hyperparameters are still free.
+            If ``r_val`` is an array while hyperparameters remain free.
 
         Notes
         -----
-        The posterior MGF is the same derivative of the prior MGF evaluated at
-        two points, and divided::
+        The posterior MGF is the ratio
 
-            M_post(r) = D^a M(r - b) / D^a M(-b)
+        .. math::
 
-        where `D^a M` is the fractional derivative of the prior MGF, `a` and
-        `b` are the likelihood statistics, and the denominator is the evidence
-        up to `c(y)`. Setting `r = 0` gives 1, as it must.
+           M_{\\mathrm{post}}(r) = \\frac{\\mathrm{D}^a M(r - b)}
+                                         {\\mathrm{D}^a M(-b)},
+
+        which equals ``1`` at ``r = 0``.
 
         Examples
         --------
@@ -1943,48 +1882,45 @@ class MGFDerivative:
     # POSTERIOR RAW MOMENT
     # ========================================================
     def post_raw_moment(self, q, numerator_method="auto", log=True):
-        """
-        Compute the posterior raw moment of order q.
+        """Compute the posterior raw moment of order ``q``.
 
-        This method respects the **symbol-numeric principle**: the return type
-        depends only on whether unresolved symbols remain. A prior with free
-        hyperparameters gives a symbolic expression, or a list of expressions for
-        an array `q`. The order itself must be numeric.
-
-        A warning is emitted for orders above 4, which can be slow when the
-        prior's MGF is differentiated.
+        Respects the **symbol-numeric principle**: free hyperparameters produce
+        a SymPy expression (or a list of expressions for array ``q``). The
+        order ``q`` itself must be numeric. Emits a ``RuntimeWarning`` for
+        orders above 4.
 
         Parameters
         ----------
         q : scalar or array-like
-            Moment order(s), integer or fractional, with `a + q >= 0`. If
-            array-like, returns an array of results.
-        numerator_method : str, optional
-            Method for derivative computation (passed to `mgfDerivative`).
-        log : bool, optional
-            If True, return the log-moment; otherwise the ordinary moment.
+            Moment order(s), integer or fractional, satisfying ``a + q >= 0``.
+        numerator_method : str, default 'auto'
+            Backend passed to
+            :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+        log : bool, default True
+            If ``True``, return the log-moment; otherwise the ordinary moment.
 
         Returns
         -------
-        scalar, np.ndarray, or sympy.Expr
-            - Scalar float for scalar numeric input.
-            - NumPy array for array-like input.
-            - SymPy expression, or a list of them, if hyperparameters are free.
+        float, numpy.ndarray, sympy.Expr, or list of sympy.Expr
+            Scalar float for scalar numeric input, array matching the shape of
+            ``q`` for array-like input, or SymPy expression(s) if
+            hyperparameters remain free.
 
         Raises
         ------
         NotImplementedError
-            If `q` contains free symbols.
+            If ``q`` contains free symbols.
         ValueError
-            If `q` contains NaN, or the moment does not exist.
+            If ``q`` contains ``NaN`` or the moment does not exist.
 
         Notes
         -----
-        The posterior moment is computed as::
+        The posterior raw moment is
 
-            E[Θ^q | y] = D^{a+q} M(t) / D^a M(t) |_{t=-b}
+        .. math::
 
-        where `D^a M` is the fractional derivative of the prior MGF.
+           \\mathbb{E}[\\Theta^q \\mid y]
+               = \\frac{\\mathrm{D}^{a+q} M(t)}{\\mathrm{D}^{a} M(t)}\\Big|_{t=-b}.
 
         Examples
         --------
@@ -2087,64 +2023,56 @@ class MGFDerivative:
     # POSTERIOR CENTRAL MOMENT
     # ========================================================
     def post_central_moment(self, order=None, log=True, numerator_method="auto"):
-        """
-        Compute central moments of the posterior distribution.
+        """Compute central moments of the posterior distribution.
 
-        Supported orders are 1, 2 (the variance), 3 (unnormalised skewness) and
-        4 (unnormalised kurtosis). Order 1 is `E[Theta - E[Theta]]`, which is
-        zero by construction: it returns `0`, or `(-inf, +1)` under `log=True`.
-        For the posterior mean, ask `post_raw_moment(1)`.
-
-        The method respects the **symbol-numeric principle**: if the raw moments
-        are symbolic, the central moment will be a SymPy expression; otherwise
-        it is numeric.
+        Supported orders are 1, 2 (variance), 3 (unnormalised skewness), and
+        4 (unnormalised kurtosis). Order 1 is
+        :math:`\\mathbb{E}[\\Theta - \\mathbb{E}[\\Theta]] = 0`, returning
+        ``0`` (or ``(-inf, 1)`` when ``log=True``); call
+        :meth:`post_raw_moment` with ``q=1`` for the posterior mean.
 
         Parameters
         ----------
-        order : int or list of ints, optional
-            Central moment order(s). If `None` (default), computes all four
-            moments (1, 2, 3, 4). If an integer, returns a single result.
-            If a list, returns a dictionary mapping each order to its result.
-            Whole numbers of any numeric type are accepted.
-        log : bool, optional
-            If True, return `(log_abs, sign)` for each central moment, where
-            `log_abs` is `log(|central moment|)` and `sign` is ±1.
-            If False, return the ordinary central moment (float or sympy.Expr).
-        numerator_method : str, optional
-            `'auto'` (default) or `'expectation'` integrates the central moment
-            against the posterior density. Any other method is passed to
-            `post_raw_moment`, and the central moment is formed from the raw
+        order : int or sequence of int, optional
+            Central moment order(s). If ``None`` (default), computes orders 1
+            through 4 and returns a dict. If a single integer, returns a single
+            result.
+        log : bool, default True
+            If ``True``, return ``(log_abs, sign)`` where ``log_abs`` is
+            ``log(|moment|)`` and ``sign`` is ``+1`` or ``-1``. If ``False``,
+            return the ordinary central moment.
+        numerator_method : str, default 'auto'
+            ``'auto'`` or ``'expectation'`` integrates the central moment
+            directly against the posterior density. Any other backend is passed
+            to :meth:`post_raw_moment`, and central moments are formed from raw
             moments.
 
         Returns
         -------
-        If `order` is an integer:
-            - If `log=True`: a tuple `(log_abs, sign)`.
-            - If `log=False`: a float or `sympy.Expr`.
-        If `order` is `None` or a list:
-            - A dictionary `{order: result}` where each result is as above.
+        tuple, float, sympy.Expr, or dict
+            For a scalar ``order``, returns ``(log_abs, sign)`` when
+            ``log=True`` or a float (or SymPy expression) when ``log=False``.
+            For ``order=None`` or a sequence, returns a dict mapping each
+            requested order to its result.
 
         Raises
         ------
         ValueError
-            If an order is not supported, or if rounding or the cancellation
-            leaves too few digits to report.
+            If an order is outside ``{1, 2, 3, 4}``, or if rounding or
+            cancellation leaves too few significant digits.
 
         Notes
         -----
-        The central moment of order `k` is the integral::
+        The central moment of order :math:`k` is
 
-            μ_k = ∫ (θ - μ_1)^k p(θ | y) dθ
+        .. math::
 
-        With an explicit `numerator_method`, with free hyperparameters, or at
-        `b = 0` with a heavy-tailed prior, it is computed using the binomial
-        expansion::
+           \\mu_k = \\int (\\theta - \\mu_1)^k\\, p(\\theta \\mid y)\\, d\\theta.
 
-            μ_k = Σ_{j=0}^k C(k, j) * μ'_j * (-μ_1)^{k-j}
-
-        where `μ'_j` are the raw moments. The terms of that sum cancel when the
-        posterior is narrow compared with its mean, by a factor of about `a` for
-        the variance and `a^2` for orders 3 and 4.
+        With an explicit ``numerator_method``, free hyperparameters, or
+        ``b = 0`` with a heavy-tailed prior, it is computed via the binomial
+        expansion in raw moments, which can cancel when the posterior is narrow
+        relative to its mean.
 
         Examples
         --------
@@ -2266,78 +2194,66 @@ class MGFDerivative:
         rel_tol: float = 1e-8,
         **kwargs,
     ) -> np.ndarray | float:
-        """
-        Compute quantiles (inverse CDF) for given probabilities.
+        """Compute quantiles (inverse CDF) for given probabilities.
 
-        This method numerically inverts the posterior CDF `F(u) = p` using
-        vectorised root-finding on the log scale. It supports both scalar and array
-        inputs for `p`, and automatically finds a bracketing interval if not
-        supplied.
+        Numerically inverts the posterior CDF ``F(u) = p`` on the log scale
+        using vectorised root-finding. Supports scalar and array inputs and
+        builds a narrow bracket from the tabulated posterior density when none
+        is supplied.
 
         Parameters
         ----------
         p : float or array-like
-            Probabilities (must be strictly between 0 and 1). If array-like,
-            returns quantiles of the same shape.
-        root_method : str, optional
-            Root-finding method passed to `solve_root`:
+            Probabilities strictly between 0 and 1.
+        root_method : str, default 'auto'
+            Root-finding method passed to
+            :func:`~jumufraktiv.root_finding.solve_root`:
 
-            - `"auto"` (default) and `"bisectioned-newton-np"`: Newton steps kept
-              inside a bracket.
-            - `"bisection-np"`: bisection.
-            - `"newton-np"`: Newton steps without a bracket.
+            - ``"auto"`` (default) and ``"bisectioned-newton-np"``: safeguarded
+              Newton steps inside a bracket.
+            - ``"bisection-np"``: bisection.
+            - ``"newton-np"``: pure Newton steps without a bracket.
 
-            The JAX methods of `solve_root` are refused, because they cannot trace
-            the posterior CDF, which is NumPy code.
-        lower, upper : array-like, optional
-            Search interval bounds. Either may be given alone. By default the
-            bracket is a narrow one around the quantile of a table of the
-            posterior density.
-        x0 : array-like, optional
-            Initial guess for Newton-based methods. If `None`, uses the quantile
-            of that table.
-        maxiter : int, optional
+            JAX methods are refused because they cannot trace the NumPy CDF.
+        lower, upper : float or array-like, optional
+            Search interval bounds. Either may be given alone; omitted bounds
+            come from the posterior density table.
+        x0 : float or array-like, optional
+            Initial guess for Newton-based methods. Defaults to the quantile of
+            the posterior density table.
+        maxiter : int, default 100
             Maximum number of root-finding iterations.
-        tol : float, optional
-            Tolerance on the logarithm of the tail probability, which is `p` up to
-            the median and `1 - p` above it. The default asks for the
-            smaller of `p` and `1 - p` to a relative accuracy of 1e-8.
-        rel_tol : float, optional
-            Relative tolerance for change in `x` (Newton methods only).
-        **kwargs : additional keyword arguments passed to `solve_root`.
+        tol : float, default 1e-8
+            Tolerance on the logarithm of the smaller tail probability
+            (``p`` below the median and ``1 - p`` above it).
+        rel_tol : float, default 1e-8
+            Relative step tolerance for Newton methods.
+        **kwargs
+            Additional keyword arguments passed to
+            :func:`~jumufraktiv.root_finding.solve_root`.
 
         Returns
         -------
-        scalar or np.ndarray
-            Quantiles such that `CDF(quantile) = p`. The shape matches `p`.
+        float or numpy.ndarray
+            Quantiles satisfying ``F(q) = p``, matching the shape of ``p`` (a
+            Python float when ``p`` is scalar).
 
         Raises
         ------
         ValueError
-            If a probability is not strictly between 0 and 1, if hyperparameters are
-            still free, if `root_method` is a JAX method, or if a bracket does not
-            contain the quantile. With the default bracket the last of these means
-            that the CDF from the posterior's `method` disagrees with the
-            posterior density, or that the quantile is outside the range of
-            float64.
+            If any probability is outside ``(0, 1)``, if hyperparameters remain
+            free, if ``root_method`` is a JAX method, or if the bracket does
+            not contain the quantile.
         RuntimeError
-            If the iteration does not converge within `maxiter`, or the prior has
-            no incomplete MGF.
+            If root-finding does not converge within ``maxiter``, or if the
+            prior has no incomplete MGF.
 
         Notes
         -----
-
-        - This method is purely numeric and does not support symbolic evaluation.
-        - The CDF and density functions are called on arrays, so the computation
-          is fully vectorised over the elements of `p`.
-
-        - Below the median it solves `log F(x) = log p`, and above it
-          `log(1 - F(x)) = log(1 - p)`, so both tails keep their accuracy. Where
-          `1 - F(x)` is below 1e-4 it is integrated from the density, because the
-          subtraction loses digits.
-
-        - The CDF is `post_cdf`, computed by the posterior's `method`. See the
-          Notes there on the lower tail with an explicit method.
+        This method is numeric only. Below the median it solves
+        ``log F(x) = log p``, and above it ``log(1 - F(x)) = log(1 - p)`` so
+        both tails retain accuracy. Where ``1 - F(x) < 1e-4``, the upper tail
+        is integrated directly from the posterior density.
 
         Examples
         --------
@@ -2468,44 +2384,38 @@ class MGFDerivative:
         rng=None,
         **kwargs,
     ) -> np.ndarray:
-        """
-        Generate posterior samples using inverse transform sampling.
+        """Generate posterior samples using inverse transform sampling.
 
-        This method draws samples from the posterior distribution by applying
-        the inverse CDF (`post_quantile`) to uniform random numbers. It is
-        vectorised, and its cost is one or two evaluations of `post_cdf` per draw.
+        Applies :meth:`post_quantile` to uniform random variates in ``(0, 1)``.
+        Evaluation is vectorised across all draws.
 
         Parameters
         ----------
         n : int, optional
-            Number of samples to generate. Ignored if `u` is provided.
+            Number of samples to draw. Ignored if ``u`` is provided.
         u : array-like, optional
-            Uniform random numbers in (0, 1). If provided, `n` is ignored.
-            These are used as the probabilities for `post_quantile`.
-        root_method : str, optional
-            Root-finding method passed to `post_quantile`, which lists the
-            options.
+            Uniform variates in ``(0, 1)`` used directly as quantile
+            probabilities. When given, ``n`` and ``rng`` are ignored.
+        root_method : str, default 'auto'
+            Root-finding method passed to :meth:`post_quantile`.
         rng : numpy.random.Generator, int, or None, optional
-            Source of the uniform variates when `u` is not supplied. Pass a
-            `Generator` or an integer seed for a reproducible draw; `None`
-            (the default) draws fresh entropy. Ignored when `u` is given,
-            since then the caller supplies the randomness.
-        **kwargs : additional keyword arguments passed to `post_quantile`
-            (e.g., `maxiter`, `tol`, `lower`, `upper`).
+            Source of uniform variates when ``u`` is omitted. Pass a
+            ``Generator`` or integer seed for reproducibility; ``None`` uses
+            fresh entropy.
+        **kwargs
+            Additional keyword arguments forwarded to :meth:`post_quantile`
+            (for example ``maxiter``, ``tol``, ``lower``, ``upper``).
 
         Returns
         -------
-        np.ndarray
-            Samples from the posterior distribution. The shape is `(n,)` if
-            `n` is provided, or the shape of `u` if `u` is provided.
+        numpy.ndarray
+            Posterior draws with shape ``(n,)`` when ``n`` is given, or the
+            shape of ``u`` when ``u`` is supplied.
 
         Notes
         -----
-        The method uses the inverse transform::
-
-            X = F^{-1}(U), where U ~ Uniform(0, 1).
-
-        This is exact up to the numerical accuracy of the quantile computation.
+        Uses :math:`X = F^{-1}(U)` with :math:`U \\sim \\mathrm{Uniform}(0, 1)`,
+        exact up to the numerical accuracy of :meth:`post_quantile`.
 
         Examples
         --------
@@ -2557,44 +2467,42 @@ class MGFDerivative:
     def post_interval(
         self, level: float | np.ndarray = 0.95, root_method: str = "auto", **kwargs
     ) -> tuple | np.ndarray:
-        """
-        Compute central (equal-tailed) credible intervals for the posterior.
+        """Compute central (equal-tailed) credible intervals for the posterior.
 
-        For a given credible level `α`, the interval is defined as::
-
-            [F^{-1}( (1-α)/2 ),  F^{-1}( (1+α)/2 ) ]
-
-        where `F` is the posterior CDF. This gives the central interval that
-        contains the middle `α` fraction of the posterior mass.
+        For a credible level :math:`\\alpha \\in (0, 1)`, returns
+        :math:`[F^{-1}((1-\\alpha)/2),\\, F^{-1}((1+\\alpha)/2)]`, leaving equal
+        probability mass in each tail.
 
         Parameters
         ----------
-        level : float or array-like, optional (default 0.95)
-            Credible level(s). Must be in (0, 1). If array-like, must be
-            one-dimensional, and returns intervals for each level.
-        root_method : str, optional
-            Root-finding method passed to `post_quantile`, which lists the
-            options.
-        **kwargs : additional keyword arguments passed to `post_quantile`
-            (e.g., `maxiter`, `tol`, `lower`, `upper`).
+        level : float or array-like, default 0.95
+            Credible level(s) strictly in ``(0, 1)``. Array inputs must be
+            one-dimensional.
+        root_method : str, default 'auto'
+            Root-finding method passed to :meth:`post_quantile`.
+        **kwargs
+            Additional keyword arguments forwarded to :meth:`post_quantile`
+            (for example ``maxiter``, ``tol``, ``lower``, ``upper``).
 
         Returns
         -------
-        If `level` is scalar::
+        tuple of (float, float) or numpy.ndarray
+            ``(lower, upper)`` as Python floats when ``level`` is scalar, or an
+            array of shape ``(len(level), 2)`` where each row is
+            ``[lower, upper]`` when ``level`` is 1-D.
 
-            tuple (lower, upper) where both are Python floats.
-
-        If `level` is array-like:
-            np.ndarray of shape `(len(level), 2)` where each row is `[lower, upper]`.
+        Raises
+        ------
+        ValueError
+            If ``level`` is not a scalar or 1-D array, or if any entry lies
+            outside ``(0, 1)``.
+        RuntimeError
+            If the prior does not support an incomplete MGF.
 
         Notes
         -----
-
-        - The method is fully vectorised: quantiles for all levels are computed
-          in a single call to `post_quantile`.
-
-        - The intervals are "equal-tailed", meaning the same probability mass
-          is left in each tail.
+        All endpoint quantiles are evaluated in a single vectorised call to
+        :meth:`post_quantile`.
 
         Examples
         --------
@@ -2650,37 +2558,29 @@ class MGFDerivative:
     # SEQUENTIAL UPDATING
     # ========================================================
     def to_prior_object(self):
-        """
-        Convert the current posterior distribution into a prior object.
-
-        This method constructs a :class:`MGFPrior` object that can be used
-        as a prior in a subsequent sequential update.
+        r"""Convert the posterior distribution into an :class:`~jumufraktiv.MGFPrior`.
 
         Returns
         -------
         MGFPrior
-            A prior object representing the posterior distribution.
+            A compiled prior object representing the current posterior, usable
+            in subsequent sequential updates.
 
         Notes
         -----
-
-        - The posterior density is ``p(θ) θ^a exp(-b θ) / D^a M(-b)``. For a
-          numeric posterior the new prior evaluates it in log space from the
-          original prior's log density, over any number of updates.
-
-        - The new prior carries symbolic forms, in the canonical symbols `t` and
-          `theta`, when the posterior derivative is symbolic
-          (`self._deriv_is_symbolic is True`). They are built when first read.
-          Without them only `method='auto'` and `method='expectation'` can use
-          the new prior.
-
-        - The new prior has an incomplete MGF, and with it `post_cdf`,
-          `post_quantile`, `post_interval` and `post_sample`, when the original
-          prior has one and the posterior is numeric. A posterior with free
-          hyperparameters gives a prior without one.
-
-        - `mgf_finite_below` moves up by `b`. All moments are finite once
-          ``b > 0``; at ``b = 0`` `max_finite_moment` falls by `a`.
+        - The posterior density is
+          :math:`p(\theta)\,\theta^a e^{-b\theta} / \mathrm{D}^a M(-b)`. For a
+          numeric posterior, the returned prior evaluates it in log space from
+          the original prior's log density across any number of updates.
+        - Symbolic expressions in ``t`` and ``theta`` are built lazily when the
+          posterior derivative is symbolic. Otherwise only ``method='auto'``
+          and ``method='expectation'`` can use the returned prior.
+        - An incomplete MGF (enabling :meth:`post_cdf`, :meth:`post_quantile`,
+          :meth:`post_interval`, and :meth:`post_sample`) is retained when the
+          original prior has one and the posterior is numeric.
+        - ``mgf_finite_below`` shifts upward by ``b``. All moments are finite
+          once ``b > 0``; at ``b = 0``, ``max_finite_moment`` decreases by
+          ``a``.
 
         Examples
         --------
@@ -2721,66 +2621,58 @@ class MGFDerivative:
         ).as_MGFPrior()
 
     def update(self, new_data, **kwargs):
-        """
-        Perform a sequential Bayesian update.
+        """Perform a sequential Bayesian update with new observations.
 
-        This method treats the current posterior as the prior for a new dataset
-        and returns a new :class:`MGFDerivative` object for the updated posterior.
-        It uses `to_prior_object` to create a prior from the current posterior,
-        then constructs a new derivative object with the new data.
+        Treats the current posterior as the prior for ``new_data`` via
+        :meth:`to_prior_object` and returns a new :class:`MGFDerivative`.
 
         Parameters
         ----------
-        new_data : array-like
-            New observations to condition on. Must be compatible with the likelihood's
-            `ready_func` or `each_func`.
-        **kwargs : additional keyword arguments
-            - method : str, optional
-                Derivative backend for the new object. Defaults to the current method.
+        new_data : array-like, shape (m,)
+            New observations to condition on.
+        **kwargs
+            Arguments passed to the new :class:`MGFDerivative` constructor,
+            defaulting to the current object's settings where applicable (see
+            Other Parameters).
 
-            - likelihood : str, optional
-                Likelihood name. Defaults to the current likelihood.
-
-            - simplify : bool, optional
-                Whether to simplify symbolic expressions. Defaults to current setting.
-
-            - log : bool, optional
-                Whether to store the normalising constant in log-scale.
-                Defaults to current setting.
-
-            - parameter_scale : float or array-like, optional
-                Scale of the new observations. Defaults to the current one when
-                that is a scalar, and is required when it is an array.
-
-            - Other arguments are passed to the new `MGFDerivative` constructor.
-              The likelihood's known parameters keep the values used at
-              construction unless given here or `likelihood` changes, and the
-              options of the derivative backend keep theirs unless `method`
-              changes. A known parameter that was given as one value per
-              observation must be given again.
+        Other Parameters
+        ----------------
+        method : str, optional
+            Derivative backend for the updated posterior. Defaults to
+            ``self.method``.
+        likelihood : str, optional
+            Likelihood name. Defaults to ``self.likelihood``.
+        simplify : bool, optional
+            Whether to simplify symbolic expressions. Defaults to
+            ``self.simplify``.
+        log : bool, optional
+            Whether ``evidence()`` returns ``log p(y_new | y)``. Defaults to
+            ``self.log``.
+        parameter_scale : float or array-like, optional
+            Positive multiple(s) of ``theta`` for ``new_data``. Defaults to the
+            current scale when scalar, and is required when the current scale
+            is an array.
 
         Returns
         -------
         MGFDerivative
-            A new derivative object representing the posterior after conditioning
-            on `new_data`.
+            Updated posterior object conditioned on ``new_data``.
 
         Raises
         ------
         ValueError
-            If `method` names a backend that differentiates the MGF and the
-            current posterior has none as an expression. That is the case for a
-            fractional order `a` under `method='auto'`, and for a posterior
-            built with a numeric `method`. Also if a known parameter was given
-            as one value per observation and is not given again.
+            If ``method`` differentiates the MGF or CGF when this posterior has
+            no symbolic derivative (for example, a fractional-order posterior
+            under ``method='auto'`` or a posterior built with a numeric
+            backend), or if a stored array parameter (likelihood parameter or
+            ``parameter_scale``) is not supplied for ``new_data``.
 
         Notes
         -----
-
-        - This method is the primary way to perform sequential Bayesian updating.
-        - The new object's `log` parameter can differ from the current one,
-          allowing you to switch between log-scale and ordinary-scale storage
-          at each update.
+        When ``likelihood`` is unchanged, known likelihood parameters keep
+        their construction values unless overridden (array parameters must be
+        supplied again). When ``method`` is unchanged, derivative backend
+        options are likewise preserved unless overridden.
 
         Examples
         --------

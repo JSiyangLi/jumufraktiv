@@ -19,7 +19,7 @@ _MAX_OPERATIONS = 500
 
 
 def suggest_symbolic(expr, symbol, order):
-    """Return True if SymPy should supply the derivatives of `expr`.
+    """Return True if SymPy should supply the derivatives of ``expr``.
 
     Parameters
     ----------
@@ -29,6 +29,12 @@ def suggest_symbolic(expr, symbol, order):
         Variable to differentiate with respect to.
     order : int
         The highest order that will be needed, at least 1.
+
+    Returns
+    -------
+    bool
+        ``True`` if the operation count of the derivative (capped at order 2)
+        is below ``_MAX_OPERATIONS``; ``False`` otherwise or on error.
     """
     try:
         complexity = sp.count_ops(cached_diff(expr, symbol, min(order, 2)))

@@ -123,7 +123,7 @@ Fits the population of X-ray source intensities in the open cluster NGC 2516 to
 photon counts from the Chandra X-ray Observatory. The intensities have a broken
 power-law prior, and each count is the sum of a source and a background Poisson
 count. The likelihood of the four population parameters uses the derivatives of
-the prior's MGF, and `dynesty <https://dynesty.readthedocs.io>`_ samples it. The
+the prior's MGF, and `dynesty <https://dynesty.readthedocs.io>`__ samples it. The
 script then builds a broken power-law prior from the posterior medians of the four
 parameters and applies it to the brightest isolated source, with all its counts
 taken as source counts.
@@ -134,5 +134,6 @@ taken as source counts.
    python examples/ngc2516_xray_bpl.py --save-figures figures/
 
 Without ``--save-figures`` the figures are shown on the screen. The data are in
-``jumufraktiv/data/ngc2516``, with a README that describes each file and lists
-what is still to be confirmed about them.
+``jumufraktiv/data/ngc2516``, with a
+`README <https://github.com/JSiyangLi/jumufraktiv/blob/main/jumufraktiv/data/ngc2516/README.md>`__
+that describes each file and lists what is still to be confirmed about them.

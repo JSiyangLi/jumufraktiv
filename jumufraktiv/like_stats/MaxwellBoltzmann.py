@@ -1,29 +1,19 @@
-"""
-MaxwellBoltzmann.py
+r"""Maxwell-Boltzmann likelihood statistics for MGF marginalisation.
 
-Functions for preparing Maxwell-Boltzmann likelihood statistics for MGF marginalisation.
+For a Maxwell-Boltzmann distribution with scale parameter :math:`s` (or rate
+:math:`\theta = 1 / (2 s^2)`), the density for a speed :math:`y > 0` is
 
-For a Maxwell-Boltzmann distribution with scale parameter a (or rate θ = 1/(2a²)),
-the density for a speed y > 0 is:
+.. math::
 
-    f(y; θ) = (4 / √π) * y² * θ^{3/2} * exp(-θ y²)
+   f(y; \theta) = \frac{4}{\sqrt{\pi}}\, y^2 \theta^{3/2} e^{-\theta y^2}
+                = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-This can be written as::
+with :math:`a(y) = 3/2`, :math:`b(y) = y^2`, and
+:math:`c(y) = (4 / \sqrt{\pi})\, y^2`. For a sample of size :math:`n`:
 
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
-
-with a(y) = 3/2, b(y) = y², c(y) = (4 / √π) * y².
-
-For a sample of size n, the joint likelihood is::
-
-    L(θ; y) = (4 / √π)^n (∏ y_i²) * θ^{3n/2} * exp(-θ Σ y_i²)
-
-Thus::
-
-    a     = 3n/2
-    b     = Σ y_i²
-    log_c = n * log(4/√π) + 2 Σ log(y_i)
-          = n * (log(4) - 0.5 * log(π)) + 2 Σ log(y_i)
+- :math:`a = 3n / 2`
+- :math:`b = \sum_i y_i^2`
+- :math:`\log c = n \big(\log 4 - \tfrac{1}{2}\log\pi\big) + 2 \sum_i \log y_i`
 """
 
 import math
@@ -49,32 +39,26 @@ def _inputs(data):
 def readyMaxwellBoltzmann(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Maxwell-Boltzmann likelihood.
+    """Compute sufficient statistics for a Maxwell-Boltzmann likelihood.
 
-    The likelihood (in terms of rate θ = 1/(2a²)) is:
-        L(θ; y) = (4 / √π) * y² * θ^{3/2} * exp(-θ y²)
-
-    For a sample of size n:
-        a = 3n/2
-        b = Σ y_i²
-        log_c = n * (log(4) - 0.5 * log(π)) + 2 Σ log(y_i)
+    Parameterised in the unknown rate ``theta = 1 / (2 * scale**2)``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals = _inputs(data)
     n = len(data_vals)
@@ -94,24 +78,20 @@ def readyMaxwellBoltzmann(
 def eachMaxwellBoltzmann(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Maxwell-Boltzmann likelihood.
-
-    For each observation y_i:
-        a_i = 3/2
-        b_i = y_i²
-        log_c_i = log(4) - 0.5 * log(π) + 2 * log(y_i)
+    """Compute per-element sufficient statistics for a Maxwell-Boltzmann likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -129,17 +109,16 @@ def eachMaxwellBoltzmann(
 
 
 def cMaxwellBoltzmann() -> sp.Expr:
-    """
-    Return a symbolic expression for the Maxwell-Boltzmann normalising constant:
+    r"""Return a symbolic expression for the Maxwell-Boltzmann normalising constant.
 
-        ∏_{i=1}^{n} (4 / √π) * y_i² = (4 / √π)^n * ∏ y_i²
+    .. math::
 
-    where n is a symbolic integer.
+       \prod_{i=1}^{n} \frac{4}{\sqrt{\pi}}\, y_i^2
 
     Returns
     -------
     sympy.Expr
-        (4 / √π)^n * ∏ y_i²
+        Symbolic product expression in ``n`` and ``y``.
     """
     n = sp.Symbol("n", integer=True, positive=True)
     i = sp.Idx("i")

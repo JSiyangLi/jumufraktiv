@@ -47,7 +47,7 @@ error.
 When it is used
 ---------------
 ``method="auto"`` prefers this route for **numeric evaluation**, whenever the
-prior supplies a density -- which is always, since :class:`MGFPrior` refuses
+prior supplies a density (which is always, since :class:`MGFPrior` refuses
 to construct without one in both its symbolic and its backend mode. An explicit
 ``method=`` is never diverted.
 
@@ -79,7 +79,7 @@ def log_prior_density(prior):
     """Return a callable giving ``log p(theta)``, preferring the log form.
 
     The result is guaranteed to accept an array of ``theta`` and return one
-    value per element -- see :func:`_vectorise`, which every caller goes
+    value per element (see :func:`_vectorise`, which every caller goes
     through. Downstream code may assume that without checking.
     """
     probe = _probe_points(_support_edges(prior))
@@ -107,7 +107,7 @@ def _vectorise(density, probe):
     array and raises on anything longer, and one written with ``math`` accepts
     no array at all. Handling that per call site turns a real failure into a
     plausible number, because a per-call fallback catches the ``TypeError`` and
-    substitutes ``-inf`` -- turning "this density cannot be called that way"
+    substitutes ``-inf``, turning "this density cannot be called that way"
     into "the integrand has no mass here".
 
     Probing once removes that: the adapter is chosen before any evaluation, so
@@ -1607,7 +1607,7 @@ def expectationDeriv(
     order : float or array-like
         Derivative order. Any non-negative real; integer and fractional orders
         take the same path, since the expectation does not care. An array is
-        broadcast against `t` and `u`.
+        broadcast against ``t`` and ``u``.
     prior : MGFPrior
         Prior supplying a density. Check with :func:`expectation_is_available`.
         Its ``support`` and ``breakpoints`` are used where it declares them.
@@ -1623,7 +1623,7 @@ def expectationDeriv(
     tol : float, optional
         Relative tolerance on the integral, applied to each requested point on
         its own. Defaults to :data:`DEFAULT_TOL`. Where rounding in the density
-        is larger than `tol` the result carries that rounding, up to a relative
+        is larger than ``tol`` the result carries that rounding, up to a relative
         1e-2, above which it is refused.
 
     Returns

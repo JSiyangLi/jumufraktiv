@@ -1,29 +1,27 @@
-"""
-gammaMGF.py
+r"""Gamma prior MGF, CGF, incomplete MGF, and derivatives.
 
-Functions for the Gamma prior in the MGF-marginalisable framework.
+For rate parameter :math:`\beta > 0` and shape :math:`\alpha > 0`, the Gamma
+density on :math:`\theta > 0` is
 
-The Gamma distribution (in terms of rate β) has density:
-    p(θ; α, β) = (β^α / Γ(α)) * θ^{α-1} * exp(-β θ)
+.. math::
 
-The MGF is:
-    M(t) = (β / (β - t))^α,  for t < β.
+   p(\theta; \alpha, \beta) = \frac{\beta^\alpha}{\Gamma(\alpha)}\,
+                              \theta^{\alpha - 1} e^{-\beta\theta}.
 
-The CGF is:
-    K(t) = α (log β - log(β - t)),  for t < β.
+Its MGF and CGF for :math:`t < \beta` are
+:math:`M(t) = (\beta / (\beta - t))^\alpha` and
+:math:`K(t) = \alpha\,(\log\beta - \log(\beta - t))`. The upper-truncated
+incomplete MGF is
 
-This module provides:
+.. math::
 
-- **Incomplete MGF** (iMGF), the MGF integral stopped at u:
-    M_inc(t; α, β, u) = (β/(β−t))^α * γ(α, (β−t)u) / Γ(α),
-  with t < β and u > 0, in symbolic, numeric (SciPy) and JAX forms.
+   M_{\mathrm{inc}}(t; \alpha, \beta, u)
+       = \left(\frac{\beta}{\beta - t}\right)^\alpha
+         \frac{\gamma(\alpha, (\beta - t) u)}{\Gamma(\alpha)},
+   \qquad t < \beta,\ u > 0,
 
-- ``gamma_factory``, which the registry calls to build the prior. It writes
-  the complete MGF, CGF and PDF out inline, symbolically and as callables, and
-  is the single definition of each.
-
-The log-scale functions stay finite where the quantity itself underflows
-float64. The ordinary-scale ones underflow to 0.
+provided in symbolic, NumPy/SciPy, and JAX forms. Log-scale routines stay
+finite where the ordinary scale underflows float64.
 """
 
 import math
@@ -77,39 +75,51 @@ def gamma_imgf_symbolic(u_sym):
 
 
 def gamma_imgf(t_val, alpha_val, beta_val, u_val):
-    """
-    Numeric incomplete MGF, the exponential of :func:`gamma_logimgf`.
+    """Numeric incomplete MGF, the exponential of :func:`gamma_logimgf`.
 
-    That function documents the arguments. This one underflows to 0 where the
-    logarithm is still finite.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), strictly less than ``beta_val``.
+    alpha_val : float
+        Shape parameter.
+    beta_val : float
+        Rate parameter.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``M(t, u)`` on the ordinary scale (underflows to 0 where the log form
+        remains finite).
     """
     return np.exp(gamma_logimgf(t_val, alpha_val, beta_val, u_val))
 
 
 def gamma_logimgf(t_val, alpha_val, beta_val, u_val):
-    """
-    Numeric log-incomplete MGF (vectorised, stable).
+    """Numeric log incomplete MGF (vectorised, log-space stable).
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point (must be < beta_val).
+    t_val : float or array-like
+        Evaluation point(s), strictly less than ``beta_val``.
     alpha_val : float
         Shape parameter.
     beta_val : float
         Rate parameter.
-    u_val : float or array
-        Upper truncation point.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
 
     Returns
     -------
-    float or array
-        log of the incomplete MGF.
+    float or numpy.ndarray
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``.
 
     Raises
     ------
     ValueError
-        If any t_val >= beta_val.
+        If any ``t_val >= beta_val``.
     """
     s = beta_val - t_val
     if np.any(s <= 0):
@@ -153,11 +163,23 @@ def _near_zero_jax(t_val, alpha_val, beta_val, end):
 
 
 def gamma_imgf_jax(t_val, alpha_val, beta_val, u_val):
-    """
-    JAX incomplete MGF (ordinary scale).
+    """JAX incomplete MGF on the ordinary scale.
 
-    The same quantity as :func:`gamma_imgf`, with the arguments of
-    :func:`gamma_logimgf`. It does not check that ``t < beta``.
+    Parameters
+    ----------
+    t_val : float or jax.Array
+        Evaluation point(s), strictly less than ``beta_val`` (not checked).
+    alpha_val : float
+        Shape parameter.
+    beta_val : float
+        Rate parameter.
+    u_val : float or jax.Array
+        Upper truncation point(s), broadcast against ``t_val``.
+
+    Returns
+    -------
+    jax.Array
+        ``M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``.
     """
     s = beta_val - t_val
     end = jnp.maximum(u_val, 0.0)
@@ -167,11 +189,23 @@ def gamma_imgf_jax(t_val, alpha_val, beta_val, u_val):
 
 
 def gamma_logimgf_jax(t_val, alpha_val, beta_val, u_val):
-    """
-    JAX log incomplete MGF.
+    """JAX log incomplete MGF.
 
-    The same quantity as :func:`gamma_logimgf`, which documents the arguments.
-    It does not check that ``t < beta``.
+    Parameters
+    ----------
+    t_val : float or jax.Array
+        Evaluation point(s), strictly less than ``beta_val`` (not checked).
+    alpha_val : float
+        Shape parameter.
+    beta_val : float
+        Rate parameter.
+    u_val : float or jax.Array
+        Upper truncation point(s), broadcast against ``t_val``.
+
+    Returns
+    -------
+    jax.Array
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``.
     """
     s = beta_val - t_val
     end = jnp.maximum(u_val, 0.0)
@@ -194,18 +228,18 @@ def _stirling_correction(x: float | np.ndarray) -> float | np.ndarray:
 def gamma_log_mgf_derivative(
     order: ArrayLike, t_val: ArrayLike, alpha_val: float, beta_val: float
 ) -> float | np.ndarray:
-    """
-    Log of ``D^order M(t)`` for the Gamma prior (vectorised).
+    r"""Log of ``D^order M(t)`` for the Gamma prior (vectorised).
 
-    ``D^a M(t) = Γ(α + a) / Γ(α) * β^α * (β - t)^{-(α + a)}`` for every real
-    ``a >= 0``.
+    Uses :math:`D^a M(t) = \frac{\Gamma(\alpha + a)}{\Gamma(\alpha)}\,
+    \beta^\alpha (\beta - t)^{-(\alpha + a)}` for any real :math:`a \ge 0`.
 
     Parameters
     ----------
-    order : float or array
-        Derivative order(s), non-negative and not necessarily integer.
-    t_val : float or array
-        Evaluation point(s) (must be < beta_val). Broadcast with `order`.
+    order : float or array-like
+        Derivative order(s), non-negative.
+    t_val : float or array-like
+        Evaluation point(s), strictly less than ``beta_val``. Broadcast against
+        ``order``.
     alpha_val : float
         Shape parameter.
     beta_val : float
@@ -213,13 +247,13 @@ def gamma_log_mgf_derivative(
 
     Returns
     -------
-    float or array
-        ``log D^order M(t)``, in the broadcast shape of `order` and `t_val`.
+    float or numpy.ndarray
+        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``.
 
     Raises
     ------
     ValueError
-        If any order is negative, or any t_val >= beta_val.
+        If any order is negative or any ``t_val >= beta_val``.
     """
     order = np.asarray(order, dtype=float)
     s = beta_val - np.asarray(t_val, dtype=float)
@@ -255,8 +289,7 @@ def gamma_log_mgf_derivative(
 
 @register_prior("gamma")
 def gamma_factory(params):
-    """
-    Build the registry specification for the Gamma prior.
+    """Build the registry specification for the Gamma prior.
 
     Parameters
     ----------
@@ -266,12 +299,13 @@ def gamma_factory(params):
     Returns
     -------
     dict
-        The specification, as returned by :func:`make_prior_spec`.
+        Specification dictionary returned by
+        :func:`~jumufraktiv.registry.make_prior_spec`.
 
     Raises
     ------
     ValueError
-        If a hyperparameter is missing, unknown or not positive.
+        If a hyperparameter is missing, unknown, or not positive.
     """
     alpha_val, beta_val = read_hyperparameters("gamma", params, ("alpha", "beta"))
 

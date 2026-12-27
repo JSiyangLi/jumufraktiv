@@ -13,9 +13,7 @@ Each module here exports exactly three functions for one likelihood:
 These modules are pure functions of the data. They know nothing about priors
 or derivatives, and must not import from the inference layer.
 
-This file exists so that ``jumufraktiv.like_stats`` is an ordinary package
-rather than a namespace package, which is what lets ``setuptools``'s
-``find_packages`` list it. It is deliberately empty of imports — importing the
-fourteen modules here would make every one of them a cost of touching any one
-of them.
+This file makes ``jumufraktiv.like_stats`` an ordinary package so
+``setuptools`` discovers it cleanly. It is intentionally empty of imports so
+that importing one likelihood does not import all fourteen.
 """

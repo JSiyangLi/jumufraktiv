@@ -1,27 +1,24 @@
-"""
-Gompertz.py
+r"""Gompertz likelihood statistics for MGF marginalisation.
 
-Functions for preparing Gompertz likelihood statistics for MGF marginalisation.
+For known rate :math:`\beta > 0` (scalar or vector) and unknown shape
+:math:`\theta > 0`, the Gompertz density for :math:`y > 0` is
 
-For a Gompertz distribution with known rate β (scalar or vector) and unknown
-shape θ, the density for y > 0 is:
+.. math::
 
-    f(y; θ, β) = β * exp(β*y) * θ * exp(-θ * (exp(β*y) - 1))
+   f(y; \theta, \beta) = \beta e^{\beta y}\, \theta
+                         \exp\!\big(-\theta (e^{\beta y} - 1)\big)
+                       = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-This can be written as:
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
+with :math:`a(y) = 1`, :math:`b(y) = e^{\beta y} - 1`, and
+:math:`c(y) = \beta e^{\beta y}`. For a sample of size :math:`n`:
 
-with a(y) = 1, b(y) = exp(β*y) - 1, c(y) = β * exp(β*y).
+- :math:`a = n`
+- :math:`b = \sum_i (e^{\beta_i y_i} - 1)`
+- :math:`\log c = \sum_i (\log\beta_i + \beta_i y_i)`
 
-For a sample of size n:
-    a = n
-    b = Σ (exp(β_i * y_i) - 1)
-    log_c = Σ log(β_i) + Σ β_i * y_i
-
-If β is a scalar, it is recycled. If β is a vector, it must have length n.
-
-The user-facing argument is named `scale`, and it is the rate β, in units of
-1/y. `scipy.stats.gompertz` takes the reciprocal, ``scale=1/β``.
+The user-facing argument is named ``scale``, representing the rate
+:math:`\beta` in units of ``1/y``. Note that ``scipy.stats.gompertz`` takes the
+reciprocal, ``scale=1/beta``.
 """
 
 import numpy as np
@@ -48,35 +45,29 @@ def readyGompertz(
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Gompertz likelihood with known rate.
+    """Compute sufficient statistics for a Gompertz likelihood with known rate.
 
-    The likelihood (in terms of shape θ) is:
-        L(θ; y) = β * exp(β*y) * θ * exp(-θ * (exp(β*y) - 1))
-
-    For a sample of size n:
-        a = n
-        b = Σ (exp(β_i * y_i) - 1)
-        log_c = Σ log(β_i) + Σ β_i * y_i
+    Parameterised in the unknown shape ``theta``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    scale : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known rate(s) β, in units of 1/y. If scalar, it is recycled to match
-        length of data. If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    scale : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive rate(s) ``beta`` in units of ``1/y`` (scalar or length
+        ``n``). Note that ``scipy.stats.gompertz`` uses ``scale=1/beta``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, scale_vals = _inputs(data, scale)
     n = len(data_vals)
@@ -96,27 +87,23 @@ def eachGompertz(
     scale: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Gompertz likelihood.
-
-    For each observation y_i and known rate β_i:
-        a_i = 1
-        b_i = exp(β_i * y_i) - 1
-        log_c_i = log(β_i) + β_i * y_i
+    """Compute per-element sufficient statistics for a Gompertz likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    scale : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known rate(s) β, in units of 1/y. If scalar, recycled; if vector, same
-        length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    scale : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive rate(s) ``beta`` in units of ``1/y`` (scalar or length
+        ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

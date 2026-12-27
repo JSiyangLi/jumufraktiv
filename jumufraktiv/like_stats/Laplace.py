@@ -1,22 +1,19 @@
-"""
-Laplace.py
+r"""Laplace likelihood statistics for MGF marginalisation.
 
-Functions for preparing Laplace likelihood statistics for MGF marginalisation.
+For known mean :math:`\mu` and unknown rate :math:`\lambda = 1/\theta > 0`
+(the reciprocal of the scale :math:`\theta`), the Laplace density is
 
-For a Laplace distribution with known mean μ and scale parameter θ,
-the likelihood in terms of the rate parameter λ = 1/θ is:
+.. math::
 
-    L(λ; y) = (λ/2) * exp(-λ ``|y - μ|``) = c(y) * λ^{a(y)} * exp(-b(y) λ)
+   L(\lambda; y) = \frac{\lambda}{2}\, e^{-\lambda |y - \mu|}
+                 = c(y)\, \lambda^{a(y)} e^{-b(y)\, \lambda},
 
-with a(y) = 1, b(y) = ``|y - μ|``, c(y) = 1/2.
+with :math:`a(y) = 1`, :math:`b(y) = |y - \mu|`, and :math:`c(y) = 1/2`. For a
+sample of size :math:`n`:
 
-For a sample of size n, the joint likelihood is:
-    L(λ; y) = (1/2)^n * λ^n * exp(-λ Σ ``|y_i - μ|``)
-
-Thus:
-    a = n
-    b = Σ ``|y_i - μ|``
-    log_c = n * log(1/2)
+- :math:`a = n`
+- :math:`b = \sum_i |y_i - \mu_i|`
+- :math:`\log c = n \log(1/2)`
 """
 
 import math
@@ -34,35 +31,28 @@ def readyLaplace(
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Laplace likelihood with known mean.
+    """Compute sufficient statistics for a Laplace likelihood with known mean.
 
-    The likelihood (in terms of rate parameter λ = 1/θ) is:
-        L(λ; y) = (λ/2) * exp(-λ ``|y - μ|``)
-
-    For a sample of size n:
-        a = n
-        b = Σ ``|y_i - μ|``
-        log_c = n * log(1/2)
+    Parameterised in the rate ``lambda = 1 / scale``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values.
-    mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known mean μ. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data (though mean is typically scalar).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``.
+    mean : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known mean ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible or non-finite.
     """
     data_vals = _sample(data)
     n = len(data_vals)
@@ -83,26 +73,22 @@ def eachLaplace(
     mean: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Laplace likelihood.
-
-    For each observation y_i and known mean μ_i:
-        a_i = 1
-        b_i = ``|y_i - μ_i|``
-        log_c_i = log(1/2) = -log(2)
+    """Compute per-element sufficient statistics for a Laplace likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values.
-    mean : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known mean μ. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed values, length ``n``.
+    mean : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known mean ``mu`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

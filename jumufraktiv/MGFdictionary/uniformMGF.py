@@ -1,29 +1,15 @@
-"""
-uniformMGF.py
+r"""Uniform prior MGF, CGF, and incomplete MGF on :math:`[a, b]`.
 
-Functions for the uniform prior: p(theta) = 1/(b-a) for theta in [a, b], else 0.
+For :math:`p(\theta) = 1 / (b - a)` on :math:`[a, b]` (with
+:math:`0 \le a < b`), the MGF is
 
-The MGF is:
-    M(t) = (exp(t*b) - exp(t*a)) / (t*(b-a))   for t != 0
-    M(0) = 1
+.. math::
 
-For t < 0, the MGF is finite and positive. The CGF is defined as log M(t).
+   M(t) = \frac{e^{tb} - e^{ta}}{t(b - a)} \quad (t \ne 0), \qquad M(0) = 1.
 
-Numerical stability notes:
-
-- Every numeric form factors out the larger exponential,
-
-      M(t) = exp(t*e) * (1 - exp(-x)) / x,   x = |t| * (b - a),
-
-  with e = a for t < 0 and e = b for t > 0. The remaining factor lies in
-  (0, 1], so nothing underflows before the log is taken and nothing cancels
-  for a small t or a narrow support.
-
-- It equals 1 at x = 0, so t=0 needs no separate formula: the MGF is 1 and the
-  CGF is 0.
-
-Symbolic, numeric (SciPy), and JAX backends are supported.
-The incomplete MGF is the same integral stopped at u; see its section below.
+Numeric routines factor out the dominant exponential via ``exprel`` so values
+stay finite and free of cancellation near :math:`t = 0` or for narrow
+intervals. Symbolic, NumPy/SciPy, and JAX backends are provided.
 """
 
 import math
@@ -50,8 +36,7 @@ b = param("b")
 
 
 def uniform_cgf(t_val, a_val, b_val):
-    """
-    Numeric CGF for the uniform prior (vectorised).
+    """Numeric CGF for the uniform prior (vectorised).
 
     Parameters
     ----------
@@ -60,12 +45,12 @@ def uniform_cgf(t_val, a_val, b_val):
     a_val : float
         Lower bound.
     b_val : float or array-like
-        Upper bound. Broadcast against `t_val`.
+        Upper bound, broadcast against ``t_val``.
 
     Returns
     -------
     float or numpy.ndarray
-        log M(t), with M(0)=1.
+        ``log M(t)``, with ``M(0) = 1``.
     """
     t_arr = np.asarray(t_val, dtype=float)
     end = np.where(t_arr > 0.0, b_val, a_val)
@@ -75,10 +60,21 @@ def uniform_cgf(t_val, a_val, b_val):
 
 
 def uniform_mgf(t_val, a_val, b_val):
-    """
-    Numeric MGF, the exponential of :func:`uniform_cgf`.
+    """Numeric MGF, the exponential of :func:`uniform_cgf`.
 
-    That function documents the arguments.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s).
+    a_val : float
+        Lower bound.
+    b_val : float or array-like
+        Upper bound, broadcast against ``t_val``.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``M(t)`` matching the broadcast shape of ``t_val`` and ``b_val``.
     """
     return np.exp(uniform_cgf(t_val, a_val, b_val))
 
@@ -136,10 +132,21 @@ def uniform_cgf_jax(t_val, a_val, b_val):
 
 
 def uniform_mgf_jax(t_val, a_val, b_val):
-    """
-    JAX MGF, the exponential of :func:`uniform_cgf_jax`.
+    """JAX MGF, the exponential of :func:`uniform_cgf_jax`.
 
-    That function documents the arguments.
+    Parameters
+    ----------
+    t_val : float or jax.Array
+        Evaluation point(s).
+    a_val : float
+        Lower bound.
+    b_val : float
+        Upper bound.
+
+    Returns
+    -------
+    jax.Array
+        ``M(t)``.
     """
     return jnp.exp(uniform_cgf_jax(t_val, a_val, b_val))
 
@@ -158,8 +165,7 @@ def uniform_mgf_jax(t_val, a_val, b_val):
 
 
 def uniform_imgf_symbolic(u_sym):
-    """
-    Symbolic expression for the upper-truncated uniform MGF.
+    """Symbolic expression for the upper-truncated uniform MGF.
 
     Parameters
     ----------
@@ -169,30 +175,30 @@ def uniform_imgf_symbolic(u_sym):
     Returns
     -------
     sympy.Expr
-        `(exp(t*min(u, b)) - exp(t*a)) / (t*(b - a))`, clipped to the support.
+        ``(exp(t * min(u, b)) - exp(t * a)) / (t * (b - a))``, clipped to
+        ``[a, b]``.
     """
     m = sp.Min(sp.Max(u_sym, a), b)
     return (sp.exp(t * m) - sp.exp(t * a)) / (t * (b - a))
 
 
 def uniform_logimgf(t_val, a_val, b_val, u_val):
-    """
-    Numeric log incomplete MGF (vectorised, stable).
+    """Numeric log incomplete MGF (vectorised, log-space stable).
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point.
+    t_val : float or array-like
+        Evaluation point(s).
     a_val, b_val : float
         Support bounds.
-    u_val : float or array
-        Upper truncation point.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
 
     Returns
     -------
     float or numpy.ndarray
-        `log M(t, u)`, and `-inf` where `u <= a`, which is the correct log of
-        a truncation that captures no mass.
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``, and
+        ``-inf`` where ``u <= a``.
     """
     upper = np.clip(np.asarray(u_val, dtype=float), a_val, b_val)
     with np.errstate(divide="ignore"):
@@ -202,16 +208,26 @@ def uniform_logimgf(t_val, a_val, b_val, u_val):
 
 
 def uniform_imgf(t_val, a_val, b_val, u_val):
-    """Numeric incomplete MGF (ordinary scale, vectorised)."""
+    """Numeric incomplete MGF on the ordinary scale (vectorised)."""
     return np.exp(uniform_logimgf(t_val, a_val, b_val, u_val))
 
 
 def uniform_logimgf_jax(t_val, a_val, b_val, u_val):
-    """
-    JAX log incomplete MGF.
+    """JAX log incomplete MGF.
 
-    The same quantity as :func:`uniform_logimgf`, which documents the
-    arguments.
+    Parameters
+    ----------
+    t_val : float or jax.Array
+        Evaluation point(s).
+    a_val, b_val : float
+        Support bounds.
+    u_val : float or jax.Array
+        Upper truncation point(s), broadcast against ``t_val``.
+
+    Returns
+    -------
+    jax.Array
+        ``log M(t, u)``.
     """
     upper = jnp.clip(u_val, a_val, b_val)
     log_mass = jnp.log((upper - a_val) / (b_val - a_val))

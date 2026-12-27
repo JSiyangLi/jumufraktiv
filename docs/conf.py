@@ -67,6 +67,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "dev"]
 html_theme = "furo"
 html_title = "jumufraktiv"
 html_logo = "_static/jumufraktiv_logo.png"
+html_favicon = "_static/jumufraktiv_logo.png"
 html_static_path = ["_static"]
 html_css_files = ["jumufraktiv.css"]
 

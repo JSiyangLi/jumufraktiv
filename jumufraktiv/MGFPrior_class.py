@@ -1,42 +1,23 @@
-"""
-MGFPrior_class.py
+"""Unified container for moment-generating function (MGF) priors.
 
-Unified container for moment-generating function (MGF) priors.
+This module defines :class:`MGFPrior`, a standardised container for prior
+distributions in the MGF-marginalisable framework. It holds symbolic and
+numeric representations of the prior MGF, CGF, and PDF, along with JAX
+callables and optional incomplete MGF (iMGF) functions for CDF evaluation.
 
-This module defines the `MGFPrior` class, which serves as a standardised
-container for prior distributions in the MGF marginalisation framework.
-It holds both symbolic and numeric representations of the prior MGF, CGF,
-and PDF, along with JAX-compatible versions for fast computation.
-
-Design philosophy:
-
-- The registry (`PRIOR_REGISTRY`) provides fully-formed function bundles;
-  the class only composes, stores, and exposes interfaces.
-
-- Both symbolic and backend-based construction routes are supported.
-- The class is dataclass-based for clarity and easy extension.
-
-Key features:
-
-- Supports **complete** and **incomplete** MGFs (iMGF) via the `imgf`, `logimgf`,
-  `imgf_jax`, `logimgf_jax`, `imgf_sym`, and `logimgf_sym` attributes.
-
-- Provides a `has_iMGF()` method to check if all iMGF components are present.
-- Includes a factory method `from_registry` for automatic construction from
-  the registry, and a manual compiler `as_MGFPrior` for custom priors.
-
-- Validation via `is_MGFPrior` ensures a prior object is fully compiled.
+Both registry construction (:meth:`MGFPrior.from_registry`) and manual
+construction (:meth:`MGFPrior.as_MGFPrior`) are supported.
 
 Examples
 --------
 >>> # Build from registry
->>> gamma_prior = MGFPrior.from_registry('gamma', params={'alpha':2.0, 'beta':3.0})
->>> gamma_prior.mgf(-1.0)  # numeric MGF
+>>> gamma_prior = MGFPrior.from_registry('gamma', params={'alpha': 2.0, 'beta': 3.0})
+>>> gamma_prior.mgf(-1.0)
 0.5625
 
 >>> # Manual construction with symbolic expressions
 >>> from jumufraktiv.symbols import t, theta
->>> prior = MGFPrior(mgf_sym=(1 - t)**(-2), pdf_sym=theta*sp.exp(-theta))
+>>> prior = MGFPrior(mgf_sym=(1 - t)**(-2), pdf_sym=theta * sp.exp(-theta))
 >>> prior = prior.as_MGFPrior()
 >>> float(prior.mgf(-0.5))
 0.4444444444444444
@@ -170,55 +151,51 @@ def _numeric_hyperparameters(params):
 
 @dataclass
 class MGFPrior:
-    """
-    Container for a prior distribution's MGF, CGF, and PDF.
+    """Container for a prior distribution's MGF, CGF, and PDF.
 
-    This class holds both symbolic and numeric representations of a prior's
+    Holds both symbolic and numeric representations of a prior's
     moment-generating function (MGF), cumulant-generating function (CGF),
-    and probability density function (PDF). It also supports JAX-compatible
-    backends for high-performance computation and incomplete MGF (iMGF)
-    functions for truncated distributions.
+    and probability density function (PDF), together with JAX callables and
+    optional incomplete MGF (iMGF) functions for truncated integrals.
 
     Notes
     -----
-    The class follows a two-step construction pattern:
+    Manual construction follows a two-step pattern:
 
     1. Create an instance with raw inputs (symbolic or backend).
-    2. Call `as_MGFPrior()` to compile and populate all functions.
+    2. Call :meth:`as_MGFPrior` to compile and populate all callables.
 
-    The registry route (`from_registry`) performs both steps automatically.
+    The registry route (:meth:`from_registry`) performs both steps
+    automatically.
 
-    The fields divide into three groups. The *raw* fields — `name`, `mgf_sym`,
-    `pdf_sym`, `mgf_backend`, `pdf_backend`, `params` — are what a caller
-    supplies. The four *domain* fields are optional declarations:
-    `max_finite_moment` and `mgf_finite_below` say where the prior's moments and
-    MGF exist, `support` and `breakpoints` say where its density lives. The
-    rest are *compiled* and are `None` until construction fills them in. Both
-    routes produce the six `is_MGFPrior` requires — `mgf`, `cgf`, their
-    `_jax` counterparts, `pdf_func` and `logpdf_func` — plus `cgf_sym`.
+    The dataclass fields divide into three groups:
 
-    One compiled field is set by the registry route only, and is `None` on a
-    prior built by hand: `mgf_sym_out`, the MGF expression with `params`
-    substituted. A hand-built prior keeps its own `mgf_sym` and needs no
-    second copy.
+    - *Raw inputs*: ``name``, ``mgf_sym``, ``pdf_sym``, ``mgf_backend``,
+      ``pdf_backend``, and ``params``.
+    - *Domain declarations*: ``max_finite_moment`` and ``mgf_finite_below``
+      record where the prior's moments and MGF exist; ``support`` and
+      ``breakpoints`` record where its density is positive and where it jumps
+      or has separate modes.
+    - *Compiled outputs*: ``mgf``, ``cgf``, ``mgf_jax``, ``cgf_jax``,
+      ``pdf_func``, ``logpdf_func``, ``cgf_sym``, ``mgf_sym_out`` (registry
+      route only), and optional ``log_mgf_derivative``.
 
-    `support` and `breakpoints` are read by ``method="auto"``, which integrates
-    the density, and are worth declaring on a hand-built prior. Without a
-    `support` the route scans ``theta`` from 1e-290 to 1e290 for the mass, and
-    raises if a density confined to a narrow interval escapes the scan. Without
-    `breakpoints` it can miss a mode or a gap that is narrower than about a quarter
-    of its own position. It compares the density with the MGF given for the prior, to
-    about 1e-7 and at the points in use, and raises if a part is missing there. A
-    part that is negligible at those points and matters at a high order can still be
-    missed. A narrow mode needs a breakpoint on it, or one on either side, and a gap
-    one at either end.
+    Declaring ``support`` and ``breakpoints`` on a hand-built prior helps
+    ``method="auto"``, which integrates the density. Without ``support``, the
+    integrator scans ``theta`` from ``1e-290`` to ``1e290`` and raises if a
+    narrowly supported density escapes the scan. Without ``breakpoints``, it
+    can miss a mode or gap narrower than about a quarter of its position. The
+    route compares the density integral against the supplied MGF (to about
+    ``1e-7`` at the points in use) and raises if mass is missing there,
+    though a feature negligible at those points and important at high order
+    can still go unseen.
 
-    The incomplete MGF is a fourth group. `imgf`, `logimgf`, their `_jax`
-    counterparts and `imgf_sym`, `logimgf_sym` are not fields: the registry
-    route sets them, and a hand-built prior has no such attributes. Test with
-    `has_iMGF()` before reading one. The package's own registry priors all have
-    an incomplete MGF. A prior without one has no `post_cdf`, `post_quantile`,
-    `post_interval` or `post_sample`.
+    The incomplete MGF attributes (``imgf``, ``logimgf``, ``imgf_jax``,
+    ``logimgf_jax``, ``imgf_sym``, and ``logimgf_sym``) are set by
+    :meth:`from_registry` and absent on hand-built priors. Check with
+    :meth:`has_iMGF` before accessing them. A prior without an incomplete MGF
+    does not support ``post_cdf``, ``post_quantile``, ``post_interval``, or
+    ``post_sample``.
 
     Examples
     --------
@@ -231,14 +208,14 @@ class MGFPrior:
 
     >>> # Registry-based prior
     >>> gamma_prior = MGFPrior.from_registry(
-    ...     'gamma', params={'alpha':2.0, 'beta':3.0}
+    ...     'gamma', params={'alpha': 2.0, 'beta': 3.0}
     ... )
     >>> gamma_prior.mgf(-1.0)
     0.5625
     """
 
-    #: Name of the prior distribution. Set by `from_registry` to the registry
-    #: key; `"custom"` for a prior built by hand.
+    #: Name of the prior distribution. Set by :meth:`from_registry` to the
+    #: registry key, or ``"custom"`` for a prior built by hand.
     name: str = "custom"
 
     # -----------------------------
@@ -256,98 +233,84 @@ class MGFPrior:
     # cannot serve the default route and one with a density and no MGF cannot
     # serve any differentiating backend.
 
-    #: Symbolic expression for the MGF, in the canonical symbol
-    #: `jumufraktiv.symbols.t`. Required together with `pdf_sym` for the
-    #: symbolic construction mode.
+    #: Symbolic expression for the MGF in :data:`jumufraktiv.symbols.t`.
+    #: Required together with ``pdf_sym`` for symbolic construction mode.
     mgf_sym: sp.Expr | None = None
 
-    #: Symbolic expression for the density, in `jumufraktiv.symbols.theta`.
-    #: Required together with `mgf_sym`. A density is needed in one form or
-    #: the other because the default `auto` route computes `E[θ^a e^{tθ}]`
-    #: from the density. A density that is zero below or above some point has to
-    #: say so, as a `sympy.Piecewise`: without the condition its formula is
-    #: integrated over every positive `theta`.
+    #: Symbolic expression for the density in
+    #: :data:`jumufraktiv.symbols.theta`. Required together with ``mgf_sym``.
+    #: A density that vanishes outside a sub-interval of ``(0, inf)`` must
+    #: say so via a :class:`sympy.Piecewise` expression.
     pdf_sym: sp.Expr | None = None
 
-    #: Numeric MGF with signature ``(x, xp, **params)``, where `xp` is the
-    #: array module to compute in — `numpy` or `jax.numpy`. Required together
-    #: with `pdf_backend` for the backend construction mode.
+    #: Numeric MGF with signature ``(x, xp, **params)``, where ``xp`` is either
+    #: ``numpy`` or ``jax.numpy``. Required together with ``pdf_backend`` for
+    #: backend construction mode.
     mgf_backend: Callable | None = None
 
-    #: Numeric density, same signature as `mgf_backend` and required with it.
+    #: Numeric density with the same signature as ``mgf_backend`` and required
+    #: alongside it.
     pdf_backend: Callable | None = None
 
-    #: Numeric hyperparameters, e.g. ``{'alpha': 2.0, 'beta': 3.0}``. Used two
-    #: ways depending on how the prior was built: `from_registry` substitutes
-    #: them into the prior module's symbolic expressions, while the backend
-    #: route forwards them as ``**params`` to the callables supplied. Values
-    #: must be finite real numbers; a free symbol is refused, because a prior
-    #: carrying one produces `0` or `nan` from every derived quantity.
+    #: Numeric hyperparameters (for example ``{'alpha': 2.0, 'beta': 3.0}``).
+    #: :meth:`from_registry` substitutes them into the prior's symbolic
+    #: expressions, and backend mode forwards them as ``**params``. Values must
+    #: be finite real numbers; free symbols are refused.
     params: dict[str, Any] | None = None
 
-    #: Supremum of the orders `a` for which `E[Θ^a]` is finite, i.e. the moment
-    #: domain. Only consulted when the evaluation point is `t = 0`, where
-    #: `Dᵃ M(0) = E[Θ^a]` and the moment must exist. Everywhere else (`t < 0`)
-    #: the exponential dominates any polynomial and no moment condition is
-    #: needed.
-    #:
-    #: The bound is **strict**: order `a` is admissible iff `a < max_finite_moment`.
-    #: Defaults to infinity, which is correct for any prior with all moments and
-    #: is the safe default for a custom prior: it defers to the numerical result
-    #: rather than pre-emptively rejecting.
+    #: Strict supremum of orders ``a`` for which :math:`E[\Theta^a]` is finite.
+    #: Consulted only at ``t = 0``, where :math:`D^a M(0) = E[\Theta^a]`. For
+    #: ``t < 0`` the exponential dominates any polynomial and no moment
+    #: condition is imposed. Defaults to infinity.
     max_finite_moment: float = float("inf")
 
-    #: Supremum of the `t` for which `M(t)` is finite — the MGF's radius of
-    #: convergence, expressed as a right endpoint rather than a radius because
-    #: the domain is one-sided here. `M(t)` is finite for every `t` strictly
-    #: below it; whether the endpoint itself is attained varies by prior and is
-    #: left to the prior's own arithmetic, which raises where it diverges.
-    #:
-    #: The package evaluates the prior at `t = -b(y) <= 0`, so this bound is
-    #: never in the way of an ordinary posterior. It matters for `post_mgf`,
-    #: whose evaluation point is `t = r - b` and therefore moves right as `r`
-    #: grows: past the bound the posterior MGF does not exist, and an analytic
-    #: expression evaluated there returns the value of the *formula* rather
-    #: than of the MGF. `(beta/(beta-t))**alpha` at `t > beta` is positive
-    #: whenever `alpha` is even, so the wrong answer looks like a right one.
-    #:
-    #: Defaults to infinity, the safe default for a custom prior in the same
-    #: sense as `max_finite_moment`: it defers to the numerical result rather
-    #: than pre-emptively rejecting.
+    #: Right endpoint (supremum) of the domain where ``M(t)`` is finite.
+    #: ``M(t)`` is finite for every ``t`` strictly below this value; whether
+    #: the endpoint itself is attained depends on the prior. Used by
+    #: ``post_mgf``, where ``t = r - b`` moves right as ``r`` increases.
+    #: Defaults to infinity.
     mgf_finite_below: float = float("inf")
 
-    #: Smallest interval outside which the density is zero, as
-    #: ``(lower, upper)`` with ``0 <= lower < upper`` and `upper` possibly
-    #: infinite. `None`, the default, means that it is not known.
+    #: Smallest interval outside which the density is zero, given as
+    #: ``(lower, upper)`` with ``0 <= lower < upper`` and ``upper`` possibly
+    #: infinite. ``None`` (default) means unspecified.
     support: tuple[float, float] | None = None
 
-    #: Points inside the support at which the density jumps or has a kink, or
-    #: which separate its modes. Each piece between them is integrated on its
-    #: own, so it should hold one mode.
+    #: Interior points where the density jumps, has a kink, or separates modes.
+    #: Each sub-interval between breakpoints is integrated separately.
     breakpoints: tuple[float, ...] = ()
 
     # -----------------------------
     # compiled outputs
     # -----------------------------
+    #: Compiled numeric MGF callable ``f(t)`` using NumPy/SciPy.
     mgf: Callable | None = None
+
+    #: Compiled numeric CGF callable ``log M(t)`` using NumPy/SciPy.
     cgf: Callable | None = None
 
+    #: Compiled JAX MGF callable ``f(t)``.
     mgf_jax: Callable | None = None
+
+    #: Compiled JAX CGF callable ``log M(t)``.
     cgf_jax: Callable | None = None
 
+    #: Compiled numeric PDF callable ``p(theta)``.
     pdf_func: Callable | None = None
+
+    #: Compiled numeric log-PDF callable ``log p(theta)``.
     logpdf_func: Callable | None = None
 
-    #: Closed form for `log D^a M(t)`, called as ``f(order, t)`` with arrays that
-    #: broadcast, for any real `order >= 0`. `None`, the default, when the prior
-    #: declares no closed form.
+    #: Optional closed form for ``log D^a M(t)``, called as ``f(order, t)``
+    #: with broadcastable arrays for any real ``order >= 0``. ``None`` when the
+    #: prior declares no closed form.
     log_mgf_derivative: Callable | None = None
 
-    #: The MGF expression with `params` substituted, set by the registry route.
-    #: `None` on a prior built by hand, which keeps its own `mgf_sym`.
+    #: MGF expression with ``params`` substituted (set by
+    #: :meth:`from_registry`; ``None`` on hand-built priors).
     mgf_sym_out: Any = None
 
-    #: `log M(t)`, set by both construction routes.
+    #: Symbolic CGF expression ``log M(t)``, populated on construction.
     cgf_sym: Any = None
 
     # The functions every compiled prior has, and those of the incomplete MGF.
@@ -388,50 +351,41 @@ class MGFPrior:
     # USER ROUTE: manual construction compiler
     # ============================================================
     def as_MGFPrior(self):
-        """
-        Compile the prior object from raw inputs into a fully functional prior.
+        """Compile raw symbolic or backend inputs into callable prior functions.
 
-        This method takes the raw symbolic or backend inputs stored in the instance
-        (`mgf_sym`, `pdf_sym`, `mgf_backend`, `pdf_backend`) and compiles them into
-        callable functions for MGF, CGF, PDF, and their JAX counterparts. It also
-        populates the compiled attributes (`mgf`, `cgf`, `mgf_jax`, `cgf_jax`,
-        `pdf_func`, `logpdf_func`).
+        Populates ``mgf``, ``cgf``, ``mgf_jax``, ``cgf_jax``, ``pdf_func``,
+        and ``logpdf_func`` in place and returns ``self`` for chaining.
 
         Two construction modes are supported:
-            1. **Symbolic mode**: if both `mgf_sym` and `pdf_sym` are provided,
-            the values in `params` are substituted for the symbols of the same
-            name, and the expressions are lambdified to NumPy and JAX functions.
-            The CGF is derived as `log(mgf_sym)`.
-            2. **Backend mode**: if both `mgf_backend` and `pdf_backend` are provided,
-            they are wrapped to accept a backend parameter (`xp=np` or `xp=jnp`),
-            and the CGF and log-PDF are derived numerically.
 
-        The method modifies the instance in place and returns it for chaining.
+        1. **Symbolic mode**: when both ``mgf_sym`` and ``pdf_sym`` are set,
+           values in ``params`` are substituted and expressions are compiled
+           with ``sympy.lambdify`` for NumPy/SciPy and JAX. ``cgf_sym`` is set
+           to ``log(mgf_sym)``.
+        2. **Backend mode**: when both ``mgf_backend`` and ``pdf_backend`` are
+           set, they are wrapped for ``xp=numpy`` and ``xp=jax.numpy``, and
+           CGF and log-PDF are computed numerically.
 
         Returns
         -------
         MGFPrior
-            The compiled prior object (self), with all callables populated.
+            The compiled prior object (``self``).
 
         Raises
         ------
         ValueError
-            If neither a valid symbolic pair nor a valid backend pair is provided,
-            or if only one of a required pair is given.
+            If neither a valid symbolic pair nor a valid backend pair is
+            provided, or if only one member of a pair is given.
 
         Notes
         -----
-
-        - The symbolic mode requires both `mgf_sym` and `pdf_sym` to be SymPy
-          expressions containing the canonical variable `t` (for MGF) and `theta`
-          (for PDF).
-
-        - The backend mode requires both `mgf_backend` and `pdf_backend` to be
-          callables with signature `(x, xp, **params)` where `x` is the evaluation
-          point and `xp` is either `numpy` or `jax.numpy`.
-
-        - The `params` dictionary (if provided) is copied. The backend mode
-          passes it to the backend functions.
+        - Symbolic mode expects ``mgf_sym`` in
+          :data:`jumufraktiv.symbols.t` and ``pdf_sym`` in
+          :data:`jumufraktiv.symbols.theta`.
+        - Backend mode expects callables with signature ``(x, xp, **params)``,
+          where ``xp`` is either ``numpy`` or ``jax.numpy``.
+        - ``params`` is copied when provided and forwarded to backend
+          callables as keyword arguments.
 
         Examples
         --------
@@ -531,46 +485,41 @@ class MGFPrior:
     # ============================================================
     @classmethod
     def from_registry(cls, prior_name, params=None, simplify=False):
-        """
-        Build a fully compiled prior object from the registry.
+        """Build a fully compiled prior object from the registry.
 
-        This factory method retrieves the prior specification from the global
-        `PRIOR_REGISTRY` and constructs a `MGFPrior` instance with all
-        symbolic and numeric functions compiled. It automatically includes
-        both complete and incomplete MGF (iMGF) functions if they are available
-        in the registry.
+        Retrieves the prior specification from
+        :data:`jumufraktiv.registry.PRIOR_REGISTRY` and returns a compiled
+        :class:`MGFPrior`, including incomplete MGF (iMGF) callables when
+        supplied by the registry entry.
 
         Parameters
         ----------
         prior_name : str
-            Name of the prior distribution as registered in `PRIOR_REGISTRY`.
+            Name of the prior distribution as registered in
+            :data:`jumufraktiv.registry.PRIOR_REGISTRY`.
         params : dict, optional
-            Numeric hyperparameters for the prior (e.g., `{'alpha':2.0, 'beta':3.0}`).
+            Numeric hyperparameters for the prior (for example
+            ``{'alpha': 2.0, 'beta': 3.0}``).
         simplify : bool, default False
-            If True, simplify the symbolic expressions using SymPy.
+            If ``True``, simplify the symbolic expressions with SymPy.
 
         Returns
         -------
         MGFPrior
-            A fully compiled prior object with all callables populated.
+            A compiled prior object with all callables populated.
 
         Raises
         ------
         ValueError
-            If `prior_name` is not in the registry, or if the registry does not
-            provide the required MGF and PDF functions.
+            If ``prior_name`` is unknown, or if the registry specification
+            omits required MGF or PDF entries.
 
         Notes
         -----
-
-        - The registry entry must provide at least `mgf_sym`, `pdf_sym`, `mgf`,
-          `cgf`, and `pdf_func`.
-
-        - If iMGF functions (`imgf_sym`, `imgf`, `imgf_jax`, etc.) are present,
-          they are also extracted and stored.
-
-        - The method bypasses the manual `as_MGFPrior` compiler and directly
-          assigns the compiled functions to the object.
+        Registry entries must supply at least ``mgf_sym``, ``pdf_sym``,
+        ``mgf``, ``cgf``, and ``pdf_func``. Optional incomplete MGF entries
+        (``imgf_sym``, ``logimgf_sym``, ``imgf``, ``logimgf``, ``imgf_jax``,
+        ``logimgf_jax``) and ``log_mgf_derivative`` are attached when present.
 
         Examples
         --------
@@ -654,9 +603,18 @@ class MGFPrior:
     # ============================================================
     @staticmethod
     def is_MGFPrior(obj) -> bool:
-        """
-        Check if an object is a fully compiled MGFPrior.
-        Requires all six compiled functions to be present.
+        """Check whether an object provides all six compiled prior callables.
+
+        Parameters
+        ----------
+        obj : object
+            Object to inspect for ``mgf``, ``cgf``, ``mgf_jax``, ``cgf_jax``,
+            ``pdf_func``, and ``logpdf_func``.
+
+        Returns
+        -------
+        bool
+            ``True`` if all six attributes are callable, otherwise ``False``.
         """
         return all(callable(getattr(obj, name, None)) for name in MGFPrior._COMPILED)
 
@@ -664,17 +622,14 @@ class MGFPrior:
     # iMGF SUPPORT CHECK
     # ============================================================
     def has_iMGF(self) -> bool:
-        """
-        Check if this prior object has complete incomplete MGF (iMGF) support.
+        """Check whether this prior provides complete incomplete MGF support.
 
-        Returns True only if all six iMGF-related functions are present:
-
-        - imgf         (numeric ordinary)
-        - logimgf      (numeric log)
-        - imgf_jax     (JAX ordinary)
-        - logimgf_jax  (JAX log)
-        - imgf_sym     (symbolic ordinary)
-        - logimgf_sym  (symbolic log)
+        Returns
+        -------
+        bool
+            ``True`` only if all six incomplete MGF attributes are present:
+            ``imgf``, ``logimgf``, ``imgf_jax``, ``logimgf_jax``, ``imgf_sym``,
+            and ``logimgf_sym``.
         """
         names = (*self._INCOMPLETE, "imgf_sym", "logimgf_sym")
         return all(getattr(self, name, None) is not None for name in names)

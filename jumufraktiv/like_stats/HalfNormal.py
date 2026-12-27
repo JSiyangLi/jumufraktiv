@@ -1,21 +1,20 @@
-"""
-HalfNormal.py
+r"""Half-Normal likelihood statistics for MGF marginalisation.
 
-Functions for preparing Half-Normal likelihood statistics for MGF marginalisation.
+For a Half-Normal distribution with scale :math:`\sigma > 0` and precision
+parameter :math:`\theta = 1/\sigma^2`, the density for :math:`y \ge 0` is
 
-For a Half-Normal distribution with scale parameter σ, the density for y ≥ 0 is:
+.. math::
 
-    f(y; σ) = (√(2) / (σ √π)) * exp(- y² / (2 σ²))
+   f(y; \sigma) = \sqrt{\frac{2}{\pi\sigma^2}}\,
+                  \exp\!\left(-\frac{y^2}{2\sigma^2}\right)
+                = c(y)\, \theta^{a(y)} e^{-b(y)\, \theta},
 
-Writing θ = 1/σ², this becomes:
-    L(θ; y) = c(y) * θ^{a(y)} * exp(-b(y) θ)
+with :math:`a(y) = 1/2`, :math:`b(y) = y^2 / 2`, and
+:math:`c(y) = \sqrt{2/\pi}`. For a sample of size :math:`n`:
 
-with a(y) = 1/2, b(y) = y² / 2, c(y) = √(2/π).
-
-For a sample of size n:
-    a = n/2
-    b = Σ y_i² / 2
-    log_c = n/2 * (log(2) - log(π))
+- :math:`a = n / 2`
+- :math:`b = \sum_i y_i^2 / 2`
+- :math:`\log c = (n / 2)(\log 2 - \log\pi)`
 """
 
 import math
@@ -39,32 +38,26 @@ def _inputs(data):
 def readyHalfNormal(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Half-Normal likelihood.
+    """Compute sufficient statistics for a Half-Normal likelihood.
 
-    The likelihood (in terms of precision θ = 1/σ²) is:
-        L(θ; y) = √(2/π) * θ^{1/2} * exp(-θ * y² / 2)
-
-    For a sample of size n:
-        a = n/2
-        b = Σ y_i² / 2
-        log_c = n/2 * (log(2) - log(π))
+    Parameterised in the precision ``theta = 1 / sigma**2``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be non-negative).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed non-negative values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or negative.
     """
     data_vals = _inputs(data)
     n = len(data_vals)
@@ -81,24 +74,20 @@ def readyHalfNormal(
 def eachHalfNormal(
     data: pd.DataFrame | pd.Series | list | np.ndarray, **kwargs
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Half-Normal likelihood.
-
-    For each observation y_i:
-        a_i = 0.5
-        b_i = y_i² / 2
-        log_c_i = 0.5 * (log(2) - log(π))
+    """Compute per-element sufficient statistics for a Half-Normal likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be non-negative).
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed non-negative values, length ``n``.
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------

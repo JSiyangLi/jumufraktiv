@@ -12,6 +12,9 @@ without a deprecation period.
 
 ### Added
 
+- **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
+  papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
+  sidebar.
 - **Four tutorials in the documentation**, with their code, output and figures on the page: pump
   failure, cake baking, ship damage and X-ray sources. They are Python scripts in `docs/tutorials`
   that run while the site is built. The cake and ship tutorials download their data. `pip install
@@ -164,6 +167,13 @@ without a deprecation period.
 
 ### Changed
 
+- Refreshed `README.rst` with the logo banner, status and citation badges, quick-navigation links,
+  updated *Biometrika* 113(4) citation, and simplified quick start; aligned `pyproject.toml`
+  development-status classifier to `4 - Beta`.
+- Split the Sphinx API reference (`docs/api.rst`) into `docs/api/{core,likelihoods,priors,backends}.rst`,
+  added `html_favicon` and a landing-page navigation card grid, fixed the `MGFDerivative`
+  cross-reference in `docs/tutorials/pump_failure.py`, and standardised NumPyDoc/reStructuredText
+  docstrings across the package.
 - **`method="auto"` is faster.** For the built-in priors a single point takes 1 to 2 ms, 7 to 30
   times less than before, or more for the broken power law, and 1000 points under a Gamma prior take 0.05 s in place of 4.5 s. A
   posterior quantile takes 7 ms in place of about 1 s, and 100 draws from `post_sample` 0.01 s in
@@ -299,6 +309,7 @@ without a deprecation period.
 
 ### Removed
 
+- The obsolete `jumufraktiv/development_diary` scratch file.
 - The `int_tol` argument of `post_predictive`. The constructor still takes it.
 - `broken_power_law_logmgf`, a duplicate of `broken_power_law_cgf`.
 - The `tol` argument of `fractionalDeriv_numeric_mpmath`, which was never read. Use `dps`.

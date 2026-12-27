@@ -1,47 +1,45 @@
-"""
-MGFLinearModel_class.py
+r"""Linear-transformation MGF marginalisation for multiple latent parameters.
 
-Defines the `MGFLinearModel` class: MGF marginalisation when the
-observation-level parameters are a linear transformation of independent
-positive latent parameters,
+Defines :class:`MGFLinearModel`, which handles models whose observation-level
+parameters are a linear transformation of independent positive latent
+parameters:
 
-    β = d + R Θ,    β_j = d_j + Σ_i R_ji Θ_i,
+.. math::
 
-with a known design matrix `R` and a known offset `d`. Conditional on `β` the
-observations are independent, each with a likelihood in the MGF-marginalisable
-family, `c_j β_j^{a_j} e^{-b_j β_j}`.
+   \beta = d + R\,\Theta, \qquad \beta_j = d_j + \sum_i R_{ji}\,\Theta_i,
 
-What is computed
-----------------
-The marginal likelihood is the mixed Liouville-Caputo derivative
+with known non-negative design matrix ``R`` and offset ``d``. Conditional on
+``beta``, the observations are independent with likelihoods in the
+MGF-marginalisable family, :math:`c_j\,\beta_j^{a_j}\exp(-b_j\,\beta_j)`.
 
-    p(y) = c(y) D_t^a [ e^{tᵀd} Π_i M_i((Rᵀt)_i) ]  at t = -b,
+The marginal likelihood is the mixed Liouville--Caputo derivative
 
-which equals `c(y) E[Π_j β_j^{a_j} e^{-b_j β_j}]`. The exponential separates
-over the latent parameters whatever `R` is, because `Σ_j b_j β_j` is linear in
-`Θ`. Only the power `Π_j β_j^{a_j}` can couple them, so the class sorts the
-observations by how many terms `β_j` has:
+.. math::
 
-- **The offset alone**, `β_j = d_j`. The factor is a constant.
-- **One term**, `β_j = R_ji Θ_i`. The power is `R_ji^{a_j} Θ_i^{a_j}`, for any
-  real `a_j >= 0`. When every observation is of this kind `R` is a block
-  design, and the evidence is a product of univariate derivatives, one per
-  latent parameter.
-- **Several terms, `a_j` a whole number.** `β_j^{a_j}` is expanded as a
-  polynomial in `Θ`. Every coefficient is non-negative, so the expansion
-  cannot cancel, and each monomial is a product of univariate derivatives.
-- **Two terms, `d_j + R_ji Θ_i`, with `a_j` fractional.** The expansion does
-  not terminate. If no other observation couples `Θ_i` to another latent
-  parameter the expectation is one-dimensional and is computed by quadrature
-  in `log Θ_i`. A whole-number `a_j` takes the same route where that is faster.
+   p(y) &= c(y)\, D_t^a\!\left[e^{t^\top d}
+           \prod_i M_i\big((R^\top t)_i\big)\right]_{t=-b} \\
+        &= c(y)\, \mathbb{E}\!\left[\prod_j \beta_j^{a_j} e^{-b_j\,\beta_j}\right].
 
-A fractional `a_j` needs a mixed fractional derivative that does not separate
-over the latent parameters when its observation involves two or more of them, or
-when it has an offset and another observation couples its latent parameter to a
-second one. That derivative is not implemented and is refused.
+The exponential separates across latent parameters for any ``R``, and only the
+power :math:`\prod_j \beta_j^{a_j}` can couple them. Observations are
+therefore classified by how many terms ``beta_j`` contains:
 
-This module evaluates no derivative and no integral itself. It asks the prior's
-own closed form, the default route or `mgfDerivative`.
+- **Offset only** (:math:`\beta_j = d_j`): contributes a constant factor.
+- **One term** (:math:`\beta_j = R_{ji}\,\Theta_i`): contributes to the
+  univariate derivative of :math:`\Theta_i` for any real :math:`a_j \ge 0`.
+- **Several terms, integer order**: :math:`\beta_j^{a_j}` is expanded as a
+  polynomial with non-negative coefficients so no cancellation occurs, and each
+  monomial factors into univariate derivatives.
+- **Two terms with fractional order**: when no other observation couples
+  :math:`\Theta_i` to another latent parameter, the expectation is evaluated by
+  one-dimensional quadrature in :math:`\log\Theta_i`. Whole-number orders take
+  the same route when quadrature is cheaper than expansion.
+
+A fractional order on an observation involving two or more latent parameters
+(or an offset coupled to another parameter) is not implemented and raises
+``NotImplementedError``. Each univariate derivative delegates to the prior's
+``log_mgf_derivative`` closed form, the default expectation route, or
+:func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
 """
 
 import math
@@ -83,66 +81,80 @@ MAX_WORK_ALONE = 1_000_000
 
 
 class MGFLinearModel:
-    """
-    Evidence and posteriors when parameters are linear in latent ones.
+    """Evidence and posteriors when observation parameters are linear in latent ones.
 
-    Observation `j` has the MGF-marginalisable likelihood of the package, with
-    its parameter equal to `beta[j] = offset[j] + design[j] @ Theta`. The
-    latent `Theta[i]` are independent and positive, each with its own prior.
-    The latent parameters are integrated out analytically, or by
-    one-dimensional quadrature where the prior has no closed-form derivative or
-    an offset meets a fractional derivative order.
+    Observation ``j`` uses the chosen MGF-marginalisable likelihood with
+    parameter ``beta[j] = offset[j] + design[j] @ Theta``. The latent
+    parameters ``Theta[i]`` are independent and positive, each with its own
+    prior, and are integrated out analytically or by one-dimensional quadrature
+    where no closed form exists or an offset meets a fractional order.
 
-    Generalised linear mixed models with an identity or inverse link are of
-    this form, with the random-effect design matrix in `design` and the fixed
-    effects in `offset`. So are log-link models with a multiplicative random
-    effect, with the fixed effects as the non-zero entries of `design`.
+    Generalised linear mixed models with an identity or inverse link take this
+    form with the random-effect design matrix in ``design`` and fixed effects
+    in ``offset``. Log-link models with multiplicative random effects place
+    the fixed effects in the non-zero entries of ``design``.
 
     Parameters
     ----------
     prior : MGFPrior or sequence of MGFPrior
-        Prior of the latent parameters. One prior is shared by every column of
-        `design`; a sequence supplies one per column.
+        Prior of the latent parameters. A single prior is shared across every
+        column of ``design``; a sequence supplies one prior per column.
     data : array-like, shape (m,)
         The observations.
     design : array-like, shape (m, n)
-        The matrix `R`. Entries must be non-negative.
-    offset : float or array-like, optional
-        The offset `d`, a scalar or one value per observation. Entries must be
-        non-negative. Default 0.
-    likelihood : str, optional
-        Name of the likelihood, as for `MGFDerivative`.
-    method : str, optional
-        Derivative backend. `"auto"` uses a prior's closed-form derivative
-        where it declares one and quadrature in `log(Theta)` otherwise. Any
-        other value is passed to `mgfDerivative` as it stands. Two cases use
-        the quadrature whatever `method` is: an offset with a fractional order,
-        and an offset with whole-number orders whose total is in the hundreds
-        or more, on one latent parameter.
-    log : bool, optional
-        Whether `evidence` returns `log p(y)` (default) or `p(y)`.
+        The non-negative design matrix ``R``.
+    offset : float or array-like, default 0.0
+        The non-negative offset ``d``, as a scalar or shape ``(m,)``.
+    likelihood : str, default 'poisson'
+        Name of the likelihood, matching :class:`~jumufraktiv.MGFDerivative`.
+    method : str, default 'auto'
+        Derivative backend. ``"auto"`` uses a prior's closed-form derivative
+        when available and quadrature in ``log(Theta)`` otherwise. Any other
+        value is forwarded to
+        :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`. Two cases always
+        use quadrature: an offset with a fractional order, and an offset with
+        large whole-number orders on one latent parameter.
+    log : bool, default True
+        Whether :meth:`evidence` returns ``log p(y)`` (default) or ``p(y)``.
     **kwargs
-        The likelihood's known parameters, scalars or one value per
-        observation, and any derivative option `mgfDerivative` accepts. Under
-        `method="auto"` only `int_tol` has an effect, and any other option
-        gives a warning.
+        Known parameters of the likelihood (scalars or shape ``(m,)``) and
+        derivative options accepted by
+        :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`. Under
+        ``method="auto"`` only ``int_tol`` takes effect; other options emit a
+        ``UserWarning``.
+
+    Attributes
+    ----------
+    design : numpy.ndarray, shape (m, n)
+        Read-only copy of the non-negative design matrix ``R``.
+    offset : numpy.ndarray, shape (m,)
+        Broadcast non-negative offset vector ``d``.
+    priors : tuple of MGFPrior
+        One prior object per latent parameter (length ``n``).
+    likelihood : str
+        Lower-case likelihood name.
+    method : str
+        Requested derivative backend.
+    log : bool
+        Whether :meth:`evidence` returns the log marginal likelihood.
 
     Raises
     ------
     ValueError
-        If the shapes disagree, if `design` or `offset` has a negative entry,
-        if some `beta[j]` is identically zero, if the evidence diverges, or if
-        whole-number orders on observations that share several latent parameters
-        are too large to expand.
+        If shapes disagree, if ``design`` or ``offset`` contains a negative or
+        non-finite entry, if some ``beta[j]`` is identically zero, if the
+        evidence diverges, or if coupled whole-number orders are too large to
+        expand.
     NotImplementedError
-        If a fractional derivative order falls on an observation involving
-        several latent parameters, or if a prior has free hyperparameters.
+        If a fractional order falls on an observation involving several latent
+        parameters, or if a prior has free hyperparameters.
 
     Notes
     -----
-    `design` and `offset` must be non-negative because the parameter of every
-    likelihood in the family is positive, and because
-    `D^a e^{t beta} = beta^a e^{t beta}` holds only for `beta > 0`.
+    ``design`` and ``offset`` must be non-negative because every likelihood in
+    the family requires a positive parameter and
+    :math:`D^a e^{t\\beta} = \\beta^a e^{t\\beta}` holds only for
+    :math:`\\beta > 0`.
 
     Examples
     --------
@@ -466,13 +478,13 @@ class MGFLinearModel:
     # EVIDENCE AND JOINT POSTERIOR
     # ========================================================
     def evidence(self) -> float:
-        """
-        Return the marginal likelihood of all the observations.
+        """Return the marginal likelihood of all observations.
 
         Returns
         -------
         float
-            `log p(y)` when the model was built with `log=True`, else `p(y)`.
+            ``log p(y)`` when constructed with ``log=True``, otherwise
+            ``p(y)``.
 
         Examples
         --------
@@ -488,27 +500,27 @@ class MGFLinearModel:
         return self._log_evidence if self.log else _exp(self._log_evidence)
 
     def post_raw_moment(self, q: ArrayLike, log: bool = True) -> float:
-        """
-        Compute the joint posterior moment `E[prod(Theta**q) | y]`.
+        r"""Compute the joint posterior moment :math:`E[\prod_i \Theta_i^{q_i} \mid y]`.
 
         Parameters
         ----------
         q : array-like, shape (n,)
-            One order per latent parameter. An order may be fractional, and
-            may be negative down to minus the total derivative order of that
+            One order per latent parameter. Orders may be fractional, and may
+            be negative down to minus the total derivative order of that
             parameter's own observations.
-        log : bool, optional
-            Return the log-moment (default) or the moment.
+        log : bool, default True
+            Return the log-moment if ``True``, or the ordinary moment if
+            ``False``.
 
         Returns
         -------
         float
-            The moment, or its logarithm.
+            The joint raw moment, or its logarithm.
 
         Notes
         -----
-        The posterior mean of the ratio `Theta[i] / Theta[k]` is this moment
-        with `q[i] = 1`, `q[k] = -1` and zeros elsewhere.
+        The posterior mean of the ratio ``Theta[i] / Theta[k]`` is obtained by
+        setting ``q[i] = 1``, ``q[k] = -1``, and all other entries to zero.
 
         Examples
         --------
@@ -524,25 +536,24 @@ class MGFLinearModel:
         return value if log else _exp(value)
 
     def post_mgf(self, r: ArrayLike, log: bool = True) -> float:
-        """
-        Compute the joint posterior MGF `E[exp(r @ Theta) | y]`.
+        """Compute the joint posterior MGF :math:`E[\\exp(r^\\top \\Theta) \\mid y]`.
 
         Parameters
         ----------
         r : array-like, shape (n,)
-            One value per latent parameter.
-        log : bool, optional
-            Return the log-MGF (default) or the MGF.
+            One evaluation point per latent parameter.
+        log : bool, default True
+            Return the log-MGF if ``True``, or the ordinary MGF if ``False``.
 
         Returns
         -------
         float
-            The MGF, or its logarithm.
+            The joint posterior MGF, or its logarithm.
 
         Raises
         ------
         ValueError
-            If some `r[i]` lies at or beyond the edge of the MGF's domain.
+            If any ``r[i]`` lies at or beyond the edge of the MGF's domain.
 
         Examples
         --------
@@ -581,35 +592,35 @@ class MGFLinearModel:
     # POSTERIOR OF ONE LATENT PARAMETER
     # ========================================================
     def posterior(self, column: int) -> MGFDerivative:
-        """
-        Return the posterior of one latent parameter as an `MGFDerivative`.
+        """Return the posterior of one latent parameter as an ``MGFDerivative``.
 
-        Every method of `MGFDerivative` is then available: density, CDF,
-        quantiles, intervals, moments, sampling, the predictive for a new
-        observation, and sequential updating.
+        All methods of :class:`~jumufraktiv.MGFDerivative` are then available:
+        density, CDF, quantiles, intervals, moments, sampling, predictive
+        evaluation, and sequential updating.
 
         Parameters
         ----------
         column : int
-            Which latent parameter, as a column of `design`.
+            Column index in ``design`` identifying the latent parameter.
 
         Returns
         -------
         MGFDerivative
-            The posterior of `Theta[column]`, with the column's non-zero
-            entries as its `parameter_scale`. In a block design its
-            `evidence()` is that of the column's own observations. It is built
-            with `log=True` whatever this model's `log` is.
+            Posterior of ``Theta[column]``, with the column's non-zero entries
+            as ``parameter_scale``. In a block design, its ``evidence()``
+            equals that of the column's own observations. Always constructed
+            with ``log=True``.
 
         Raises
         ------
         NotImplementedError
-            If some observation involving this parameter, with a non-zero
-            derivative order, also has an offset or involves another latent
-            parameter. The marginal posterior is then a mixture, not a single
-            tilted prior. `post_raw_moment` and `post_mgf` still work.
+            If an observation involving this parameter with a non-zero
+            derivative order also has an offset or involves another latent
+            parameter. The marginal posterior is then a mixture rather than a
+            single tilted prior; :meth:`post_raw_moment` and :meth:`post_mgf`
+            remain available.
         ValueError
-            If no observation involves this parameter, whose posterior is then
+            If no observation involves this parameter, so its posterior equals
             its prior.
         """
         column = range(self.design.shape[1])[column]
@@ -648,35 +659,38 @@ class MGFLinearModel:
     def post_ratio_cdf(
         self, numerator: int, denominator: int, x: ArrayLike
     ) -> float | np.ndarray:
-        """
-        Compute `P(Theta[numerator] / Theta[denominator] <= x | y)`.
+        r"""Compute the posterior CDF of the ratio of two latent parameters.
+
+        Evaluates
+        :math:`P(\Theta_{\mathrm{num}} / \Theta_{\mathrm{den}} \le x \mid y)`.
 
         Parameters
         ----------
         numerator, denominator : int
-            Two different columns of `design`, neither with a mixture
-            posterior; see `posterior`.
+            Two distinct columns of ``design``, neither with a mixture
+            posterior (see :meth:`posterior`).
         x : float or array-like
-            Ratio(s) at which to evaluate the CDF.
+            Ratio value(s) at which to evaluate the CDF.
 
         Returns
         -------
         float or numpy.ndarray
-            The probability, on the ordinary scale, in the shape of `x`.
+            The probability on the ordinary scale, matching the shape of ``x``
+            (a Python float when ``x`` is scalar).
 
         Raises
         ------
         ValueError
-            If the two columns are the same, or if a posterior has mass outside
-            the range of a float64.
+            If the two columns are identical, or if a posterior places mass
+            outside the float64 range.
 
         Notes
         -----
-        The two latent parameters are independent given the data, so the
-        probability is the integral of the numerator's CDF at `x * theta`
-        against the denominator's density. For the ratio of two
-        observation-level parameters `s_i * Theta[g]` and `s_k * Theta[h]`,
-        evaluate at `x * s_k / s_i`.
+        The two latent parameters are conditionally independent given the data,
+        so the probability is the integral of the numerator's CDF at
+        ``x * theta`` against the denominator's density. For the ratio of two
+        observation-level parameters ``s_i * Theta[g]`` and ``s_k * Theta[h]``,
+        evaluate at ``x * s_k / s_i``.
 
         Examples
         --------

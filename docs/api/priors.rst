@@ -1,0 +1,27 @@
+Built-in Priors (``MGFdictionary``)
+===================================
+
+.. automodule:: jumufraktiv.MGFdictionary
+   :members:
+
+To construct any registered prior, call :meth:`jumufraktiv.MGFPrior.from_registry`.
+For instructions on supplying a custom prior with your own MGF and density, see
+:doc:`../tutorial`.
+
+.. automodule:: jumufraktiv.MGFdictionary.brokenPowerLawMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.gammaMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.heavisideMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.inverseGaussianMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.paretoMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.uniformMGF
+   :members:

@@ -1,43 +1,35 @@
-"""
-derivativeDispatch.py
+"""Unified dispatcher for integer and fractional MGF derivatives.
 
-Unified interface for computing derivatives of moment-generating functions (MGFs).
-
-This module provides the core derivative routines for the package, supporting
-both integer and fractional orders, and multiple computational backends.
-
-Functions:
-    - mgfDerivative : dispatcher for both integer and fractional orders
-    - mgfDerivative_integer : integer-order derivatives (symbolic, Bell, JAX)
-    - mgfDerivative_fractional : fractional-order derivatives (scipy, mpmath, symbolic)
-    - resolve_backend : which backend serves an order and a method
+Provides :func:`mgfDerivative`, :func:`mgfDerivative_integer`,
+:func:`mgfDerivative_fractional`, and :func:`resolve_backend`, routing calls
+across the symbolic, expectation, Bell-polynomial, JAX, fixed-grid, and
+``mpmath`` backends.
 
 Design principles:
-    1. **Symbol-numeric principle**: the return type depends only on whether
-       unresolved symbols remain; symbolic methods may return `sympy.Expr` or
-       numeric values.
-    2. **Log principle**: in numeric state, whether to store `(log_abs, sign)`
-       or a scalar value depends only on the `log` argument.
-    3. **Tuple-vectorisation principle**: evaluation points `(t, u)` are
-       broadcast to a common shape, supporting vectorised computation over
-       arrays of `t` and/or `u`.
 
-Backends:
-    - Expectation : the integral of `theta^a e^{t theta}` against the prior's
-      density (either order type; what `auto` uses at a numeric `t`).
-    - Symbolic : SymPy, by `sp.diff` for integer orders and by integrating the
-      Liouville--Caputo kernel for fractional ones.
+1. **Symbol-numeric principle**: the return type depends only on whether
+   unresolved symbols remain.
+2. **Log principle**: in the numeric state, whether a function returns
+   ``(log_abs, sign)`` or an ordinary value depends only on ``log``.
+3. **Tuple-vectorisation principle**: evaluation points ``(t, u)`` are
+   broadcast to a common shape and evaluated as one batch.
 
-    - Bell : Bell polynomials of the CGF's derivatives, which SymPy or JAX
-      supplies (integer orders).
-    - JAX : JAX `jet` or `grad` (integer orders).
-    - Grid : fixed-grid trapezoid on the z = e^u substitution, with exact
-      near-integer singularity subtraction (fractional; the `scipy` method).
+Available backends:
 
-    - Mpmath : high-precision quadrature (fractional).
+- ``expectation``: integrates :math:`\\theta^a e^{t\\theta}` against the prior
+  density (integer or fractional orders; default for numeric ``t`` under
+  ``method='auto'``).
+- ``symbolic``: SymPy differentiation for integer orders and Liouville--Caputo
+  integration for fractional orders where a closed form exists.
+- ``bell``: Bell polynomials of cumulants supplied by SymPy or JAX (integer
+  orders).
+- ``jax``: JAX ``jet`` or nested ``grad`` (integer orders).
+- ``scipy``: fixed-grid trapezoid quadrature on ``z = s * exp(u)`` with exact
+  near-integer singularity subtraction (fractional orders).
+- ``mpmath``: arbitrary-precision quadrature (fractional orders).
 
-Incomplete MGF (iMGF) derivatives are supported via the `complete=False` flag,
-which uses the prior's `imgf_sym` or `imgf_jax` functions.
+Incomplete MGF derivatives are requested with ``complete=False`` and require
+the prior's incomplete MGF functions.
 """
 
 import difflib
@@ -66,13 +58,9 @@ from jumufraktiv.symbolic_integerDeriv import integerDeriv_symbolic
 from jumufraktiv.symbols import t as t_sym
 from jumufraktiv.symbols import u as u_sym
 
-#: Tuning options the derivative layer understands, and which backend consumes
-#: each. This is the authoritative list: :data:`MGFDerivative_class.
-#: DERIVATIVE_KWARGS` is built from it rather than restated, so the constructor
-#: and the ``mgfDerivative*`` functions cannot disagree about what a valid
-#: option is. Both refuse an unrecognised name with a ``TypeError`` and a "did
-#: you mean" suggestion; two separate lists would eventually let one entry
-#: point raise where the other quietly filtered the name away.
+#: Mapping of backend tuning option names to the backend that reads each.
+#: :data:`jumufraktiv.MGFDerivative_class.DERIVATIVE_KWARGS` is derived from
+#: this table so the constructor and dispatcher accept the exact same options.
 BACKEND_OPTIONS = {
     "tol": "the fixed-grid fractional kernel and the expectation route",
     "dps": "the mpmath fractional kernel",
@@ -82,23 +70,14 @@ BACKEND_OPTIONS = {
     "timeout_seconds": "the symbolic fractional backend",
 }
 
-#: Every option name the derivative layer accepts, including the named
-#: parameters of :func:`mgfDerivative` itself that a caller may reasonably set.
+#: All option names accepted by the derivative layer, including
+#: ``integer_method`` and ``int_tol``.
 DERIVATIVE_OPTIONS = frozenset(BACKEND_OPTIONS) | {"integer_method", "int_tol"}
 
-#: Which tuning options each route actually reads, keyed by
-#: ``(order type, backend)``. The expectation route serves either order type,
-#: so it is keyed on ``None``.
-#:
-#: Distinct from :data:`BACKEND_OPTIONS`, and the two must not be merged.
-#: That one answers "does *any* backend read this name?", which is what
-#: separates an option from a misspelling. This one answers "does *the route
-#: about to run* read it?", which is what separates a value that takes effect
-#: from one that is discarded. A name can pass the first and fail the second,
-#: which is what :func:`_warn_discarded_options` reports.
-#:
-#: ``int_tol`` appears nowhere because :func:`resolve_backend` consumes it
-#: before any route is chosen, so it is never discarded.
+#: Tuning options consumed by each ``(order_type, backend)`` route. The
+#: expectation route serves both order types and is keyed on ``None``.
+#: ``int_tol`` is omitted because :func:`resolve_backend` consumes it before
+#: dispatch.
 ROUTE_OPTIONS = {
     (None, "expectation"): frozenset({"tol"}),
     ("integer", "symbolic"): frozenset(),
@@ -203,8 +182,8 @@ def _reject_unknown_options(kwargs, function_name):
     Notes
     -----
     Only names that reach *no* backend are refused here. A name that some
-    backend understands but the selected one does not -- ``dps`` under
-    ``method="scipy"``, say -- is accepted, dropped, and reported by
+    backend understands but the selected one does not (for example, ``dps``
+    under ``method="scipy"``) is accepted, dropped, and reported by
     :func:`_warn_discarded_options` as a ``UserWarning`` naming a method that
     would read it. The distinction matters under ``filterwarnings = error``,
     where the second case raises and this one does too, but with different
@@ -495,90 +474,75 @@ def mgfDerivative_integer(
     cgf_method: str = "auto",
     _intermediate: bool = False,
 ):
-    """
-    Compute an integer-order derivative of a prior MGF.
+    """Compute an integer-order derivative of a prior MGF.
 
-    This function respects the **symbol-numeric principle**: the return type
-    depends only on whether unresolved symbols remain.
-
-    - If `t` is `None` or if the substituted expression still contains free
-      symbols (e.g., hyperparameters), a symbolic expression is returned.
-
-    - If all symbols are resolved (numeric `t` and `u`), the derivative is
-      evaluated numerically.
-
-    The function also supports **tuple-vectorisation**: if `t` or `u` are
-    array-like, they are broadcast to a common shape and the derivative is
-    evaluated for all points simultaneously.
+    Respects the **symbol-numeric principle**: if ``t`` is ``None`` or free
+    symbols survive substitution, a SymPy expression is returned; otherwise a
+    numeric result is returned. Supports **tuple-vectorisation** by
+    broadcasting ``t`` and ``u`` to a common shape.
 
     Parameters
     ----------
     order : int or sympy.Expr
         Non-negative derivative order. A SymPy order must be integer-valued;
-        one that carries free symbols raises `NotImplementedError`.
+        free symbols raise ``NotImplementedError``.
     prior : MGFPrior
-        Prior object providing symbolic and/or backend MGF/PDF representations.
-    method : {"symbolic", "bell", "jax"}, optional
+        Prior object supplying symbolic and/or backend MGF/PDF functions.
+    method : {'symbolic', 'bell', 'jax'}, default 'symbolic'
         Derivative backend:
 
-        - `"symbolic"`: uses SymPy differentiation.
-        - `"bell"`: combines derivatives of the CGF through Bell polynomials.
-        - `"jax"`: uses JAX's `jet` or `grad` on the MGF, or on the CGF where
-          the MGF leaves float64's range.
+        - ``'symbolic'``: SymPy differentiation.
+        - ``'bell'``: Bell polynomials of CGF derivatives.
+        - ``'jax'``: JAX ``jet`` or nested ``grad`` on the MGF (or CGF when
+          the MGF leaves float64 range).
     t : float or array-like, optional
-        Evaluation point(s) for the canonical variable `t`. Only `"symbolic"`
-        can do without one.
+        Evaluation point(s) for :data:`jumufraktiv.symbols.t`. Only
+        ``'symbolic'`` allows ``t=None``.
     u : float or array-like, optional
-        Truncation point(s) for the incomplete MGF (used when `complete=False`).
-        If array-like, it is broadcast with `t` to form a batch of evaluation
-        points `(t, u)`.
-    simplify : bool, optional
-        If True, simplify the symbolic derivative expression.
-    log : bool, optional
-        If True, a numeric result is returned as `(log_abs, sign)`.
-        If False, as the ordinary derivative. A symbolic result is the
-        derivative itself in both cases.
-    complete : bool, optional
-        If True (default), differentiate the complete MGF (`prior.mgf_sym`).
-        If False, differentiate the incomplete MGF (`prior.imgf_sym`).
-    symbolic_timeout : float, optional
-        Time budget (seconds) for the symbolic path of the Bell backend. It is
-        checked before each order, so the order in progress always finishes.
-    cgf_method : str, optional
-        Method for CGF derivatives in the Bell backend (`'auto'`, `'jet'`, `'grad'`).
-    _intermediate : bool, optional
-        Private. Set by the fractional kernels, which call this at order
-        `floor(a) + 1` as a step towards the caller's order `a`. It suppresses
-        the `t = 0` moment check, which asks whether `E[Theta^order]` exists —
-        a question about what the caller requested, not about an internal step.
-        `E[Theta^1.5]` is finite for Pareto(alpha=2) even though `E[Theta^2]`
-        is not, so checking the intermediate would refuse a computable answer.
+        Truncation point(s) for the incomplete MGF when ``complete=False``.
+        Broadcast against ``t``.
+    simplify : bool, default False
+        If ``True``, simplify the symbolic derivative expression.
+    log : bool, default True
+        If ``True``, numeric results are returned as ``(log_abs, sign)``. If
+        ``False``, returns the ordinary derivative. Symbolic results are
+        unaffected by ``log``.
+    complete : bool, default True
+        If ``True``, differentiate the complete MGF. If ``False``,
+        differentiate the incomplete MGF.
+    symbolic_timeout : float, default 600.0
+        Time budget in seconds for symbolic CGF differentiation in the Bell
+        backend (checked before each order).
+    cgf_method : {'auto', 'jet', 'grad'}, default 'auto'
+        Method for CGF derivatives in the Bell backend.
+    _intermediate : bool, default False
+        Internal flag set by fractional kernels when calling at
+        ``floor(a) + 1`` so the ``t = 0`` moment guard is applied to the
+        caller's requested order rather than the intermediate integer order.
 
     Returns
     -------
-    sympy.Expr, tuple (log_abs, sign), or float / np.ndarray
-        - If `t` is `None` or free symbols remain: `sympy.Expr`, or a list of
-          them for an array of points.
-        - If evaluation is numeric:
-            - `log=True`: `(log_abs, sign)` (scalars or arrays).
-            - `log=False`: numeric value (scalar or array).
+    sympy.Expr, list of sympy.Expr, tuple, float, or numpy.ndarray
+        SymPy expression (or list for array points) when free symbols remain;
+        ``(log_abs, sign)`` when numeric with ``log=True``; or scalar/array
+        derivative values when numeric with ``log=False``. Array outputs match
+        the broadcast shape of ``(t, u)``.
 
     Raises
     ------
     ValueError
-        If the request is invalid, or if the backend's result is known to be
-        wrong: cancelled, negative, zero, infinite or nan. The message then
-        names `method='auto'`.
+        If the request is invalid, or if the backend result is cancelled,
+        negative, zero, infinite, or ``NaN`` (the message suggests
+        ``method='auto'``).
     NotImplementedError
-        If `order` carries free symbols.
+        If ``order`` carries free symbols.
 
     Notes
     -----
-
-    - The canonical symbols `t` and `u` are imported from `jumufraktiv.symbols`.
-    - The symbolic method compiles the derivative with `lambdify` and evaluates
-      all points at once. Points outside float64's range are evaluated one by
-      one with `.subs().evalf()`.
+    The canonical symbols ``t`` and ``u`` come from
+    :mod:`jumufraktiv.symbols`. The symbolic backend compiles derivatives with
+    ``lambdify`` for batched float64 evaluation and re-evaluates out-of-range
+    points in SymPy.
 
     Examples
     --------
@@ -722,96 +686,73 @@ def mgfDerivative_fractional(
     u: float | np.ndarray | list | None = None,
     **kwargs,
 ):
-    """
-    Unified interface for fractional derivatives of the MGF.
+    """Unified interface for fractional derivatives of the MGF.
 
-    This function respects the **symbol-numeric principle**: the return type
-    depends only on whether unresolved symbols remain.
-
-    - If `method='symbolic'` and `t` is `None` or the expression still contains
-      free symbols, a symbolic expression is returned.
-
-    - If `t` is numeric (scalar or array), the derivative is evaluated numerically
-      using either `scipy` or `mpmath` backend.
-
-    The function supports **tuple-vectorisation**: `t` and `u` (for incomplete MGF)
-    are broadcast to a common shape, and the derivative is evaluated for all
-    points simultaneously.
+    Respects the **symbol-numeric principle**: ``method='symbolic'`` returns a
+    SymPy expression when ``t`` is ``None`` or free symbols remain, while
+    numeric evaluations broadcast ``(t, u)`` to a common shape and evaluate as
+    a batch.
 
     Parameters
     ----------
     order : float
-        Fractional order (positive).
+        Positive fractional derivative order.
     prior : MGFPrior
-        Prior object providing symbolic and/or backend MGF/PDF representations.
+        Prior object supplying symbolic and/or backend MGF/PDF functions.
     method : {'scipy', 'mpmath', 'symbolic'}, default 'scipy'
         Computation backend:
 
-        - `'scipy'`: uses the fixed-grid kernel in
-          `numeric_fractionalDeriv_grid`.
-
-        - `'mpmath'`: uses `mpmath.quad` (high precision).
-        - `'symbolic'`: returns a symbolic expression (may be slow).
+        - ``'scipy'``: fixed-grid quadrature in
+          :mod:`jumufraktiv.numeric_fractionalDeriv_grid`.
+        - ``'mpmath'``: high-precision quadrature via ``mpmath``.
+        - ``'symbolic'``: closed-form integration in SymPy (may be slow).
     t : float or array-like, optional
-        Evaluation point(s) for the canonical variable `t`. Required for numeric
-        methods.
+        Evaluation point(s) for :data:`jumufraktiv.symbols.t`. Required for
+        numeric backends.
     simplify : bool, default False
-        If True, simplify the symbolic expression (method='symbolic' only).
+        If ``True``, simplify the symbolic expression (``method='symbolic'``
+        only).
     complete : bool, default True
-        If True, differentiate the complete MGF (`prior.mgf_sym`).
-        If False, differentiate the incomplete MGF (`prior.imgf_sym`).
+        If ``True``, differentiate the complete MGF. If ``False``,
+        differentiate the incomplete MGF.
     log : bool, default True
-        If True, numeric output is `(log_abs, sign)` where `log_abs` is the
-        natural logarithm of the absolute derivative and `sign` is ±1.
-        If False, return the ordinary derivative as a float. A symbolic result
-        is the derivative itself in both cases.
-    integer_method : str, default 'symbolic'
-        Method for integer derivatives inside the fractional integrator:
-        `'symbolic'`, `'bell'`, or `'jax'`. Spelled the same way here as in
-        `mgfDerivative`.
+        If ``True``, numeric output is ``(log_abs, sign)``. If ``False``,
+        returns the ordinary derivative. Symbolic results are unaffected.
+    integer_method : {'symbolic', 'bell', 'jax'}, default 'symbolic'
+        Backend for integer derivatives evaluated inside the fractional
+        integral.
     u : float or array-like, optional
-        Truncation point(s) for the incomplete MGF (used when `complete=False`).
-        If array-like, it is broadcast with `t` to form a batch of evaluation
-        points `(t, u)`.
-    **kwargs : additional keyword arguments passed to the underlying backend.
-        Only the names in `BACKEND_OPTIONS` are accepted; anything else raises
-        `TypeError` naming it. For `'scipy'`: `tol`. For `'mpmath'`: `dps`,
-        `use_tan`. For `'symbolic'`: `timeout_seconds`. An option that only
-        another backend reads has no effect and gives a `UserWarning`.
+        Truncation point(s) for the incomplete MGF when ``complete=False``.
+        Broadcast against ``t``.
+    **kwargs
+        Tuning options from :data:`BACKEND_OPTIONS`: ``tol`` (for ``'scipy'``),
+        ``dps`` and ``use_tan`` (for ``'mpmath'``), and ``timeout_seconds``
+        (for ``'symbolic'``). Options read only by another backend emit a
+        ``UserWarning``; unknown names raise ``TypeError``.
 
     Returns
     -------
-    sympy.Expr, tuple (log_abs, sign), or float / np.ndarray
-        - If `method='symbolic'` and `t` is `None` or free symbols remain:
-          `sympy.Expr`.
-
-        - If numeric evaluation:
-            - `log=True`: `(log_abs, sign)` (scalars or arrays).
-            - `log=False`: numeric value (scalar or array).
+    sympy.Expr, tuple, float, or numpy.ndarray
+        SymPy expression when ``method='symbolic'`` and free symbols remain;
+        ``(log_abs, sign)`` when numeric with ``log=True``; or scalar/array
+        derivative values when numeric with ``log=False``. Array outputs match
+        the broadcast shape of ``(t, u)``.
 
     Raises
     ------
     ValueError
-        If the request is invalid, if a numeric method is given no `t`, or if
-        the backend's result is known to be wrong: cancelled, negative, zero,
-        infinite or nan. The message then names `method='auto'`.
+        If the request is invalid, if ``t`` is missing for a numeric method,
+        or if the result is cancelled, negative, zero, infinite, or ``NaN``
+        (the message suggests ``method='auto'``).
     NotImplementedError
-        If `method='symbolic'` and SymPy finds no closed form.
+        If ``method='symbolic'`` and SymPy finds no closed form.
 
     Notes
     -----
-
-    - The canonical symbols `t` and `u` are imported from `jumufraktiv.symbols`.
-    - For the symbolic path, when `t` is an array, each element is evaluated
-      individually using `.subs().evalf()` to preserve accuracy (mpmath).
-
-    - The `scipy` backend uses a fixed-grid trapezoid rule on the `z = e^u`
-      substitution, with the range derived from `gamma = floor(order)+1-order`;
-      the `mpmath` backend uses `tanh-sinh` quadrature at arbitrary precision.
-
-    - A tuning option the selected backend does not read is accepted and
-      warned about rather than refused, since the same option may be valid for
-      a sibling backend. See `ROUTE_OPTIONS` for which backend reads what.
+    The ``scipy`` backend uses a fixed-grid trapezoid rule on ``z = s * exp(u)``
+    with range set by :math:`\\gamma = \\lfloor a \\rfloor + 1 - a`. The
+    ``mpmath`` backend uses arbitrary-precision ``tanh-sinh`` quadrature. See
+    :data:`ROUTE_OPTIONS` for which backend consumes each tuning option.
 
     Examples
     --------
@@ -1319,23 +1260,22 @@ def resolve_backend(
 ):
     """Classify a derivative order and settle which backend will serve it.
 
-    This is the single place where the backend matrix is encoded.
-    :func:`mgfDerivative` calls it to dispatch, and callers that need
-    to know *how* a request will be served — before serving it — call it for
-    that answer rather than re-deriving the rules.
+    Single source of truth for the backend matrix. :func:`mgfDerivative` calls
+    this function to dispatch, and callers that need to know how a request
+    will be represented call it directly.
 
     Parameters
     ----------
-    order : float, int or sympy.Basic
-        Derivative order. Must be scalar; array-like orders are resolved
-        element by element.
-    method : str, optional
-        Requested backend, or ``'auto'`` to choose one.
-    integer_method : str, optional
-        Backend used for the integer derivatives taken *inside* a fractional
-        computation. Ignored for integer and symbolic orders.
-    int_tol : float, optional
-        An order counts as an integer when it lies within ``int_tol`` of one.
+    order : float, int, or sympy.Basic
+        Scalar derivative order. Array-like orders are resolved element by
+        element.
+    method : str, default 'auto'
+        Requested backend, or ``'auto'`` to select the default.
+    integer_method : str, default 'symbolic'
+        Backend used for integer derivatives inside a fractional computation.
+        Ignored for integer and symbolic orders.
+    int_tol : float, default 1e-12
+        Tolerance below which an order is classified as an integer.
 
     Returns
     -------
@@ -1507,120 +1447,84 @@ def mgfDerivative(
     u: float | np.ndarray | list | None = None,
     **kwargs,
 ):
-    """
-    Unified wrapper for integer or fractional derivatives of the MGF.
+    """Unified dispatcher for integer and fractional MGF derivatives.
 
-    This function respects the **symbol-numeric principle**: the return type
-    depends only on whether unresolved symbols remain.
+    Respects the **symbol-numeric principle**: if ``t`` is ``None`` or free
+    symbols remain, a SymPy expression is returned (orders carrying free
+    symbols raise ``NotImplementedError``). Fully numeric requests return
+    numeric scalars or arrays in the broadcast shape of ``(order, t, u)``.
 
-    - If `t` is `None` or the expression still has free symbols, a symbolic
-      expression is returned. An `order` that carries free symbols raises
-      `NotImplementedError`.
-
-    - If `order`, `t`, and `u` (if applicable) are fully numeric, the derivative
-      is evaluated numerically using the selected backend.
-
-    The function supports **tuple-vectorisation**: if `t` or `u` are array-like,
-    they are broadcast to a common shape and the derivative is evaluated for
-    all points simultaneously.
-
-    If `order` is array-like, the results are returned in the shape of the
-    broadcast request. An `order` of shape ``(2, 3)`` against a scalar `t`
-    returns arrays of shape ``(2, 3)``; an `order` of shape ``(3,)`` against a
-    `t` of shape ``(3,)`` pairs them elementwise and returns shape ``(3,)``.
-
-    How that is *computed* depends on the route, and the difference is one of
-    cost rather than of result. When every element is numeric and the request
-    reaches the expectation route — `method='auto'` with a concrete `t`, or
-    `method='expectation'` — the whole array is one quadrature, because the
-    order enters the integrand only through ``order * log(theta)`` and the
-    prior's density does not depend on it.
-    Otherwise each element is dispatched independently.
-
-    Elements are not coerced. A fractional order stays fractional, `t` may be
-    `None` — in which case an array of expressions is returned, per the
-    symbol-numeric principle — and `u` is passed through unchanged.
+    When ``order`` is array-like and every element reaches the expectation
+    route (``method='auto'`` with numeric ``t``, or ``method='expectation'``),
+    the entire array is evaluated in one quadrature because the prior density
+    does not depend on ``order``. Otherwise elements are dispatched
+    individually and reassembled in the broadcast shape.
 
     Parameters
     ----------
     order : float, array-like, or sympy.Basic
-        Derivative order(s). An array is evaluated as one batch on the
-        expectation route and element by element otherwise; either way the
-        answers are the same and are returned in the broadcast shape.
-        A SymPy order must be integer-valued.
+        Derivative order(s). SymPy orders must be integer-valued.
     prior : MGFPrior
-        Prior object providing symbolic and/or backend MGF/PDF representations.
-    method : str, optional
-        Derivative backend. For integer orders: `'symbolic'`, `'bell'`, `'jax'`.
-        For fractional orders: `'scipy'`, `'mpmath'`, `'symbolic'`. For either:
-        `'expectation'`, which integrates `theta^a e^{t theta}` against the
-        prior's density. `'auto'`, the default, chooses `'expectation'` when `t`
-        is given; without `t` it chooses `'symbolic'`, which serves integer
-        orders only.
+        Prior object supplying symbolic and/or backend MGF/PDF functions.
+    method : str, default 'auto'
+        Derivative backend. Integer orders accept ``'symbolic'``, ``'bell'``,
+        or ``'jax'``; fractional orders accept ``'scipy'``, ``'mpmath'``, or
+        ``'symbolic'``; both accept ``'expectation'`` (which integrates
+        :math:`\\theta^a e^{t\\theta}` against the prior density). ``'auto'``
+        uses ``'expectation'`` when ``t`` is given and ``'symbolic'`` when
+        ``t`` is ``None`` at integer orders (at fractional orders it resolves
+        to ``'scipy'`` and raises ``ValueError`` unless ``t`` is provided).
     t : float or array-like, optional
-        Evaluation point(s) for the canonical variable `t`.
-    simplify : bool, optional
-        If True, simplify symbolic expressions.
-    complete : bool, optional
-        If True, differentiate the complete MGF (`prior.mgf_sym`).
-        If False, differentiate the incomplete MGF (`prior.imgf_sym`).
-    log : bool, optional
-        If True, numeric outputs return `(log_abs, sign)` where `log_abs` is
-        the natural logarithm of the absolute derivative and `sign` is ±1.
-        If False, return the ordinary derivative as a float. A symbolic result
-        is the derivative itself in both cases.
-    integer_method : str, optional
-        For fractional orders: method for integer derivatives inside the
-        fractional integrator (`'symbolic'`, `'bell'`, `'jax'`).
-    int_tol : float, optional
-        Tolerance for detecting integer order. If `|order - round(order)| < int_tol`,
-        the order is treated as an integer.
+        Evaluation point(s) for :data:`jumufraktiv.symbols.t`.
+    simplify : bool, default False
+        If ``True``, simplify symbolic expressions.
+    complete : bool, default True
+        If ``True``, differentiate the complete MGF. If ``False``,
+        differentiate the incomplete MGF.
+    log : bool, default True
+        If ``True``, numeric output is ``(log_abs, sign)``. If ``False``,
+        returns ordinary derivative values. Symbolic results are unaffected.
+    integer_method : {'symbolic', 'bell', 'jax'}, default 'symbolic'
+        Inner integer derivative backend for fractional integrators.
+    int_tol : float, default 1e-12
+        Tolerance below which an order counts as an integer.
     u : float or array-like, optional
-        Truncation point(s) for the incomplete MGF (used when `complete=False`).
-        If array-like, it is broadcast with `t` to form a batch of evaluation
-        points `(t, u)`.
-    **kwargs : additional keyword arguments passed to the underlying backend.
-        Only the names in `BACKEND_OPTIONS` are accepted; anything else raises
-        `TypeError`. For `'expectation'` and `'scipy'`: `tol`. For `'mpmath'`:
-        `dps`, `use_tan`. For `'bell'`: `symbolic_timeout`, `cgf_method`. For
-        `'symbolic'` at a fractional order: `timeout_seconds`. An option that
-        only another backend reads has no effect and gives a `UserWarning`.
+        Truncation point(s) for the incomplete MGF when ``complete=False``.
+        Broadcast against ``t``.
+    **kwargs
+        Tuning options from :data:`BACKEND_OPTIONS`: ``tol`` (for
+        ``'expectation'`` and ``'scipy'``), ``dps`` and ``use_tan`` (for
+        ``'mpmath'``), ``symbolic_timeout`` and ``cgf_method`` (for
+        ``'bell'``), and ``timeout_seconds`` (for ``'symbolic'`` at fractional
+        orders). Options read only by another backend emit a ``UserWarning``.
 
     Returns
     -------
-    sympy.Expr, tuple (log_abs, sign), or float / np.ndarray
-        - If `t` is `None` or free symbols remain: `sympy.Expr`, or — for an
-          array-like `order` — an object array of `sympy.Expr` in the shape of
-          the request.
-
-        - If numeric evaluation:
-            - `log=True`: `(log_abs, sign)` (scalars or arrays).
-            - `log=False`: numeric value (scalar or array).
-
-        Array results carry the shape of the broadcast request, not a flattened
-        or stacked one.
+    sympy.Expr, tuple, float, or numpy.ndarray
+        SymPy expression (or object array of expressions for array ``order``)
+        when free symbols remain; ``(log_abs, sign)`` when numeric with
+        ``log=True``; or scalar/array derivative values when numeric with
+        ``log=False``. Array outputs match the broadcast shape of
+        ``(order, t, u)``.
 
     Raises
     ------
     ValueError
-        If the request is invalid: an order, `t` or `u` that is not a number,
-        a `t` at which the MGF diverges, or a fractional order without `t`.
-        Also if an explicit backend's result is known to be wrong: cancelled,
-        negative, zero, infinite or nan. The message then names
-        `method='auto'`.
+        If an input is invalid, if ``t`` is outside the MGF domain, if a
+        fractional order has ``t=None``, or if an explicit backend produces a
+        cancelled, negative, zero, infinite, or ``NaN`` result.
     NotImplementedError
-        If `order` carries free symbols, or if `method='symbolic'` finds no
+        If ``order`` carries free symbols, or if ``method='symbolic'`` finds no
         closed form for a fractional order.
     TypeError
-        If a keyword argument is no backend's option.
+        If a keyword argument is not in :data:`DERIVATIVE_OPTIONS`.
 
     Notes
     -----
-
-    - The canonical symbols `t` and `u` are imported from `jumufraktiv.symbols`.
-    - An explicit `method` is never replaced. Differentiating an MGF can cancel
-      many digits, as it does for the uniform prior at high order; `'auto'`
-      integrates a positive function and cannot.
+    An explicit ``method`` is never silently replaced. Differentiating an MGF
+    can cancel digits when the CGF alternates in sign (for example the uniform
+    prior at high order); ``method='auto'`` integrates a positive integrand and
+    avoids cancellation.
 
     Examples
     --------

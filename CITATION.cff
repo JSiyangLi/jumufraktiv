@@ -38,6 +38,9 @@ preferred-citation:
       given-names: Maximilian
   journal: "Biometrika"
   year: 2026
+  volume: 113
+  issue: 4
+  doi: "10.1093/biomet/asag069"
   identifiers:
     - type: other
       value: "arXiv:2409.11167"
@@ -55,5 +58,8 @@ references:
         given-names: Maximilian
     journal: "Biometrika"
     year: 2026
+    volume: 113
+    issue: 4
+    doi: "10.1093/biomet/asag069"
     url: "https://academic.oup.com/biomet/article/113/4/asag069/9002860"
     notes: The method this package implements.

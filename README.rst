@@ -2,16 +2,50 @@
 jumufraktiv
 ===========
 
-Bayesian inference via fractional derivatives of prior moment-generating
-functions.
+.. image:: https://raw.githubusercontent.com/JSiyangLi/jumufraktiv/main/docs/_static/jumufraktiv_logo.png
+   :alt: jumufraktiv logo
+   :width: 180px
 
-.. image:: https://img.shields.io/badge/python-3.10%2B-blue.svg
+Bayesian inference via fractional derivatives of prior moment-generating
+functions: model evidence, posterior inference, and linear multi-parameter
+models for the MGF-marginalisable family.
+
+|docs| |ci| |docs-build| |biometrika| |arxiv| |python| |license|
+
+.. |docs| image:: https://img.shields.io/badge/docs-online-5E3F8C.svg
+   :target: https://jsiyangli.github.io/jumufraktiv/
+   :alt: Documentation
+
+.. |ci| image:: https://github.com/JSiyangLi/jumufraktiv/actions/workflows/ci.yml/badge.svg?branch=main
+   :target: https://github.com/JSiyangLi/jumufraktiv/actions/workflows/ci.yml
+   :alt: CI status
+
+.. |docs-build| image:: https://github.com/JSiyangLi/jumufraktiv/actions/workflows/docs.yml/badge.svg?branch=main
+   :target: https://github.com/JSiyangLi/jumufraktiv/actions/workflows/docs.yml
+   :alt: Documentation build status
+
+.. |biometrika| image:: https://img.shields.io/badge/Biometrika-10.1093%2Fbiomet%2Fasag069-5E3F8C.svg
+   :target: https://doi.org/10.1093/biomet/asag069
+   :alt: Biometrika paper DOI
+
+.. |arxiv| image:: https://img.shields.io/badge/arXiv-2409.11167-b31b1b.svg
+   :target: https://arxiv.org/abs/2409.11167
+   :alt: arXiv preprint 2409.11167
+
+.. |python| image:: https://img.shields.io/badge/python-3.10%2B-blue.svg
    :target: https://www.python.org/
    :alt: Python 3.10 or newer
 
-.. image:: https://img.shields.io/badge/license-MIT-blue.svg
+.. |license| image:: https://img.shields.io/badge/license-MIT-blue.svg
    :target: https://github.com/JSiyangLi/jumufraktiv/blob/main/LICENSE
    :alt: MIT license
+
+`Documentation <https://jsiyangli.github.io/jumufraktiv/>`__ ·
+`Installation <https://jsiyangli.github.io/jumufraktiv/installation.html>`__ ·
+`Core concepts <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__ ·
+`Tutorials <https://jsiyangli.github.io/jumufraktiv/examples.html>`__ ·
+`API reference <https://jsiyangli.github.io/jumufraktiv/api.html>`__ ·
+`Citing <https://jsiyangli.github.io/jumufraktiv/citing.html>`__
 
 .. readme-body-start
 
@@ -42,48 +76,28 @@ derivative of the prior MGF :math:`M`, of order :math:`a(y)`, evaluated at
 So the two components play different roles: :math:`a(y)` sets the order of
 differentiation and :math:`b(y)` the point of evaluation. When :math:`a(y)` is
 not an integer the derivative is fractional. This package uses the Liouville--Caputo
-definition of the fractional derivative. Everything else
+fractional derivative with lower terminal at :math:`-\infty`. That terminal is what
+gives :math:`D^{a} e^{t\theta} = \theta^{a} e^{t\theta}`, and hence
+:math:`D^{a} M(t) = \mathbb{E}[\theta^{a} e^{t\theta}]`. It also means the operator
+reads :math:`M` only on :math:`(-\infty, t]`, so the method works for priors whose
+MGF exists only for :math:`t \le 0`, such as the Pareto, or only for :math:`t < 0`,
+such as the improper heaviside prior. Everything else
 (density, CDF, quantiles, moments, predictive, MGF, sequential updating) follows from
 the same object. See the bibliography for more details on how these posterior quantities are analytically
 related to each other via fractional derivatives of the prior MGF, and how to compute them efficiently.
 
-The name of this package consists of two parts - "jumu", 矩母, means "moment-generating" in Chinese;
-"fraktiv", a newly-invented word by authors of this package, stands for "fractional derivatives".
+The name of this package consists of two parts: "jumu", 矩母, means "moment-generating" in Chinese;
+"fraktiv", a newly-invented word by the authors of this package, stands for "fractional derivatives".
 Together, "jumufraktiv" becomes "fractional derivatives of moment-generating (function)", the essential computation method of this package.
 Moreover, the word "jumufraktiv" sounds foreign in many languages, just like fractional derivatives and MGFs sound foreign in the world of Bayesian computation.
 In Chinese, although 矩母 is native, "fraktiv" is clearly a foreign word; in contrast, although "aktiv" is a native German word and "актив" is a Russian word, "jumu" and "Джуму" make this word sound foreign in both languages; moreover, this word is clearly foreign in English.
-
-Installation
-============
-
-.. code-block:: bash
-
-   pip install git+https://github.com/JSiyangLi/jumufraktiv.git
-
-The package is not on PyPI yet. To work from a checkout:
-
-.. code-block:: bash
-
-   git clone https://github.com/JSiyangLi/jumufraktiv.git
-   cd jumufraktiv
-   pip install -e ".[dev]"
-
-Optional extras: ``docs`` (Sphinx), ``examples`` (what the tutorials,
-notebooks and example script need), ``dev`` (tests and linting).
-
-None of the extras are needed for the built-in priors, which run on the
-core dependencies alone.
 
 Quick start
 ===========
 
 .. code-block:: python
 
-   from jumufraktiv import registry
-   from jumufraktiv.MGFPrior_class import MGFPrior
-   from jumufraktiv.MGFDerivative_class import MGFDerivative
-
-   registry.initialize()
+   from jumufraktiv import MGFDerivative, MGFPrior
 
    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
    post = MGFDerivative(prior, data=[1, 2, 3], likelihood="poisson", scale=1.0)
@@ -198,7 +212,50 @@ another package will serve you better.
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
    integrates the density. The `core concepts page
-   <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`_ has an example.
+   <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__ has an example.
+
+.. readme-body-end
+
+Installation
+============
+
+.. code-block:: bash
+
+   pip install git+https://github.com/JSiyangLi/jumufraktiv.git
+
+The package is not on PyPI yet. To work from a checkout:
+
+.. code-block:: bash
+
+   git clone https://github.com/JSiyangLi/jumufraktiv.git
+   cd jumufraktiv
+   pip install -e ".[dev]"
+
+Optional extras: ``docs`` (Sphinx), ``examples`` (what the tutorials,
+notebooks and example script need), ``dev`` (tests and linting). None of the
+extras are needed to use the package itself; the built-in priors and
+likelihoods run on the core dependencies alone. See the `installation guide
+<https://jsiyangli.github.io/jumufraktiv/installation.html>`__ for full details.
+
+Documentation and tutorials
+===========================
+
+Full documentation is hosted at
+`jsiyangli.github.io/jumufraktiv <https://jsiyangli.github.io/jumufraktiv/>`__:
+
+- `Core concepts <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__:
+  the calculation, posterior methods, custom priors, ``parameter_scale``,
+  ``MGFLinearModel``, and differentiation backends.
+- Worked tutorials (`examples overview
+  <https://jsiyangli.github.io/jumufraktiv/examples.html>`__):
+  `1. Pump failure <https://jsiyangli.github.io/jumufraktiv/tutorials/pump_failure.html>`__,
+  `2. Cake baking <https://jsiyangli.github.io/jumufraktiv/tutorials/cake_baking.html>`__,
+  `3. Ship damage <https://jsiyangli.github.io/jumufraktiv/tutorials/ship_damage.html>`__, and
+  `4. X-ray sources <https://jsiyangli.github.io/jumufraktiv/tutorials/xray_sources.html>`__.
+- `API reference <https://jsiyangli.github.io/jumufraktiv/api.html>`__:
+  user API, likelihoods, priors, and backends.
+- `Contributing <https://github.com/JSiyangLi/jumufraktiv/blob/main/CONTRIBUTING.md>`__:
+  development setup, tests, adding a likelihood or prior, and pull requests.
 
 Citation
 ========
@@ -206,25 +263,21 @@ Citation
 This package implements the methods of:
 
 Model evidence:
-   Li, S.-Y., van Dyk, D. A., & Autenrieth, M. *Using fractional derivatives to
-   derive marginal densities.* Biometrika (2026).
-   `arXiv:2409.11167 <https://arxiv.org/abs/2409.11167>`_
+   Li, S.-Y., van Dyk, D. A., & Autenrieth, M. (2026). *Using fractional
+   derivatives to derive marginal densities.* Biometrika, 113(4), asag069.
+   `doi:10.1093/biomet/asag069 <https://doi.org/10.1093/biomet/asag069>`__,
+   `arXiv:2409.11167 <https://arxiv.org/abs/2409.11167>`__.
 
 Posterior quantities:
-   Li, S.-Y., van Dyk, D. A., and Autenrieth, M. (2026a). *Beyond conjugacy:
-   reconcieving analytic posterior quantities using moment-generating function.*
+   Li, S.-Y., van Dyk, D. A., & Autenrieth, M. (2026a). *Beyond conjugacy:
+   reconceiving analytic posterior quantities using moment-generating function.*
    Manuscript available on request.
 
 Please cite the relevant papers above if you use ``jumufraktiv`` in published work.
-``CITATION.cff`` has machine-readable metadata for the first of them.
-
-The derivative is the Liouville--Caputo fractional derivative with lower terminal
-at :math:`-\infty`. That terminal is essential, because it is
-what gives :math:`D^{a} e^{t\theta} = \theta^{a} e^{t\theta}`, and hence
-:math:`D^{a} M(t) = \mathbb{E}[\theta^{a} e^{t\theta}]`. It also means the
-operator reads :math:`M` only on :math:`(-\infty, t]`, so the method works for
-priors whose MGF exists only for :math:`t \le 0`, such as the Pareto, or only for
-:math:`t < 0`, such as the improper heaviside prior.
+See ``CITATION.cff`` for machine-readable metadata for the first paper, and the
+`citing page <https://jsiyangli.github.io/jumufraktiv/citing.html>`__ for BibTeX
+entries for both papers and the
+`mathematical convention <https://jsiyangli.github.io/jumufraktiv/citing.html#mathematical-convention>`__.
 
 Status
 ======

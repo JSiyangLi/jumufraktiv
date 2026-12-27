@@ -1,30 +1,34 @@
-"""
-Weibull.py
+r"""Weibull likelihood statistics for MGF marginalisation.
 
-Functions for preparing Weibull likelihood statistics for MGF marginalisation.
+For a Weibull distribution with known shape :math:`\rho_i > 0` (scalar or
+vector) and unknown rate :math:`\lambda > 0`, the density for :math:`y > 0` is
 
-For a Weibull distribution with known shape parameter ρ (scalar or vector) and
-unknown rate λ, the density for y > 0 is:
+.. math::
 
-    f(y; λ, ρ) = ρ λ y^{ρ-1} exp(-λ y^ρ)
+   f(y; \lambda, \rho) = \rho\, \lambda\, y^{\rho - 1} e^{-\lambda y^\rho}
+                       = c(y)\, \lambda^{a(y)} e^{-b(y)\, \lambda},
 
-Note the rate convention: λ = scale^{-ρ}, so λ appears to the first power, not
-the ρ-th. The alternative convention λ' = 1/scale gives ρ λ'^ρ y^{ρ-1}
-exp(-λ'^ρ y^ρ); mixing the prefactor of one with the exponential of the other
-yields a function integrating to λ^{ρ-1} rather than 1, and would imply
-a(y) = ρ instead of 1.
+with :math:`a(y) = 1`, :math:`b(y) = y^\rho`, and
+:math:`c(y) = \rho y^{\rho - 1}`.
 
-This can be written as:
-    L(λ; y) = c(y) * λ^{a(y)} * exp(-b(y) λ)
+.. note::
 
-with a(y) = 1, b(y) = y^ρ, c(y) = ρ y^{ρ-1}.
+   This uses the rate convention :math:`\lambda = \mathrm{scale}^{-\rho}`, so
+   :math:`\lambda` appears to the first power rather than the :math:`\rho`-th.
+   The alternative convention :math:`\lambda' = 1 / \mathrm{scale}` gives
+   :math:`\rho \lambda'^\rho y^{\rho - 1} e^{-\lambda'^\rho y^\rho}`; mixing
+   the prefactor of one with the exponential of the other yields a function
+   integrating to :math:`\lambda'^{\rho - 1}` rather than 1 and would imply
+   :math:`a(y) = \rho` instead of 1.
 
-For a sample of size n:
-    a = n
-    b = Σ y_i^{ρ_i}
-    log_c = Σ ( log(ρ_i) + (ρ_i-1) log(y_i) )
+For a sample of size :math:`n`:
 
-If ρ is a scalar, it is recycled. If ρ is a vector, it must have length n.
+- :math:`a = n`
+- :math:`b = \sum_i y_i^{\rho_i}`
+- :math:`\log c = \sum_i \big[\log\rho_i + (\rho_i - 1)\log y_i\big]`
+
+The user-facing keyword argument is ``rho``, corresponding to :math:`\rho`.
+Scalar values are broadcast to length :math:`n`.
 """
 
 import numpy as np
@@ -51,35 +55,28 @@ def readyWeibull(
     rho: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, float | int]:
-    """
-    Compute sufficient statistics for a Weibull likelihood with known shape ρ.
+    """Compute sufficient statistics for a Weibull likelihood with known shape.
 
-    The likelihood (in terms of rate λ) is:
-        L(λ; y) = (∏ ρ_i y_i^{ρ_i-1}) * λ^n * exp(-λ Σ y_i^{ρ_i})
-
-    For a sample of size n:
-        a = n
-        b = Σ y_i^{ρ_i}
-        log_c = Σ ( log(ρ_i) + (ρ_i-1) log(y_i) )
+    Parameterised in the unknown rate ``lambda = scale**(-rho)``.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    rho : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) ρ. If scalar, it is recycled to match length of data.
-        If vector, must have same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    rho : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``rho`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c'.
+        Keys ``'a'``, ``'b'``, and ``'log_c'`` (Python floats).
 
     Raises
     ------
     ValueError
-        If inputs are incompatible or contain invalid values.
+        If inputs are incompatible, non-finite, or non-positive.
     """
     data_vals, rho_vals = _inputs(data, rho)
     n = len(data_vals)
@@ -99,26 +96,22 @@ def eachWeibull(
     rho: float | int | pd.DataFrame | pd.Series | list | np.ndarray,
     **kwargs,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute per-element sufficient statistics for a Weibull likelihood.
-
-    For each observation y_i and known shape ρ_i:
-        a_i = 1
-        b_i = y_i^{ρ_i}
-        log_c_i = log(ρ_i) + (ρ_i - 1) * log(y_i)
+    """Compute per-element sufficient statistics for a Weibull likelihood.
 
     Parameters
     ----------
-    data : pandas DataFrame (1-column), pandas Series, or array-like
-        Observed values (must be positive).
-    rho : numeric scalar or 1-column pandas DataFrame/Series/array-like
-        Known shape parameter(s) ρ. If scalar, recycled; if vector, same length as data.
-    **kwargs : additional arguments (ignored).
+    data : array-like, pandas.Series, or 1-column pandas.DataFrame
+        Observed positive values, length ``n``.
+    rho : float, array-like, pandas.Series, or 1-column pandas.DataFrame
+        Known positive shape parameter(s) ``rho`` (scalar or length ``n``).
+    **kwargs
+        Additional keyword arguments (ignored).
 
     Returns
     -------
     dict
-        Keys: 'a', 'b', 'log_c', each as a numpy array of length n.
+        Keys ``'a'``, ``'b'``, and ``'log_c'``, each a ``numpy.ndarray`` of
+        shape ``(n,)``.
 
     Raises
     ------
@@ -137,17 +130,16 @@ def eachWeibull(
 
 
 def cWeibull() -> sp.Expr:
-    """
-    Return a symbolic expression for the Weibull normalising constant:
+    r"""Return a symbolic expression for the Weibull normalising constant.
 
-        ∏_{i=1}^{n} ρ_i y_i^{ρ_i-1}
+    .. math::
 
-    where n is symbolic, and ρ_i and y_i are symbolic indexed variables.
+       \prod_{i=1}^{n} \rho_i y_i^{\rho_i - 1}
 
     Returns
     -------
     sympy.Expr
-        ∏ ρ_i y_i^{ρ_i-1}
+        Symbolic product expression in ``n``, ``rho``, and ``y``.
     """
     n = sp.Symbol("n", integer=True, positive=True)
     rho = sp.IndexedBase("rho")

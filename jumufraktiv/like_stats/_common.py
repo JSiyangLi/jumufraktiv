@@ -77,8 +77,8 @@ def _extract_1d(obj: Any, label: str = "data") -> np.ndarray:
     -----
     *Finiteness.* The returned array is guaranteed finite, and this is the only
     place that guarantee is established. NumPy's ordering comparisons are
-    ``False`` for NaN, so ``np.any(values <= 0)`` — the positivity guard every
-    likelihood module applies next — passes a NaN straight through, and it
+    ``False`` for NaN, so ``np.any(values <= 0)`` (the positivity guard every
+    likelihood module applies next) passes a NaN straight through, and it
     would then reach ``a``, ``b`` or ``log_c`` and surface much later as an
     error naming something other than the data.
 

@@ -1,4 +1,4 @@
-"""Fixed-grid quadrature for the Liouville--Caputo fractional derivative.
+r"""Fixed-grid quadrature for the Liouville--Caputo fractional derivative.
 
 The substitution ``z = e^u`` turns the kernel into an integrand that decays
 exponentially on the whole real line. For such an integrand a plain trapezoid
@@ -6,65 +6,66 @@ rule on a uniform grid converges geometrically.
 
 The mathematics
 ---------------
-With ``n = floor(a)`` and ``gamma = n + 1 - a`` in ``(0, 1]``, the operator is
+With :math:`n = \lfloor a \rfloor` and :math:`\gamma = n + 1 - a \in (0, 1]`,
+the operator with lower terminal :math:`-\infty` is
 
 .. math::
 
-    D^a M(t) = \\frac{1}{\\Gamma(\\gamma)}
-               \\int_0^\\infty z^{\\gamma-1} M^{(n+1)}(t - z)\\, dz
+    D^a M(t) = \frac{1}{\Gamma(\gamma)}
+               \int_0^\infty z^{\gamma - 1} M^{(n + 1)}(t - z)\, dz
 
-and substituting ``z = e^u`` gives ``dz = e^u du``, so ``z^{gamma-1} dz``
-becomes ``e^{gamma u} du``:
+and substituting :math:`z = e^u` gives :math:`dz = e^u\, du`, so
+:math:`z^{\gamma - 1}\, dz` becomes :math:`e^{\gamma u}\, du`:
 
 .. math::
 
-    D^a M(t) = \\frac{1}{\\Gamma(\\gamma)}
-               \\int_{-\\infty}^{\\infty} e^{\\gamma u} M^{(n+1)}(t - e^u)\\, du
+    D^a M(t) = \frac{1}{\Gamma(\gamma)}
+               \int_{-\infty}^{\infty} e^{\gamma u} M^{(n + 1)}(t - e^u)\, du
 
 Singularity subtraction
 -----------------------
-As ``a`` approaches ``n + 1`` from below, ``gamma -> 0``: the prefactor
-``1/Gamma(gamma)`` tends to zero while the integral diverges, so the answer is
-computed as ``0 x infinity``. Subtracting a function with the same value at
-``z = 0`` and a known weighted integral removes that exactly, because
-``\\int_0^\\infty z^{\\gamma-1} e^{-z} dz = \\Gamma(\\gamma)``:
+As :math:`a` approaches :math:`n + 1` from below, :math:`\gamma \to 0`: the
+prefactor :math:`1 / \Gamma(\gamma)` tends to zero while the integral diverges,
+so the answer is computed as ``0 x infinity``. Subtracting a function with the
+same value at :math:`z = 0` and a known weighted integral removes that exactly,
+because :math:`\int_0^\infty z^{\gamma - 1} e^{-z}\, dz = \Gamma(\gamma)`:
 
 .. math::
 
-    D^a M(t) = M^{(n+1)}(t) + \\frac{1}{\\Gamma(\\gamma)}
-        \\int_{-\\infty}^{\\infty} e^{\\gamma u}
-        \\left[ M^{(n+1)}(t - e^u) - M^{(n+1)}(t) e^{-e^u} \\right] du
+    D^a M(t) = M^{(n + 1)}(t) + \frac{1}{\Gamma(\gamma)}
+        \int_{-\infty}^{\infty} e^{\gamma u}
+        \left[ M^{(n + 1)}(t - e^u) - M^{(n + 1)}(t) e^{-e^u} \right] du
 
-This has two effects. The leading term is the exact ``gamma -> 0`` limit, so the
-near-integer case is right before the integral contributes anything. And the
-bracket is ``O(z)`` as ``z -> 0``, so the left tail decays like
-``e^{(gamma+1)u}``, at least as fast as ``e^u`` for every ``gamma``. The
-unsubtracted integrand decays like ``e^{gamma u}`` and therefore needs a
-truncation point that runs away as ``gamma -> 0``.
+This has two effects. The leading term is the exact :math:`\gamma \to 0` limit,
+so the near-integer case is right before the integral contributes anything. And
+the bracket is :math:`O(z)` as :math:`z \to 0`, so the left tail decays like
+:math:`e^{(\gamma + 1) u}`, at least as fast as :math:`e^u` for every
+:math:`\gamma`. The unsubtracted integrand decays like :math:`e^{\gamma u}` and
+therefore needs a truncation point that runs away as :math:`\gamma \to 0`.
 
 The length scale
 ----------------
-``M^{(n+1)}(t - z)`` falls off over a distance ``s`` set by the unit ``theta``
-is measured in, while the subtracted ``e^{-z}`` falls off over 1. The grid
-therefore works in ``z = s e^u``, with ``s`` read off the prior at each
-evaluation point:
+:math:`M^{(n + 1)}(t - z)` falls off over a distance :math:`s` set by the unit
+``theta`` is measured in, while the subtracted :math:`e^{-z}` falls off over 1.
+The grid therefore works in :math:`z = s e^u`, with :math:`s` read off the
+prior at each evaluation point:
 
 .. math::
 
-    D^a M(t) = s^\\gamma \\left( M^{(n+1)}(t) + \\frac{1}{\\Gamma(\\gamma)}
-        \\int_{-\\infty}^{\\infty} e^{\\gamma u}
-        \\left[ M^{(n+1)}(t - s e^u) - M^{(n+1)}(t) e^{-e^u} \\right] du \\right)
+    D^a M(t) = s^\gamma \left( M^{(n + 1)}(t) + \frac{1}{\Gamma(\gamma)}
+        \int_{-\infty}^{\infty} e^{\gamma u}
+        \left[ M^{(n + 1)}(t - s e^u) - M^{(n + 1)}(t) e^{-e^u} \right] du \right)
 
-With ``s = 1`` throughout, a prior whose parameter is large would have its whole
-integrand to the left of the grid.
+With :math:`s = 1` throughout, a prior whose parameter is large would have its
+whole integrand to the left of the grid.
 
 How the range is set
 --------------------
 The left endpoint is computed from the decay rate above. The right one is where
-the integrand has fallen below ``tol`` relative to its largest value. A rule that
-compares consecutive iterates underestimates the remaining tail exactly when
-convergence is slow, and a test against ``tol * max(1, |prev|)`` is an absolute
-test whenever the integral is below 1.
+the integrand has fallen below ``tol`` relative to its largest value. A rule
+that compares consecutive iterates underestimates the remaining tail exactly
+when convergence is slow, and a test against ``tol * max(1, |prev|)`` is an
+absolute test whenever the integral is below 1.
 """
 
 import math

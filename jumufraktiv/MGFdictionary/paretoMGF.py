@@ -1,29 +1,17 @@
-"""
-Pareto MGF and related functions for symbolic, numeric (SciPy) and JAX use.
+r"""Pareto prior MGF, CGF, and incomplete MGF.
 
-This module provides the Pareto distribution in the MGF-marginalisable framework.
-The MGF is expressed in terms of the exponential integral E_α(z).
+For shape :math:`\alpha > 0` and minimum :math:`\xi > 0`, the Pareto MGF and
+incomplete MGF are expressed through the generalised exponential integral
+:math:`E_{\alpha+1}(-\xi t)` and the upper incomplete gamma function
+:math:`\Gamma(-\alpha, z)` of negative order. Because SciPy's ``gammaincc`` is
+defined only for positive first arguments, this module delegates to
+:mod:`jumufraktiv.special`.
 
-The incomplete MGF (upper-truncated at u) is also provided.
-
-Both the complete and the incomplete MGF need Γ(−α, z), an upper incomplete
-gamma of *negative* order — the incomplete one as a difference of two. SciPy's
-`gammaincc` is the regularised form and is defined only for a positive first
-argument, so it cannot supply it. `jumufraktiv.special` does, for both.
-
-**Numerical notes:**
-
-- `pareto_cgf` and `pareto_logimgf` are computed in log space, so they stay
-  finite where Γ(−α, z) itself underflows float64.
-
-- The difference in `pareto_logimgf` is evaluated as one integral over
-  `[xi, u]`, which keeps its digits as `u` approaches `xi`.
-
-- JAX has neither an incomplete gamma at negative order nor an exponential
-  integral at real order, so every JAX entry point here raises
-  `NotImplementedError`. Use a SciPy backend for a Pareto prior.
-
-Symbolic and numeric (SciPy) backends are supported.
+Log-space functions remain finite where :math:`\Gamma(-\alpha, z)` underflows
+float64, and the incomplete MGF evaluates its integral directly over
+:math:`[\xi, u]` to avoid cancellation as :math:`u \to \xi`. JAX entry points
+raise ``NotImplementedError`` because JAX lacks negative-order incomplete
+gamma functions and real-order exponential integrals.
 """
 
 import math
@@ -49,42 +37,51 @@ xi = param("xi")
 
 
 def pareto_cgf(t_val, alpha_val, xi_val):
-    """
-    Numeric CGF for the Pareto distribution (log-space stable, vectorised).
+    """Numeric CGF for the Pareto distribution (log-space stable, vectorised).
 
     Parameters
     ----------
     t_val : float or array-like
-        Evaluation point(s) (must be <= 0).
+        Evaluation point(s), ``<= 0``.
     alpha_val : float
-        Shape parameter.
+        Shape (tail-index) parameter.
     xi_val : float
-        Scale parameter.
+        Scale (minimum) parameter.
 
     Returns
     -------
     float or numpy.ndarray
-        log M(t), with the shape of `t_val`.
+        ``log M(t)`` matching the shape of ``t_val``.
 
     Raises
     ------
     ValueError
-        If any t > 0.
+        If any ``t_val > 0``.
 
     Notes
     -----
-    ``M(t) = alpha z**alpha Gamma(-alpha, z)`` with ``z = -xi t``, and the
-    product of the last two factors is what
-    :func:`jumufraktiv.special.log_upper_gamma_scaled` returns.
+    Uses ``M(t) = alpha * z**alpha * Gamma(-alpha, z)`` with ``z = -xi * t``
+    via :func:`jumufraktiv.special.log_upper_gamma_scaled`.
     """
     return pareto_logimgf(t_val, alpha_val, xi_val, np.inf)
 
 
 def pareto_mgf(t_val, alpha_val, xi_val):
-    """
-    Numeric MGF, the exponential of :func:`pareto_cgf`.
+    """Numeric MGF, the exponential of :func:`pareto_cgf`.
 
-    That function documents the arguments.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``.
+    alpha_val : float
+        Shape (tail-index) parameter.
+    xi_val : float
+        Scale (minimum) parameter.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``M(t)`` matching the shape of ``t_val``.
     """
     return np.exp(pareto_cgf(t_val, alpha_val, xi_val))
 
@@ -128,49 +125,67 @@ def pareto_imgf_symbolic(u_sym):
 
 
 def pareto_imgf(t_val, alpha_val, xi_val, u_val):
-    """
-    Numeric incomplete MGF, the exponential of :func:`pareto_logimgf`.
+    """Numeric incomplete MGF, the exponential of :func:`pareto_logimgf`.
 
-    That function documents the arguments. This one underflows to 0 where the
-    logarithm is still finite.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``.
+    alpha_val : float
+        Shape (tail-index) parameter.
+    xi_val : float
+        Scale (minimum) parameter.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``M(t, u)`` on the ordinary scale (underflows to 0 where the log form
+        remains finite).
     """
     return np.exp(pareto_logimgf(t_val, alpha_val, xi_val, u_val))
 
 
 def pareto_logimgf(t_val, alpha_val, xi_val, u_val):
-    """
-    Numeric log-incomplete MGF for the Pareto distribution.
+    r"""Numeric log incomplete MGF for the Pareto distribution.
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point (must be <= 0).
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``.
     alpha_val : float
-        Shape parameter.
+        Shape (tail-index) parameter.
     xi_val : float
-        Scale parameter.
-    u_val : float or array
-        Upper truncation point.
+        Scale (minimum) parameter.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
 
     Returns
     -------
-    float or array
-        log of the incomplete MGF.
+    float or numpy.ndarray
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``, and
+        ``-inf`` where ``u_val <= xi_val``.
+
+    Raises
+    ------
+    ValueError
+        If any ``t_val > 0``.
 
     Notes
     -----
-    The quantity is
+    Computes
 
     .. math::
 
-        \\int_\\xi^u e^{t\\theta} p(\\theta)\\,d\\theta
-            = \\alpha (s\\xi)^{\\alpha}
-              \\left[\\Gamma(-\\alpha, s\\xi) - \\Gamma(-\\alpha, su)\\right],
-        \\qquad s = -t,
+        \int_\xi^u e^{t\theta} p(\theta)\,d\theta
+            = \alpha (s\xi)^{\alpha}
+              \left[\Gamma(-\alpha, s\xi) - \Gamma(-\alpha, su)\right],
+        \qquad s = -t,
 
-    and ``-inf`` for ``u <= xi``. The two terms approach each other as ``u``
-    approaches ``xi``, so the difference is evaluated as one integral; see
-    :func:`jumufraktiv.special.log_upper_gamma_scaled`.
+    as a single integral via
+    :func:`jumufraktiv.special.log_upper_gamma_scaled` to preserve accuracy as
+    :math:`u \to \xi`.
     """
     t_arr = np.asarray(t_val, dtype=float)
     if np.any(t_arr > 0):

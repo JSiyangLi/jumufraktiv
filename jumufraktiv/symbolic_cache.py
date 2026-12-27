@@ -3,8 +3,8 @@
 Every backend that differentiates a prior's MGF asks SymPy for the same
 derivative over and over, and the redundancy is structural rather than
 careless. A prior's symbolic MGF is fixed once the hyperparameters are
-substituted, but the quantities built from it — evidence, density, CDF,
-moments, the posterior predictive — each re-enter the dispatcher, and a
+substituted, but the quantities built from it (evidence, density, CDF,
+moments, and the posterior predictive) each re-enter the dispatcher, and a
 quadrature evaluates its integrand at every node. The expression being
 differentiated does not change across any of that, so a handful of distinct
 ``(expression, symbol, order)`` triples serve every call the package makes.
@@ -14,11 +14,11 @@ Notes
 **The key is the expression object, not its** ``srepr``. Both are correct, and
 the object is far cheaper: 0.36 μs against 68.1 μs per lookup, measured on this
 package's Gamma MGF. Correctness rests on SymPy's ``__eq__`` being structural
-and precision-aware — ``Float(9.0, 53) == Float(9.0, 24)`` is ``False``, so two
+and precision-aware: ``Float(9.0, 53) == Float(9.0, 24)`` is ``False``, so two
 expressions that agree in value but differ in precision are *not* conflated,
 and a derivative computed at one precision is never returned for the other.
 Should SymPy's equality ever stop distinguishing precisions, the key must
-become ``srepr``; :file:`tests/test_symbolic_cache.py` asserts the property
+become ``srepr``; ``tests/test_symbolic_cache.py`` asserts the property
 directly, so that change cannot pass unnoticed.
 
 Returning a cached expression is safe because SymPy expressions are immutable,
@@ -217,7 +217,7 @@ def cached_mpmath_function(expr, args):
     -------
     callable
         Works at the precision that mpmath has when it is called, and raises
-        `ValueError` where a sum loses its digits at that precision.
+        ``ValueError`` where a sum loses its digits at that precision.
     """
     key = (expr, args, "mpmath")
     compiled = _LAMBDIFY_CACHE.get(key)
@@ -245,7 +245,7 @@ def cached_mpmath_function(expr, args):
 
 #: Maps an expression to a function returning its terms' values, for the
 #: cancellation diagnostic. Separate from :data:`_LAMBDIFY_CACHE` because the
-#: compiled object is different — a vector of terms rather than their sum.
+#: compiled object is different: a vector of terms rather than their sum.
 _TERMS_CACHE: dict = {}
 
 
@@ -259,17 +259,17 @@ def cached_term_values(expr, args, probe=None):
     args : tuple of sympy.Symbol
         The compiled function's parameters, in order.
     probe : tuple, optional
-        One in-domain argument value per entry of `args`. The compiled function
-        is called on it once, and discarded if that raises.
+        One in-domain argument value per entry of ``args``. The compiled
+        function is called on it once, and discarded if that raises.
 
     Returns
     -------
     callable or None
-        Maps values (or arrays) of `args` to a *tuple* of the terms' values,
+        Maps values (or arrays) of ``args`` to a *tuple* of the terms' values,
         one entry per term. Entries are not all the same shape: a term that
-        contains none of `args` evaluates to a scalar whatever the input, so
-        the caller must broadcast. `None` if the expression carries other free
-        symbols, if it cannot be compiled or called, or if it has a single
+        contains none of ``args`` evaluates to a scalar whatever the input, so
+        the caller must broadcast. ``None`` if the expression carries other
+        free symbols, if it cannot be compiled or called, or if it has a single
         term, which has nothing to cancel against.
 
     Notes
@@ -279,8 +279,8 @@ def cached_term_values(expr, args, probe=None):
     factor by which the leading digits cancelled, so ``log10`` of it is the
     number of significant digits lost.
 
-    The expansion and compilation are the expensive part — 276 ms at order 12
-    and 1071 ms at order 30 for this package's uniform prior — and they are
+    The expansion and compilation are the expensive part (276 ms at order 12
+    and 1071 ms at order 30 for this package's uniform prior) and they are
     cached here on the same structural key as the derivative itself. Evaluating
     the compiled result costs 0.015 ms to 0.036 ms per point across that range,
     which is why the diagnostic can run on every call rather than on request.
@@ -308,7 +308,7 @@ def cached_term_values(expr, args, probe=None):
 def clear_derivative_cache() -> None:
     """Empty the three caches: derivatives, compiled functions and term values.
 
-    Nothing in the library needs this — the cached values cannot go stale,
+    Nothing in the library needs this: the cached values cannot go stale,
     since a SymPy expression is immutable and its derivative is a pure function
     of it. It exists so that tests can measure cache behaviour from a known
     state, and so that a long-lived process can release the memory.

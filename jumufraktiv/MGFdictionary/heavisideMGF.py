@@ -1,18 +1,17 @@
-"""
-heavisideMGF.py
+r"""Improper Heaviside prior MGF, CGF, and incomplete MGF.
 
-Functions for the improper Heaviside prior: p(theta) ∝ 1 for theta >= k, else 0.
+For threshold :math:`k \ge 0`, the improper flat density is
+:math:`p(\theta) = 1` on :math:`\theta \ge k` and zero below. For
+:math:`t < 0`, its MGF and CGF are
 
-The MGF is defined for t < 0:
-    M(t) = ∫_k^∞ e^{tθ} dθ = -e^{k t} / t
+.. math::
 
-The CGF is log M(t) = log(-1/t) + k t, for t < 0.
+   M(t) = \int_k^\infty e^{t\theta}\,d\theta = -\frac{e^{kt}}{t},
+   \qquad K(t) = kt - \log(-t).
 
-This prior is improper (integral diverges), but the MGF exists for t < 0.
-
-The incomplete MGF int_k^u e^{t x} dx is finite for every u, so the posterior
-CDF -- and the quantile, interval and sampling methods built on it -- are
-available even though the prior is not a distribution.
+The upper-truncated incomplete MGF :math:`\int_k^u e^{tx}\,dx` is finite for
+every :math:`u`, so ``post_cdf``, ``post_quantile``, ``post_interval``, and
+``post_sample`` are available for proper posteriors built with this prior.
 """
 
 import jax.numpy as jnp
@@ -64,10 +63,19 @@ def heaviside_cgf(t_val, k_val):
 
 
 def heaviside_mgf(t_val, k_val):
-    """
-    Numeric MGF, the exponential of :func:`heaviside_cgf`.
+    """Numeric MGF, the exponential of :func:`heaviside_cgf`.
 
-    That function documents the arguments.
+    Parameters
+    ----------
+    t_val : float or array-like
+        Evaluation point(s), strictly negative.
+    k_val : float
+        Threshold parameter.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``M(t)`` matching the shape of ``t_val``.
     """
     return np.exp(heaviside_cgf(t_val, k_val))
 
@@ -97,10 +105,19 @@ def heaviside_cgf_jax(t_val, k_val):
 
 
 def heaviside_mgf_jax(t_val, k_val):
-    """
-    JAX MGF, the exponential of :func:`heaviside_cgf_jax`.
+    """JAX MGF, the exponential of :func:`heaviside_cgf_jax`.
 
-    That function documents the arguments.
+    Parameters
+    ----------
+    t_val : float or jax.Array
+        Evaluation point(s), strictly negative.
+    k_val : float
+        Threshold parameter.
+
+    Returns
+    -------
+    jax.Array
+        ``M(t)``.
     """
     return jnp.exp(heaviside_cgf_jax(t_val, k_val))
 
@@ -169,8 +186,7 @@ def heaviside_logpdf(theta_val, k_val: float):
 
 
 def heaviside_imgf_symbolic(u_sym):
-    """
-    Symbolic expression for the upper-truncated Heaviside MGF.
+    """Symbolic expression for the upper-truncated Heaviside MGF.
 
     Parameters
     ----------
@@ -180,33 +196,33 @@ def heaviside_imgf_symbolic(u_sym):
     Returns
     -------
     sympy.Expr
-        `(exp(t*Max(u, k)) - exp(t*k)) / t`.
+        ``(exp(t * Max(u, k)) - exp(t * k)) / t``.
     """
     return (sp.exp(t * sp.Max(u_sym, k)) - sp.exp(t * k)) / t
 
 
 def heaviside_logimgf(t_val, k_val, u_val):
-    """
-    Numeric log incomplete MGF (vectorised, stable).
+    """Numeric log incomplete MGF (vectorised, log-space stable).
 
     Parameters
     ----------
-    t_val : float or array
-        Evaluation point; must be strictly negative.
+    t_val : float or array-like
+        Evaluation point(s), strictly negative.
     k_val : float
         Lower endpoint of the support.
-    u_val : float or array
-        Upper truncation point.
+    u_val : float or array-like
+        Upper truncation point(s), broadcast against ``t_val``.
 
     Returns
     -------
     float or numpy.ndarray
-        `log M(t, u)`, and `-inf` where `u <= k`.
+        ``log M(t, u)`` in the broadcast shape of ``t_val`` and ``u_val``, and
+        ``-inf`` where ``u <= k``.
 
     Raises
     ------
     ValueError
-        If any `t_val >= 0`, where the Heaviside MGF does not exist.
+        If any ``t_val >= 0``, where the Heaviside MGF diverges.
     """
     t_arr, u_arr = np.broadcast_arrays(
         np.asarray(t_val, dtype=float), np.asarray(u_val, dtype=float)
@@ -235,11 +251,8 @@ def heaviside_logimgf_jax(t_val, k_val, u_val):
 
     Notes
     -----
-    Returns `nan` for `t >= 0`, where the SciPy path raises. The two differ
-    deliberately: the improper prior has no MGF at or above the origin, and a
-    traced JAX function cannot raise on a value it has not computed yet. `nan`
-    is the honest answer for a quantity that does not exist, and it propagates
-    rather than being mistaken for a number.
+    Returns ``nan`` for ``t >= 0`` where the SciPy path raises, because a
+    traced JAX computation cannot raise on runtime values.
     """
     # The uniform integral from k to u, whose derivatives are right near t = 0.
     # At u = inf that form is infinity minus infinity.

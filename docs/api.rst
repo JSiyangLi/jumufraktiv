@@ -1,7 +1,8 @@
 API Reference
 =============
 
-This section contains the complete API documentation for ``jumufraktiv``.
+This section contains the complete API documentation for ``jumufraktiv``, grouped
+into four pages.
 
 .. currentmodule:: jumufraktiv
 
@@ -26,166 +27,41 @@ The main classes, with a tutorial that uses each:
 
 :doc:`tutorial` explains the calculation behind them.
 
-Main Classes
-------------
+.. grid:: 1 1 2 2
+   :gutter: 3
 
-.. autoclass:: MGFDerivative
-   :members:
-   :undoc-members:
-   :show-inheritance:
+   .. grid-item-card:: Core API
+      :link: api/core
+      :link-type: doc
 
-.. autoclass:: MGFLinearModel
-   :members:
-   :undoc-members:
-   :show-inheritance:
+      :class:`MGFDerivative`, :class:`MGFLinearModel`, :class:`MGFPrior`,
+      derivative dispatch, registry, and canonical SymPy symbols.
 
-.. autoclass:: MGFPrior
-   :members:
-   :undoc-members:
-   :show-inheritance:
+   .. grid-item-card:: Likelihoods
+      :link: api/likelihoods
+      :link-type: doc
 
-Core Derivative Dispatch
-------------------------
+      Sufficient statistics (``ready*``, ``each*``, ``c*``) for all fourteen
+      built-in likelihoods.
 
-.. automodule:: jumufraktiv.derivativeDispatch
-   :members:
-   :undoc-members:
+   .. grid-item-card:: Built-in priors
+      :link: api/priors
+      :link-type: doc
 
-Root Finding
-------------
+      The six registered prior modules in ``jumufraktiv.MGFdictionary`` and
+      links for custom priors.
 
-.. automodule:: jumufraktiv.root_finding
-   :members:
-   :undoc-members:
+   .. grid-item-card:: Backends and utilities
+      :link: api/backends
+      :link-type: doc
 
-Registry and Symbols
---------------------
+      Symbolic and numeric differentiation backends, posterior tabulation, root
+      finding, special functions, log-space arithmetic, and caching.
 
-.. automodule:: jumufraktiv.registry
-   :members:
-   :undoc-members:
+.. toctree::
+   :hidden:
 
-.. automodule:: jumufraktiv.symbols
-   :members:
-   :undoc-members:
-
-Symbolic Backends
------------------
-
-.. automodule:: jumufraktiv.symbolic_integerDeriv
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.symbolic_fractionalDeriv
-   :members:
-   :undoc-members:
-
-Numeric Backends
-----------------
-
-.. automodule:: jumufraktiv.numeric_integerDeriv_Bell
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.numeric_integerDeriv_JAX
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.numeric_fractionalDeriv_grid
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.numeric_fractionalDeriv_mpmath
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.numeric_expectation
-   :members:
-   :undoc-members:
-
-Likelihood Statistics (``like_stats``)
---------------------------------------
-
-Each distribution module provides:
-
-- ``ready<Distribution>``: aggregated sufficient statistics.
-- ``each<Distribution>``: per-element statistics for vectorised predictive evaluation.
-- ``c<Distribution>``: symbolic normalising constant.
-
-.. automodule:: jumufraktiv.like_stats.Poisson
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Gamma
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Laplace
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Normal
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Rayleigh
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.MaxwellBoltzmann
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.InverseGamma
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Levy
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Weibull
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.BurrXII
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Pareto
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Dagum
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.Gompertz
-   :members:
-   :undoc-members:
-
-.. automodule:: jumufraktiv.like_stats.HalfNormal
-   :members:
-   :undoc-members:
-
-Prior Dictionary (``MGFdictionary``)
-------------------------------------
-
-This subpackage imports all prior modules and registers them. To build one of these
-priors, call :meth:`MGFPrior.from_registry`. The front page lists their names and
-hyperparameters.
-
-.. automodule:: jumufraktiv.MGFdictionary
-   :members:
-
-Special Functions
------------------
-
-.. automodule:: jumufraktiv.special
-   :members:
-
-.. automodule:: jumufraktiv.logsum
-   :members:
-
-.. automodule:: jumufraktiv.symbolic_cache
-   :members:
+   api/core
+   api/likelihoods
+   api/priors
+   api/backends

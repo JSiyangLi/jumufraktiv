@@ -1,14 +1,12 @@
-"""
-posterior_table.py
+"""A posterior density tabulated over the whole of its mass.
 
-A posterior density tabulated over the whole of its mass.
-
-`MGFDerivative` takes the posterior CDF and moments from derivatives of the
-prior's MGF. Two quantities lose their digits on the way: a central moment,
-as a difference of raw moments, once the posterior is narrow, and the upper tail
-probability, as ``1 - CDF``, once the CDF rounds to 1. `PosteriorTable`
-integrates the density for both. It also gives `post_quantile` its starting
-points and brackets, which would otherwise take many evaluations of the CDF.
+:class:`~jumufraktiv.MGFDerivative` takes the posterior CDF and moments from
+derivatives of the prior's MGF. Two quantities lose their digits on the way: a
+central moment (as a difference of raw moments) once the posterior is narrow,
+and the upper tail probability (as ``1 - CDF``) once the CDF rounds to 1.
+:class:`PosteriorTable` integrates the density for both. It also gives
+:meth:`~jumufraktiv.MGFDerivative.post_quantile` its starting points and
+brackets, which would otherwise take many evaluations of the CDF.
 """
 
 import numpy as np
@@ -22,8 +20,7 @@ _DROP = 700.0
 
 
 class PosteriorTable:
-    """
-    The integral of ``p(theta) theta^a exp(t theta)`` over each of many cells.
+    """Integral of ``p(theta) theta^a exp(t theta)`` over each of many cells.
 
     The variable is ``s = log(theta / theta0)``, with ``theta0`` at a peak. On
     this scale posteriors on any scale look alike. The cells are the panels of
@@ -108,8 +105,7 @@ class PosteriorTable:
         return np.logaddexp(part, beyond)
 
     def locate(self, log_tail, upper):
-        """
-        Quantiles, each with a bracket of a few cells around it.
+        """Quantiles, each with a bracket of a few cells around it.
 
         Parameters
         ----------
@@ -146,8 +142,7 @@ class PosteriorTable:
         return tuple(self._theta0 * np.exp(x) for x in (s, *ends))
 
     def log_upper_tail(self, theta):
-        """
-        Log of the posterior probability above `theta`, without forming the CDF.
+        """Log of the posterior probability above ``theta``, without the CDF.
 
         Parameters
         ----------
@@ -157,6 +152,7 @@ class PosteriorTable:
         Returns
         -------
         numpy.ndarray, shape (n,)
+            Log upper-tail probabilities at ``theta``.
 
         Raises
         ------
@@ -172,7 +168,24 @@ class PosteriorTable:
         return self._log_tail(s, cell, upper=True)
 
     def cdf(self, theta):
-        """Posterior probability below each `theta`, any shape."""
+        """Posterior probability below each ``theta``.
+
+        Parameters
+        ----------
+        theta : float or array-like
+            Evaluation points of any shape.
+
+        Returns
+        -------
+        numpy.ndarray
+            Cumulative probabilities matching the shape of ``theta``.
+
+        Raises
+        ------
+        ValueError
+            If more than ``1e-13`` of the posterior mass lies outside the
+            representable ``float64`` range.
+        """
         if max(self._below, self._above) > 1e-13:
             raise ValueError(
                 "part of the posterior lies outside the range of a float64"
@@ -181,7 +194,23 @@ class PosteriorTable:
         return np.exp(self._log_tail(s, cell, upper=False)).reshape(np.shape(theta))
 
     def ratio_cdf(self, other, ratio):
-        """``P(X / Y <= ratio)`` for this posterior's X and the Y of `other`."""
+        """Evaluate ``P(X / Y <= ratio)`` for independent posteriors.
+
+        Here ``X`` follows this table's posterior and ``Y`` follows ``other``.
+
+        Parameters
+        ----------
+        other : PosteriorTable
+            Denominator posterior distribution.
+        ratio : float
+            Threshold ratio ``r``.
+
+        Returns
+        -------
+        float
+            Cumulative probability ``P(X / Y <= ratio)`` in ``[0, 1]`` (or
+            ``nan`` if ``ratio`` is ``nan``).
+        """
         if not ratio > 0.0:
             return np.nan if np.isnan(ratio) else 0.0
         if ratio == np.inf:
@@ -207,8 +236,7 @@ class PosteriorTable:
         return min(float(np.sum(mass * below)) + other._above, 1.0)
 
     def moments_about_mean(self, max_order):
-        """
-        Central moments of the posterior.
+        """Central moments of the posterior.
 
         Parameters
         ----------
@@ -218,7 +246,7 @@ class PosteriorTable:
         Returns
         -------
         list of float or None
-            Moments of order 0 to `max_order`. `None` if a power-law tail
+            Moments of order 0 to ``max_order``. ``None`` if a power-law tail
             carries part of one of them beyond the table.
 
         Raises
