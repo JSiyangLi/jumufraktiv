@@ -76,8 +76,8 @@ share a backend and a set of options.
 Conditioning on more data
 -------------------------
 
-``update`` treats the current posterior as the prior for a new batch, so the
-evidence factorises:
+``update`` (:meth:`~jumufraktiv.MGFDerivative.update`) treats the current
+posterior as the prior for a new batch, so the evidence factorises:
 
 .. code-block:: python
 
@@ -93,7 +93,8 @@ Supplying a prior of your own
 -----------------------------
 
 A prior that is not built in needs its MGF and its density. Write them in the
-package's symbols ``t`` and ``theta``. This example is an exponential prior
+package's symbols :data:`~jumufraktiv.symbols.t` and
+:data:`~jumufraktiv.symbols.theta`. This example is an exponential prior
 shifted to start at 0.5:
 
 .. code-block:: python
@@ -181,7 +182,7 @@ other likelihoods the known parameters mean something else, and
 Several latent parameters
 -------------------------
 
-``MGFLinearModel`` covers models in which the parameters of the observations are
+:class:`~jumufraktiv.MGFLinearModel` covers models in which the parameters of the observations are
 a linear transformation of independent positive latent parameters,
 
 .. math::

@@ -240,6 +240,16 @@ def test_notebooks_carry_no_stored_output(notebook):
     )
 
 
+def _api_reference_source():
+    """Combined reStructuredText source of ``docs/api.rst`` and ``docs/api/*.rst``."""
+    parts = [(REPO / "docs" / "api.rst").read_text(encoding="utf-8")]
+    api_dir = REPO / "docs" / "api"
+    if api_dir.is_dir():
+        for path in sorted(api_dir.glob("*.rst")):
+            parts.append(path.read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
 def test_every_api_reference_module_is_importable():
     """`automodule` needs the qualified name, and says nothing when it does not.
 
@@ -252,10 +262,10 @@ def test_every_api_reference_module_is_importable():
     """
     import importlib
 
-    source = (REPO / "docs" / "api.rst").read_text(encoding="utf-8")
+    source = _api_reference_source()
     targets = re.findall(r"^\.\. automodule:: (\S+)$", source, flags=re.M)
 
-    assert targets, "docs/api.rst declares no automodule targets"
+    assert targets, "docs/api.rst and docs/api/*.rst declare no automodule targets"
 
     for target in targets:
         assert target.startswith("jumufraktiv"), (
@@ -324,9 +334,9 @@ def test_no_documented_class_lists_a_name_autodoc_can_see(heading):
     import importlib
     import inspect
 
-    source = (REPO / "docs" / "api.rst").read_text(encoding="utf-8")
+    source = _api_reference_source()
     classes = re.findall(r"^\.\. autoclass:: (\S+)$", source, flags=re.M)
-    assert classes, "docs/api.rst declares no autoclass targets"
+    assert classes, "docs/api.rst and docs/api/*.rst declare no autoclass targets"
 
     package = importlib.import_module("jumufraktiv")
     offenders = []
@@ -490,9 +500,25 @@ def test_the_documentation_toctree_resolves():
     names = [line.strip() for block in blocks for line in block.splitlines()]
     pages = [name for name in names if "<http" not in name]
 
-    assert set(pages) == {"installation", "tutorial", "examples", "api"}
+    assert set(pages) == {"installation", "tutorial", "examples", "api", "citing"}
 
     for name in pages:
         assert (REPO / "docs" / f"{name}.rst").exists(), (
             f"toctree references '{name}', which does not exist"
+        )
+
+    api_index = (REPO / "docs" / "api.rst").read_text(encoding="utf-8")
+    api_blocks = re.findall(
+        r"\.\. toctree::\n(?:[ ]+:\w+:.*\n)*\n((?:[ ]+\S.*\n)+)", api_index
+    )
+    api_pages = [line.strip() for block in api_blocks for line in block.splitlines()]
+    assert set(api_pages) == {
+        "api/core",
+        "api/likelihoods",
+        "api/priors",
+        "api/backends",
+    }
+    for name in api_pages:
+        assert (REPO / "docs" / f"{name}.rst").exists(), (
+            f"docs/api.rst toctree references '{name}', which does not exist"
         )

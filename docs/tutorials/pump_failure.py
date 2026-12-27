@@ -251,7 +251,7 @@ print(f"all at once    {posterior.evidence():.6f}")
 # - [Cake baking](cake_baking.py) estimates the distribution of group effects from the
 #   data, and handles all the groups in one object.
 # - The methods used above are listed under
-#   [MGFDerivative](#jumufraktiv.MGFDerivative) in the API reference.
+#   {py:class}`~jumufraktiv.MGFDerivative` in the API reference.
 #
 # ## Run it yourself
 #

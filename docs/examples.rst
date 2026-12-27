@@ -134,5 +134,6 @@ taken as source counts.
    python examples/ngc2516_xray_bpl.py --save-figures figures/
 
 Without ``--save-figures`` the figures are shown on the screen. The data are in
-``jumufraktiv/data/ngc2516``, with a README that describes each file and lists
-what is still to be confirmed about them.
+``jumufraktiv/data/ngc2516``, with a
+`README <https://github.com/JSiyangLi/jumufraktiv/blob/main/jumufraktiv/data/ngc2516/README.md>`__
+that describes each file and lists what is still to be confirmed about them.

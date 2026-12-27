@@ -50,7 +50,9 @@ Verifying the install
 
    python -c "import jumufraktiv; print(jumufraktiv.__version__)"
 
-Then run the quick start in the README. CI runs it on every pull request.
+Then run the quick start in the
+`README <https://github.com/JSiyangLi/jumufraktiv#quick-start>`__. CI runs it on
+every pull request.
 
 Next steps
 ----------
