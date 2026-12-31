@@ -22,6 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.experimental import jet
 
+from jumufraktiv.MGFPrior_class import missing_formula
 from jumufraktiv.numeric_integerDeriv_Bell import (
     _in_batch_shape,
     derivative_from_cgf,
@@ -152,7 +153,7 @@ def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
         if u is None:
             raise ValueError("u must be provided for incomplete MGF")
         if prior.imgf_jax is None:
-            raise ValueError("Prior does not provide a JAX-compatible incomplete MGF.")
+            raise ValueError(missing_formula(prior, "JAX incomplete MGF"))
         t_values, u_values = np.broadcast_arrays(
             np.asarray(t, dtype=float), np.asarray(u, dtype=float)
         )

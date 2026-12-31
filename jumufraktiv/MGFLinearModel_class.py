@@ -457,7 +457,7 @@ class MGFLinearModel:
         for prior in {id(prior): prior for prior in self.priors}.values():
             # M(0) = 1, whatever part of the prior a float64 cannot hold. A prior
             # built by hand can be unnormalised or diverge, so it is integrated.
-            proper = prior.mgf_sym_out is not None and prior.max_finite_moment > 0.0
+            proper = prior._is_registered and prior.max_finite_moment > 0.0
             known = (orders == 0.0) & (points == 0.0) & proper
             chosen = (owner == id(prior)) & ~known
             request = orders[chosen], points[chosen]

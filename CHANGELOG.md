@@ -18,6 +18,12 @@ without a deprecation period.
   `fractional_derivative_shortcut`, on `MGFPrior` and `MGFDerivative`, give the closed form or
   `None`, and `MGFDerivative.derivative_route` names the method that gave the evidence.
 - `MGFPrior.log_mgf_integer_derivative`, for a closed form that holds at whole orders only.
+- **A registry prior needs only a numeric density.** `make_prior_spec` no longer requires `mgf` and
+  `cgf`, and `from_registry` accepts a prior without a symbolic MGF, a symbolic density or an
+  incomplete MGF. A hyperparameter may be a list of numbers. `post_cdf`, `post_quantile`,
+  `post_interval` and `post_sample` work for every prior with a density, including one built by
+  hand, under `method="auto"` and `method="expectation"`. A method that needs a missing formula
+  raises an error that names the prior and `method='auto'`.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.

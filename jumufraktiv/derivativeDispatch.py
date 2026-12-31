@@ -30,8 +30,12 @@ Available backends:
   near-integer singularity subtraction (fractional orders).
 - ``mpmath``: arbitrary-precision quadrature (fractional orders).
 
-Incomplete MGF derivatives are requested with ``complete=False`` and require
-the prior's incomplete MGF functions.
+Incomplete MGF derivatives are requested with ``complete=False``. The
+``expectation`` backend integrates the density up to ``u``, and the others
+differentiate the prior's incomplete MGF.
+
+A backend that needs a form the prior does not provide, such as a symbolic MGF,
+raises an error that names the prior and ``method='auto'``.
 """
 
 import difflib
@@ -476,8 +480,7 @@ def _check_compiled_cancellation(order, prior, method, t, u) -> None:
     ValueError
         As :func:`_check_cancellation`.
     """
-    from_registry = getattr(prior, "mgf_sym_out", None) is not None
-    if u is not None or from_registry or prior.mgf_sym is None:
+    if u is not None or prior._is_registered or prior.mgf_sym is None:
         return
     expr = integerDeriv_symbolic(order=order, prior=prior)
     if expr.free_symbols == {t_sym}:

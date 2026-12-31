@@ -29,26 +29,27 @@ import warnings
 
 import numpy as np
 import pytest
+from canonical import registry_prior
+from prior_references import names_where
 
 from conftest import PRIOR_PARAMS, gamma_mgf_derivative_log
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbolic_fractionalDeriv import fractionalDeriv_symbolic
 from jumufraktiv.symbols import t as canonical_t
 
-#: Priors SymPy cannot integrate in closed form here. Listed explicitly rather
-#: than discovered, so that a prior moving between the two lists is a visible
-#: change rather than a silent one.
-NO_CLOSED_FORM = {
-    "broken power law",
-    "pareto",
-    "uniform",
-    "heaviside",
-    "inverse gaussian",
-}
+#: Priors whose symbolic MGF SymPy can, and cannot, integrate in closed form.
+#: Their references say which, so that a prior moving between the two lists is a
+#: visible change rather than a silent one.
+CLOSED_FORM = names_where(symbolic_mgf=True, symbolic_fractional=True)
+NO_CLOSED_FORM = names_where(symbolic_mgf=True, symbolic_fractional=False)
 
 
 def test_every_registry_prior_is_on_one_of_the_two_lists():
-    assert set(PRIOR_PARAMS) == NO_CLOSED_FORM | {"gamma"}
+    """Unless it has no symbolic MGF, which its reference says as well."""
+    without = {name for name in PRIOR_PARAMS if registry_prior(name).mgf_sym is None}
+    assert set(PRIOR_PARAMS) == {*CLOSED_FORM, *NO_CLOSED_FORM, *without}
+    assert without == set(names_where(symbolic_mgf=False))
+    assert "gamma" in CLOSED_FORM
 
 
 def _symbolic(order, prior, **kwargs):
@@ -103,7 +104,7 @@ def test_simplify_does_not_change_the_value(gamma_prior):
 # ==========================================================================
 # Where none exists, the failure must be reported
 # ==========================================================================
-@pytest.mark.parametrize("prior_name", sorted(NO_CLOSED_FORM))
+@pytest.mark.parametrize("prior_name", NO_CLOSED_FORM)
 @pytest.mark.parametrize("order", [0.5, 1.5])
 def test_priors_without_a_closed_form_raise_rather_than_return_none(prior_name, order):
     """`None` is not an answer, and it fails far from its cause.
@@ -119,7 +120,7 @@ def test_priors_without_a_closed_form_raise_rather_than_return_none(prior_name, 
         _symbolic(order, prior)
 
 
-@pytest.mark.parametrize("prior_name", sorted(NO_CLOSED_FORM))
+@pytest.mark.parametrize("prior_name", NO_CLOSED_FORM)
 def test_the_error_says_what_to_use_instead(prior_name):
     prior = MGFPrior.from_registry(prior_name, params=PRIOR_PARAMS[prior_name])
 

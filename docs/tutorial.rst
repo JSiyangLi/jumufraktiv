@@ -132,8 +132,8 @@ These fields describe the prior and are optional:
    position can be missed without a breakpoint. The default method compares the
    density with the MGF you supply and raises an error when a part is missing at
    the points in use, but a part that matters only at a high order can still go
-   unseen. Put a breakpoint on such a mode, or one on either side of it, and one at each end of
-   such a gap.
+   unseen. The evidence and the posterior are then wrong. Put a breakpoint on such a
+   mode, or one on either side of it, and one at each end of such a gap.
 
 ``mgf_finite_below``
    The supremum of the :math:`t` at which the MGF is finite.
@@ -148,8 +148,10 @@ These fields describe the prior and are optional:
    place of an integral. ``log_mgf_integer_derivative`` is the same for a formula
    that holds at whole orders only.
 
-A prior supplied in this way has no incomplete MGF, so ``post_cdf``,
-``post_quantile``, ``post_interval`` and ``post_sample`` are not available with it.
+Every posterior method works with such a prior under the default method. The methods
+that differentiate, and ``post_cdf`` with a symbolic argument, need a formula for the
+MGF truncated at a point, which a prior supplied in this way does not have. With them
+``post_cdf``, ``post_quantile``, ``post_interval`` and ``post_sample`` raise an error.
 
 Observations with different rates
 ---------------------------------

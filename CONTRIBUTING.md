@@ -116,20 +116,29 @@ change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
 
 1. Write a module in `MGFdictionary/` whose filename contains `MGF`, with a factory
    decorated by `@register_prior("name")`. It reads its hyperparameters with
-   `read_hyperparameters` and returns `make_prior_spec(...)`.
-2. Declare `max_finite_moment`, `mgf_finite_below`, `support` and, where the density jumps
+   `read_hyperparameters` and returns `make_prior_spec(...)`. Name in `sequences=` the
+   hyperparameters that are lists of numbers.
+2. Supply `logpdf_func`, the numeric log density, which takes arrays. This is the one
+   function a prior must have. `pdf_func` may stand in for it.
+3. Declare `max_finite_moment`, `mgf_finite_below`, `support` and, where the density jumps
    or has several modes, `breakpoints`. The "Priors" section of `CLAUDE.md` defines them.
-3. Make the symbolic density zero outside the support.
-4. Add a row to the README's table and an entry to `PRIOR_PARAMS` in `tests/canonical.py`.
+4. Supply the forms the prior has. The same section lists them, and says what each one makes
+   available. Leave out a form that does not exist. Make a symbolic density zero outside the
+   support.
+5. Add a row to the README's table, the module to `docs/api/priors.rst`, and a module with
+   the prior's reference data to `tests/prior_references/`. The tests that run over the whole
+   registry assemble their cases from that directory, and `_reference.py` there describes
+   each entry.
 
 If `D^a M(t)` has a closed form at every real order, declare it as
-`log_mgf_derivative`, a function `f(order, t)` of arrays that broadcast, and add
-the prior to `CLOSED_FORMS` in `tests/test_closed_form_derivatives.py`, which
-checks it against mpmath. If it holds at whole orders only, declare it as
-`log_mgf_integer_derivative`. `method="auto"` uses either in place of quadrature,
-so it has to be as accurate and must not become slow at a high order. Return `nan`
-at a point where the formula cannot be evaluated accurately. `auto` integrates
-the density there, and `method="analytic"` refuses the point.
+`log_mgf_derivative`, a function `f(order, t)` of arrays that broadcast, and set
+`log_mgf_derivative=True` in the reference module.
+`tests/test_closed_form_derivatives.py` then checks it against mpmath. If it holds
+at whole orders only, declare it as `log_mgf_integer_derivative`. `method="auto"`
+uses either in place of quadrature, so it has to be as accurate and must not become
+slow at a high order. Return `nan` at a point where the formula cannot be evaluated
+accurately. `auto` integrates the density there, and `method="analytic"` refuses the
+point.
 
 ## Style
 

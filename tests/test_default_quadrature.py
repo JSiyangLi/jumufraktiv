@@ -16,6 +16,7 @@ import mpmath as mp
 import numpy as np
 import pytest
 from canonical import registry_prior
+from prior_references import PRIOR_REFERENCES
 from scipy import special
 from scipy.stats import norm
 
@@ -632,22 +633,11 @@ def test_python_arithmetic_may_overflow_away_from_the_mass():
 # ==========================================================================
 # The declarations
 # ==========================================================================
-REGISTRY_CASES = {
-    "gamma": ({"alpha": 2.0, "beta": 3.0}, (0.0, math.inf), ()),
-    "uniform": ({"a": 0.5, "b": 2.0}, (0.5, 2.0), ()),
-    "pareto": ({"alpha": 2.5, "xi": 1.3}, (1.3, math.inf), ()),
-    "heaviside": ({"k": 0.7}, (0.7, math.inf), ()),
-    "inverse gaussian": ({"mu": 1.25, "lam": 4.0}, (0.0, math.inf), ()),
-    BROKEN: (
-        {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
-        (0.4, math.inf),
-        (1.5,),
-    ),
-}
+REGISTRY_CASES = {name: each.declared for name, each in PRIOR_REFERENCES.items()}
 
 
 def test_every_registry_prior_declares_its_support():
-    """A new prior has to be added here with the support it declares."""
+    """The reference of a new prior has to state the support it declares."""
     assert set(registry.list_priors()) == set(REGISTRY_CASES)
 
 

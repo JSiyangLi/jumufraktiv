@@ -1,9 +1,10 @@
-"""The incomplete MGF, and the four methods that cannot work without one.
+"""The incomplete MGF, and the four methods built on it.
 
 ``post_cdf`` needs ``M(t, u) = int e^{t x} p(x) dx`` truncated at ``u``, and
 ``post_quantile``, ``post_interval`` and ``post_sample`` are all built on
-``post_cdf``. A prior that does not supply one therefore loses four of the
-package's public methods at once, on every backend.
+``post_cdf``. The default route integrates it from the density. The explicit
+differentiating backends need the prior's own formula, and a prior that does not
+supply one loses all four methods on them.
 
 The references here are written out by hand and integrated with mpmath. They are
 never the package's own answer: for the uniform prior the truncated integral is
@@ -19,56 +20,16 @@ import numpy as np
 import pytest
 import sympy as sp
 from canonical import PRIOR_PARAMS, registry_prior
+from prior_references import PRIOR_REFERENCES, names_where
 
 from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
-
-def _broken_power_law(x, gamma1, gamma2, g1, g2):
-    if x < g2:
-        return gamma1 / g1 * (x / g1) ** (-(gamma1 + 1))
-    return (g1 / g2) ** gamma1 * gamma2 / g2 * (x / g2) ** (-(gamma2 + 1))
-
-
 #: For every registry prior, its density at the hyperparameters in
-#: `PRIOR_PARAMS`, and the points at which quadrature must split: the ends of
-#: the support and any jump. The support matters: outside it the truncated
-#: integral captures no new mass, and the CDF must be flat rather than merely
-#: close.
-PRIORS = {
-    "broken power law": (
-        lambda x: _broken_power_law(
-            x, *(mp.mpf(str(v)) for v in PRIOR_PARAMS["broken power law"].values())
-        ),
-        (mp.mpf("0.4"), mp.mpf("1.5"), mp.inf),
-    ),
-    "gamma": (
-        lambda x: 3.0**2 * x ** (2 - 1) * mp.e ** (-3 * x) / mp.gamma(2),
-        (mp.mpf(0), mp.inf),
-    ),
-    "uniform": (
-        lambda x: mp.mpf(1) / mp.mpf("1.5"),
-        (mp.mpf("0.5"), mp.mpf(2)),
-    ),
-    "pareto": (
-        lambda x: mp.mpf("2.5") / x ** mp.mpf("3.5"),
-        (mp.mpf(1), mp.inf),
-    ),
-    "heaviside": (
-        lambda x: mp.mpf(1),
-        (mp.mpf("0.5"), mp.inf),
-    ),
-    "inverse gaussian": (
-        lambda x: (
-            mp.sqrt(4 / (2 * mp.pi * x**3))
-            * mp.e ** (-4 * (x - mp.mpf("1.25")) ** 2 / (2 * mp.mpf("1.25") ** 2 * x))
-            if x > 0
-            else mp.mpf(0)
-        ),
-        (mp.mpf(0), mp.inf),
-    ),
-}
+#: `PRIOR_PARAMS`, and the points at which quadrature must split.
+PRIORS = {name: (each.density, each.points) for name, each in PRIOR_REFERENCES.items()}
+WITH_INCOMPLETE_MGF = names_where(incomplete_mgf=True)
 
 #: Poisson data [1, 2, 3] at scale 1 gives a = sum(y) = 6 and b = sum(s) = 3, so
 #: the posterior is proportional to `theta**6 * exp(-3*theta) * prior(theta)`.
@@ -105,18 +66,13 @@ def _exact_posterior_cdf(density, points, u_value):
 
 @pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_every_registry_prior_supplies_an_incomplete_mgf(name):
-    """Two of the four did not, and it was recorded as a fact about the prior.
-
-    "Prior does not support incomplete MGF" reads as a statement about the
-    mathematics. For uniform and Heaviside it was a statement about the module:
-    both truncated integrals are elementary.
-    """
+    """Unless its reference says that it has no formula for one."""
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 
-    assert prior.has_iMGF()
+    assert prior.has_iMGF() == PRIOR_REFERENCES[name].incomplete_mgf
 
 
-@pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
+@pytest.mark.parametrize("name", WITH_INCOMPLETE_MGF)
 @pytest.mark.parametrize("t_value", [-50.0, -3.0, -0.5, -1e-3])
 def test_the_incomplete_mgf_matches_quadrature(name, t_value):
     """Against the integral written out here, not against the package."""
@@ -140,6 +96,7 @@ CDF_CASES = [
     (name, method)
     for name in sorted(PRIOR_PARAMS)
     for method in ("auto", "symbolic", "bell")
+    if method == "auto" or name in WITH_INCOMPLETE_MGF
 ]
 
 

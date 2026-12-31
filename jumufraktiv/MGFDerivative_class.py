@@ -67,7 +67,7 @@ from jumufraktiv.like_stats.Pareto import cPareto, eachPareto, readyPareto
 from jumufraktiv.like_stats.Poisson import cPoisson, eachPoisson, readyPoisson
 from jumufraktiv.like_stats.Rayleigh import cRayleigh, eachRayleigh, readyRayleigh
 from jumufraktiv.like_stats.Weibull import cWeibull, eachWeibull, readyWeibull
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.numeric_expectation import (
     check_integral_exists,
     expectation_is_available,
@@ -460,7 +460,7 @@ class _PosteriorPrior(MGFPrior):
 
     @functools.cached_property
     def pdf_sym(self):
-        if not self._has_expression:
+        if self._base.pdf_sym is None:
             return None
         return (
             self._base.pdf_sym
@@ -1094,8 +1094,11 @@ class MGFDerivative:
         :meth:`post_cdf` requires
         :math:`M(t, u) = \int_{-\infty}^{u} e^{tx} p(x)\,dx`, and
         :meth:`post_quantile`, :meth:`post_interval`, and
-        :meth:`post_sample` build on it. Built-in registry priors supply an
-        incomplete MGF; hand-built priors do not.
+        :meth:`post_sample` build on it. ``method='auto'`` and
+        ``method='expectation'`` integrate it from the density, for every
+        prior. A symbolic CDF and the other methods differentiate the prior's
+        formula for it, which hand-built priors and some registry priors do
+        not have.
         """
         return self.prior.has_iMGF()
 
@@ -1248,10 +1251,15 @@ class MGFDerivative:
             return self.log_abs
         return self._deriv_numeric(-self.b, u=np.inf, complete=False)[0]
 
-    def _require_iMGF(self):
-        """Refuse a prior without an incomplete MGF, on which the CDF is built."""
-        if not self.prior.has_iMGF():
-            raise RuntimeError("Prior does not support incomplete MGF (iMGF).")
+    def _require_iMGF(self, symbolic=False):
+        """Refuse a CDF that differentiates an incomplete MGF the prior lacks.
+
+        The default route integrates the density up to the truncation point and
+        needs no formula, unless the result is to be `symbolic`.
+        """
+        integrates = self.method.lower() in {"auto", "expectation"} and not symbolic
+        if not integrates and not self.prior.has_iMGF():
+            raise RuntimeError(missing_formula(self.prior, "incomplete MGF"))
 
     @functools.cached_property
     def _posterior_table(self):
@@ -1339,7 +1347,10 @@ class MGFDerivative:
             try:
                 pdf_sym = self.prior.pdf_sym
                 if pdf_sym is None:
-                    raise ValueError("No symbolic PDF available for this prior.")
+                    raise ValueError(
+                        f"Prior '{self.prior.name}' does not provide a symbolic "
+                        "density. Pass a numeric `theta_val`."
+                    )
                 if callable(pdf_sym):
                     pdf_sym = pdf_sym()
                 if not isinstance(pdf_sym, sp.Expr):
@@ -1420,8 +1431,9 @@ class MGFDerivative:
         Raises
         ------
         RuntimeError
-            If the prior does not provide an incomplete MGF (iMGF), or if the
-            CDF evaluates as negative or greater than 1.
+            If a symbolic CDF or an explicit differentiating ``method`` needs
+            the prior's incomplete MGF (iMGF) and the prior does not provide
+            one, or if the CDF evaluates as negative or greater than 1.
         ValueError
             If ``u_val`` contains ``NaN``, is ``None`` for a numeric posterior,
             or leaves free hyperparameters unresolved.
@@ -1436,10 +1448,11 @@ class MGFDerivative:
                                {\\mathrm{D}^a M(t)}\\Big|_{t=-b},
 
         where :math:`M_{\\mathrm{inc}}` is the prior's incomplete MGF. With
-        ``method='auto'`` the numerator is integrated from a positive density
-        and stays accurate deep in the lower tail. Explicit ``'symbolic'``,
-        ``'bell'``, or ``'jax'`` differentiate :math:`M_{\\mathrm{inc}}`, which
-        can cancel severely in the lower tail.
+        ``method='auto'`` the numerator is integrated from a positive density,
+        needs no formula for :math:`M_{\\mathrm{inc}}`, and stays accurate deep
+        in the lower tail. Explicit ``'symbolic'``, ``'bell'``, or ``'jax'``
+        differentiate :math:`M_{\\mathrm{inc}}`, which can cancel severely in the
+        lower tail.
 
         Examples
         --------
@@ -1459,15 +1472,13 @@ class MGFDerivative:
         >>> print(f"{deriv.post_cdf(0.05):.4f}")
         -20.5026
         """
-        # ---- Ensure iMGF support ----
-        self._require_iMGF()
-
         # ---- Symbolic path ----
         #
         # Deliberately not wrapped in `except Exception`: a failure inside
         # SymPy must reach the caller with its own message and traceback,
         # rather than as a generic "symbolic CDF computation failed".
         symbolic_u = isinstance(u_val, sp.Basic) and bool(u_val.free_symbols)
+        self._require_iMGF(symbolic=self._is_symbolic or symbolic_u)
         if self._is_symbolic or symbolic_u:
             # Build symbolic derivative of incomplete MGF once
             num_expr = mgfDerivative(
@@ -1543,10 +1554,17 @@ class MGFDerivative:
             )
         # The slack covers the tolerance of the backends.
         if np.any(log_ratio > 1e-6):
+            advice = (
+                "Either the density has a narrow mode or a gap that the evidence "
+                "missed, which `breakpoints` on the prior declares, or the count is "
+                "too large for float64."
+                if self.method.lower() in {"auto", "expectation"}
+                else "Use method='auto'."
+            )
             raise RuntimeError(
                 f"Posterior CDF came out above 1 at u = "
                 f"{np.ravel(u_arr)[np.argmax(log_ratio)]:g} with "
-                f"method='{self.method}' -- numerical issue. Use method='auto'."
+                f"method='{self.method}' -- numerical issue. {advice}"
             )
         result = log_ratio if log else np.exp(log_ratio)
         return result if u_arr.ndim else float(result)
@@ -1898,6 +1916,8 @@ class MGFDerivative:
             or symbolic_r
             or (self._deriv_is_symbolic and r_val is None)
         ):
+            if self.prior._mgf_symbols() is None:
+                raise NotImplementedError(missing_formula(self.prior, "symbolic MGF"))
             if not self._deriv_is_symbolic:
                 raise NotImplementedError(
                     "This posterior has no symbolic MGF, because its derivative is "
@@ -2338,7 +2358,8 @@ class MGFDerivative:
             not contain the quantile.
         RuntimeError
             If root-finding does not converge within ``maxiter``, or if the
-            prior has no incomplete MGF.
+            posterior has an explicit differentiating ``method`` and the prior
+            does not provide an incomplete MGF.
 
         Notes
         -----
@@ -2589,7 +2610,7 @@ class MGFDerivative:
             If ``level`` is not a scalar or 1-D array, or if any entry lies
             outside ``(0, 1)``.
         RuntimeError
-            If the prior does not support an incomplete MGF.
+            As :meth:`post_quantile`.
 
         Notes
         -----
@@ -2664,13 +2685,15 @@ class MGFDerivative:
           :math:`p(\theta)\,\theta^a e^{-b\theta} / \mathrm{D}^a M(-b)`. For a
           numeric posterior, the returned prior evaluates it in log space from
           the original prior's log density across any number of updates.
-        - Symbolic expressions in ``t`` and ``theta`` are built lazily when the
-          posterior derivative is symbolic. Otherwise the returned prior serves
-          ``method='auto'`` and ``method='expectation'``, and
-          ``method='analytic'`` if the original prior has a closed form.
-        - An incomplete MGF (enabling :meth:`post_cdf`, :meth:`post_quantile`,
-          :meth:`post_interval`, and :meth:`post_sample`) is retained when the
-          original prior has one and the posterior is numeric.
+        - The symbolic density is built lazily where the original prior has one,
+          and the symbolic MGF where the posterior derivative is symbolic.
+          Without a symbolic MGF, the returned prior serves ``method='auto'``
+          and ``method='expectation'``, and ``method='analytic'`` if the
+          original prior has a closed form.
+        - An incomplete MGF is retained when the original prior has one and the
+          posterior is numeric. ``method='auto'`` and ``method='expectation'``
+          compute :meth:`post_cdf`, :meth:`post_quantile`,
+          :meth:`post_interval`, and :meth:`post_sample` without it.
         - ``mgf_finite_below`` shifts upward by ``b``. All moments are finite
           once ``b > 0``; at ``b = 0``, ``max_finite_moment`` decreases by
           ``a``.
@@ -2797,6 +2820,8 @@ class MGFDerivative:
         requested = canonical_method(method)
         differentiating = {"symbolic", "bell", "jax", "scipy", "mpmath"}
         if not self._deriv_is_symbolic and requested in differentiating:
+            if self.prior._mgf_symbols() is None:
+                raise ValueError(missing_formula(self.prior, "symbolic MGF"))
             raise ValueError(
                 f"method='{requested}' differentiates the prior's symbolic MGF "
                 "or CGF, and the prior built from a numeric posterior has only "

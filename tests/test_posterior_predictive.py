@@ -2,13 +2,15 @@
 
 A Gamma prior with Poisson counts has a negative binomial predictive. For the
 other priors the reference is the ratio of two integrals over the prior's
-density, which is written out here rather than read from the package.
+density, which is written out in ``tests/prior_references/`` rather than read from
+the package.
 """
 
 import mpmath as mp
 import numpy as np
 import pytest
 from canonical import PRIOR_PARAMS
+from prior_references import PRIOR_REFERENCES
 from scipy.stats import nbinom
 
 from jumufraktiv import MGFDerivative_class
@@ -16,39 +18,7 @@ from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
 # name -> (hyperparameters, density, points that split its support)
-PRIORS = {
-    "gamma": (
-        {"alpha": 1.7, "beta": 0.6},
-        lambda x: mp.mpf("0.6") ** 1.7 * x**0.7 * mp.exp(-0.6 * x) / mp.gamma(1.7),
-        [0, 1, 4, 16, mp.inf],
-    ),
-    "inverse gaussian": (
-        {"mu": 1.3, "lam": 3.7},
-        lambda x: (
-            mp.sqrt(mp.mpf("3.7") / (2 * mp.pi * x**3))
-            * mp.exp(-3.7 * (x - mp.mpf("1.3")) ** 2 / (2 * mp.mpf("1.3") ** 2 * x))
-            if x > 0
-            else mp.mpf(0)
-        ),
-        [0, 0.5, 1, 4, 16, mp.inf],
-    ),
-    "uniform": ({"a": 0.4, "b": 3.1}, lambda x: 1 / mp.mpf("2.7"), [0.4, 1.5, 3.1]),
-    "pareto": (
-        {"alpha": 2.5, "xi": 0.8},
-        lambda x: 2.5 * mp.mpf("0.8") ** 2.5 / x**3.5,
-        [0.8, 1.5, 4, 16, mp.inf],
-    ),
-    "heaviside": ({"k": 0.7}, lambda x: mp.mpf(1), [0.7, 1.5, 4, 16, mp.inf]),
-    "broken power law": (
-        {"gamma1": 0.9, "gamma2": 2.4, "g1": 0.3, "g2": 1.6},
-        lambda x: (
-            0.9 * mp.mpf("0.3") ** 0.9 / x**1.9
-            if x < 1.6
-            else 2.4 * mp.mpf("1.6") ** 1.5 * mp.mpf("0.3") ** 0.9 / x**3.4
-        ),
-        [0.3, 0.8, 1.6, 4, 16, mp.inf],
-    ),
-}
+PRIORS = {name: each.predictive for name, each in PRIOR_REFERENCES.items()}
 
 
 def _log_expectation(name, order, rate):

@@ -12,10 +12,12 @@ see ``tests/conftest.py``. Both import from here rather than each carrying a
 copy.
 
 ``PRIOR_PARAMS`` is here for the same reason: the tests that run over the whole
-registry read it, so a prior added to the registry is added to one table.
+registry read it. It is assembled from ``tests/prior_references/``, which has one
+module per prior.
 """
 
 import sympy as sp
+from prior_references import PRIOR_REFERENCES
 
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbols import param, t, theta
@@ -34,14 +36,7 @@ POST_RATE = BETA + POISSON_SCALE * len(POISSON_DATA)  # 6.0
 
 #: One set of hyperparameters for every registry prior. Held equal to
 #: `registry.list_priors()` by `test_registry_params_table_covers_every_prior`.
-PRIOR_PARAMS = {
-    "broken power law": {"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
-    "gamma": {"alpha": 2.0, "beta": 3.0},
-    "heaviside": {"k": 0.5},
-    "inverse gaussian": {"mu": 1.25, "lam": 4.0},
-    "pareto": {"alpha": 2.5, "xi": 1.0},
-    "uniform": {"a": 0.5, "b": 2.0},
-}
+PRIOR_PARAMS = {name: each.params for name, each in PRIOR_REFERENCES.items()}
 
 
 def registry_prior(name, **params):

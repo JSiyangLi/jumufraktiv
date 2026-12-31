@@ -1394,10 +1394,14 @@ def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
         for mass in (tail, tail_error)
     )
     total = _integrate(panels, peak_width, tail, tail_error, tol, describe)
-    # A density that is positive at one float64 only has a window of no width.
+    # A density that is positive at one float64 only has a window of no width. If
+    # that point is `u` and there is nothing just below it, the support starts there.
     held = total > 0.0
-    if np.any(~held & has_mass):
-        raise _no_mass_error(name)
+    empty = ~held & has_mass
+    if np.any(empty):
+        below = _evaluate(log_density, np.nextafter(u[empty], 0.0))
+        if np.any(np.isposinf(u[empty]) | (below > -np.inf)):
+            raise _no_mass_error(name)
     results[held] = panels.integrand.offset[held] + np.log(total[held])
     return results
 
@@ -1549,7 +1553,7 @@ def _check_against_mgf(prior, t, tol):
     if source is None or not t.size:
         return
     prior, t = source(t)
-    if prior.mgf_sym_out is not None or prior.cgf is None:
+    if prior._is_registered or prior.cgf is None:
         return
     # What a comparison rests on. After a change of any of it, compare again.
     limit = max(_MGF_MISMATCH, tol)
