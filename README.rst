@@ -194,6 +194,7 @@ another package will serve you better.
    name                   density on :math:`\theta > 0`         ``params``
    ====================== ===================================== ======================================================================================
    ``"gamma"``            Gamma                                 ``alpha`` (shape), ``beta`` (rate)
+   ``"gamma mixture"``    weighted sum of Gamma densities       ``weights`` (sum to 1), ``alpha`` (shapes), ``beta`` (rates), lists of equal length
    ``"pareto"``           Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
    ``"uniform"``          uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
    ``"heaviside"``        1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
@@ -217,7 +218,7 @@ another package will serve you better.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
-   integrates the density. The `core concepts page
+   integrates the density of such a prior. The `core concepts page
    <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__ has an example.
 
 .. readme-body-end

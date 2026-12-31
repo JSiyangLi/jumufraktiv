@@ -13,6 +13,7 @@ A claim nobody runs is indistinguishable from a claim that is false.
 import ast
 import io
 import json
+import operator
 import pathlib
 import re
 import subprocess
@@ -341,7 +342,7 @@ def test_no_documented_class_lists_a_name_autodoc_can_see(heading):
     package = importlib.import_module("jumufraktiv")
     offenders = []
     for name in classes:
-        cls = getattr(package, name.rpartition(".")[2])
+        cls = operator.attrgetter(name.removeprefix("jumufraktiv."))(package)
         doc = inspect.getdoc(cls) or ""
         visible = set(dir(cls))
         offenders += [

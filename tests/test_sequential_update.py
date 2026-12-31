@@ -537,7 +537,7 @@ def test_an_update_does_not_keep_the_earlier_posterior(gamma_prior):
     assert np.isfinite(second.evidence())
 
 
-@pytest.mark.parametrize("method", ["auto", "symbolic"])
+@pytest.mark.parametrize("method", ["auto", "expectation", "symbolic"])
 @pytest.mark.parametrize(
     ("alpha", "xi", "first", "second"),
     [
