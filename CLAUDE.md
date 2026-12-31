@@ -140,6 +140,7 @@ them.
 | `numeric_symbolic_decision.py` | whether SymPy or JAX supplies the cumulants for `bell` |
 | `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake, ship and coal-mining tutorials download their data |
 | `examples/`, `notebooks/` | a longer script for the NGC 2516 counts, the two notebooks |
+| `proofs/` | Lean proofs of the exact identities. `proofs/THEOREM_MAP.md` names the Python code of each. Not shipped |
 
 **Layer rules**
 

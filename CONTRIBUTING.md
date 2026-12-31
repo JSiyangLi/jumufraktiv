@@ -53,6 +53,11 @@ nested sampling of the X-ray tutorial. Without a network connection the tests of
 three tutorials that download their data are skipped, except under CI, where they fail.
 After changing a tutorial, build the page and read the text beside the output.
 
+**The proofs in `proofs/` have their own CI job.** They need Lean, and work on the Python
+package does not. `proofs/README.md` says how to build them and how to add a result. After
+changing code that `proofs/THEOREM_MAP.md` names, check that the theorem still describes
+it.
+
 **The notebooks and the example script are run by hand.** The suite checks that every
 notebook cell parses, that no output is stored and that no retired name is used. Run both
 notebooks after changing anything they exercise, with `pip install -e ".[examples]"`:
