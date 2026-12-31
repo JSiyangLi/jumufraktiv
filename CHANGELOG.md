@@ -369,7 +369,7 @@ quadrature.
   of 0: evidence -3.630339 before, -0.006909 after.
 - **A moment of an order very close to the largest finite one could lose digits.** Pareto with
   `alpha = 1.5`, `xi = 1`, order 1.4999999985, by integration: a relative 4e-7 off before, refused
-  after.
+  after. The CDF and central moments of a gamma posterior with a shape below 1e-5 are refused too.
 - **`method="auto"` depended on the unit of `theta`.** Pareto with `alpha = 2.5`, `xi = 1e12`, order 1
   at `t = -1e-12`: -9.787770 before, 26.479703 after.
 - **`method="auto"` could miss the jump of the broken power law.** Slopes 1.3 and 2.7, `g1 = 0.5`,
