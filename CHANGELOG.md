@@ -28,6 +28,10 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
+  evidence, with its observations, the method that computed it and the size of its expansion.
+  `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
+  large states its size and the limits.
 - **Closed forms for the derivatives of the `pareto`, `uniform`, `heaviside` and
   `broken power law` priors**, at every real order. `method="auto"` uses them in place of
   integrating the density. The logarithms agree with the earlier ones to 1e-11 for orders up to

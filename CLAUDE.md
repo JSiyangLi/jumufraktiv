@@ -132,7 +132,7 @@ them.
 | Beside the layers | Holds |
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
-| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split |
+| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split. `clusters` reports the parts |
 | `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |

@@ -279,9 +279,13 @@ def test_the_linear_model_expands_beside_a_closed_form(gamma):
     """The number of derivatives an offset may need depends on their cost."""
     whole_only = _hand_built(log_mgf_integer_derivative=gamma_log_derivative)
     none = _hand_built()
-    for prior, integrals in ((gamma, 0), (whole_only, 0), (none, 1)):
-        model = MGFLinearModel(prior, [3], [[1.0]], offset=0.5)
-        assert len(model._integrals) == integrals
+    for prior, method in (
+        (gamma, "expansion"),
+        (whole_only, "expansion"),
+        (none, "quadrature"),
+    ):
+        (cluster,) = MGFLinearModel(prior, [3], [[1.0]], offset=0.5).clusters
+        assert cluster.method == method
 
 
 # ==========================================================================

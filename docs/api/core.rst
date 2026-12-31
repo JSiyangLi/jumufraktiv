@@ -19,6 +19,9 @@ Main Classes
    :undoc-members:
    :show-inheritance:
 
+.. autoclass:: jumufraktiv.MGFLinearModel_class.Cluster
+   :no-members:
+
 .. autoclass:: MGFPrior
    :members:
    :undoc-members:

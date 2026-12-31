@@ -249,6 +249,70 @@ def test_an_offset_with_and_without_a_closed_form(
 
 
 # ==========================================================================
+# The parts of the evidence
+# ==========================================================================
+def test_the_clusters_add_up_to_the_evidence(gamma, inverse_gaussian, monkeypatch):
+    """Each contribution is the marginal likelihood of the rows of its cluster."""
+    scale = 2.0
+    y = [2, 1, 0, 3, 1.5, 4, 0]
+    design = [
+        [1.0, 0.0, 0.0, 0.5, 0.0],  # ties parameters 0 and 3
+        [0.0, 0.0, 0.0, 2.0, 0.0],
+        [1.0, 0.0, 1.5, 0.0, 0.0],  # a zero count, so it ties nothing
+        [0.0, 0.0, 2.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],  # a fractional order beside an offset
+        [0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.5, 0.0, 0.0, 0.5, 0.0],  # a zero count inside one cluster
+    ]
+    offset = [0.3, 0.0, 0.7, 0.0, 0.4, 1.1, 0.2]
+    priors = [gamma, gamma, gamma, inverse_gaussian, gamma]
+    model = MGFLinearModel(priors, y, design, offset, log=False, scale=scale)
+
+    def pmf(count, beta):
+        rate = scale * beta
+        return np.exp(count * np.log(rate) - rate - gammaln(count + 1))
+
+    x, w = _grid()
+    first, second = x[:, None], x[None, :]
+    coupled = np.outer(w * GAMMA_PDF(x), w * INVERSE_GAUSSIAN_PDF(x)) * (
+        pmf(2, 0.3 + first + 0.5 * second)
+        * pmf(1, 2 * second)
+        * np.exp(-scale * first)
+        * pmf(0, 0.2 + 0.5 * first + 0.5 * second)
+    )
+    fractional = w * GAMMA_PDF(x) * pmf(1.5, 0.4 + x)
+    single = w * GAMMA_PDF(x) * pmf(3, 2 * x) * np.exp(-scale * 1.5 * x)
+    # The size is that of (0.3 + T_0 + 0.5 T_3)^2 in an array of 3 by 3, built
+    # from two factors of three terms.
+    expected = [
+        ((0, 3), (0, 1, 2, 6), "expansion", 9, 9 * 2 * 3, coupled),
+        ((1,), (4,), "quadrature", math.inf, math.inf, fractional),
+        ((2,), (2, 3), "derivative", 1, 0, single),
+        ((4,), (), "derivative", 1, 0, np.ones(1)),
+    ]
+
+    # Reading the parts computes no derivative again.
+    monkeypatch.setattr("jumufraktiv.MGFLinearModel_class.mgfDerivative", None)
+    monkeypatch.setattr("jumufraktiv.MGFLinearModel_class.expectationDeriv", None)
+    for cluster, (*structure, mass) in zip(model.clusters, expected, strict=True):
+        assert [
+            cluster.columns,
+            cluster.rows,
+            cluster.method,
+            cluster.coefficients,
+            cluster.updates,
+        ] == structure
+        assert cluster.log_contribution == pytest.approx(
+            math.log(mass.sum()), abs=1e-10
+        )
+    assert model.log_constant == pytest.approx(
+        math.log(pmf(4, 1.1)) - scale * 0.7, abs=1e-13
+    )
+    total = model.log_constant + sum(c.log_contribution for c in model.clusters)
+    assert total == pytest.approx(math.log(model.evidence()), abs=1e-13)
+
+
+# ==========================================================================
 # Block designs
 # ==========================================================================
 @pytest.mark.parametrize("method", ["auto", "symbolic", "bell", "expectation"])
@@ -572,6 +636,21 @@ def test_an_expansion_too_large_to_hold_is_refused(gamma):
     # Under a second's work, but 2^25 coefficients at once.
     with pytest.raises(ValueError, match="too large"):
         MGFLinearModel(gamma, [1], np.ones((1, 25)))
+
+
+def test_a_refused_expansion_states_its_size_and_the_limits(gamma):
+    """An array for `(T_1 + ... + T_n)^y` has `(y + 1)^n` entries."""
+    limits = r"the limits are 1\.000e\+7 and 1\.000e\+9\."
+    # 3001^2, and that times 3000 (2 + 1).
+    size = (
+        r"2 latent parameters 0, 1 .* 9\.006e\+6 coefficients "
+        r"and up to 8\.105e\+10 updates"
+    )
+    with pytest.raises(ValueError, match=f"{size}, and {limits}"):
+        MGFLinearModel(gamma, [3000], [[1.0, 1.0]])
+    # 11^400, which no float64 holds.
+    with pytest.raises(ValueError, match=r"400 latent .* 3\.606e\+416 coefficients"):
+        MGFLinearModel(gamma, [10], np.ones((1, 400)))
 
 
 def test_a_mixture_posterior_is_refused_by_name(gamma):
