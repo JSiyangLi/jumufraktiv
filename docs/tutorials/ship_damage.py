@@ -404,8 +404,9 @@ plt.show()
 # Including the period of operation there gives every row its own factor, which then
 # does not persist from one period to the next.
 #
-# The counts here had no background. The [X-ray tutorial](xray_sources.py) adds one, and
-# estimates the distribution of the rates themselves.
+# The [coal-mining tutorial](coal_mining.py) averages over a list of models for one set
+# of counts. The counts here had no background. The [X-ray tutorial](xray_sources.py)
+# adds one, and estimates the distribution of the rates themselves.
 #
 # ## Run it yourself
 #

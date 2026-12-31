@@ -35,8 +35,8 @@ def run(name, monkeypatch):
     try:
         exec(compile(source, f"{name}.py", "exec"), variables)
     except urllib.error.URLError as error:
-        # Two tutorials download their data. A missing file fails the test, and so does
-        # any failed download under CI. A machine without a network skips the test.
+        # Three tutorials download their data. A missing file fails the test, and so
+        # does any failed download under CI. A machine without a network skips the test.
         if isinstance(error, urllib.error.HTTPError) or "CI" in os.environ:
             raise
         pytest.skip(f"{name} could not download its data: {error.reason}")
@@ -281,6 +281,153 @@ def test_ship_damage(monkeypatch):
     assert np.all((low < 1.0) & (high > 1.0))
     exceed = [np.mean(new > old) for old, new in page.checks.values()]
     assert exceed == pytest.approx([0.075, 0.45], abs=0.03)
+
+
+def test_coal_mining(monkeypatch):
+    page = run("coal_mining", monkeypatch)
+    y, years = page.y, page.years
+    assert (y.size, y.sum()) == (112, 191)
+    T = y.size
+
+    # Direct sums over the years of each period, and the Gamma(1, 1) integral
+    # A! / (1 + B)^(1 + A), against the evidence of each candidate.
+    def gamma_period(counts, shape=1.0, rate=1.0, exposure=None):
+        a, b = sum(counts), len(counts) if exposure is None else exposure
+        return (
+            shape * np.log(rate)
+            - gammaln(shape)
+            + gammaln(shape + a)
+            - (shape + a) * np.log(rate + b)
+        )
+
+    log_factorials = gammaln(y + 1).sum()
+    exact = np.array([gamma_period(y[:k]) + gamma_period(y[k:]) for k in range(1, T)])
+    np.testing.assert_allclose(page.log_evidence, exact - log_factorials, atol=1e-10)
+    posterior = np.exp(exact - logsumexp(exact))
+    np.testing.assert_allclose(page.probability, posterior, atol=1e-12)
+    assert page.probability.sum() == pytest.approx(1.0, abs=1e-12)
+    assert page.probability_ig.sum() == pytest.approx(1.0, abs=1e-12)
+
+    # The inverse Gaussian prior, by quadrature over the logarithm of each rate.
+    log_rate = np.linspace(-12.0, 5.0, 20_001)
+    rate = np.exp(log_rate)
+    log_prior = stats.invgauss(1.0).logpdf(rate) + log_rate
+
+    def quadrature(counts):
+        log_density = log_prior + sum(counts) * log_rate - len(counts) * rate
+        return logsumexp(log_density) + np.log(log_rate[1] - log_rate[0])
+
+    candidates = [0, 19, 40, 110]
+    by_quadrature = [
+        quadrature(y[: k + 1]) + quadrature(y[k + 1 :]) for k in candidates
+    ]
+    np.testing.assert_allclose(
+        page.one_change(page.inverse_gaussian)[candidates] + log_factorials,
+        by_quadrature,
+        atol=1e-8,
+    )
+
+    # The mean rate and the predictive probabilities, from the gamma posteriors.
+    def by_year(function):
+        values = np.array(
+            [
+                [function(y[:k] if i < k else y[k:]) for k in range(1, T)]
+                for i in (19, 40, 79)
+            ]
+        )
+        return values @ posterior
+
+    mean = by_year(lambda c: (1 + sum(c)) / (1 + len(c)))
+    np.testing.assert_allclose(page.expected[[19, 40, 79]], mean, rtol=1e-10)
+    for k in page.counts:
+        probability = by_year(
+            lambda c, k=k: stats.nbinom.pmf(k, 1 + sum(c), (1 + len(c)) / (2 + len(c)))
+        )
+        np.testing.assert_allclose(
+            page.predictive[k, [19, 40, 79]], probability, rtol=1e-9
+        )
+
+    # The draws of the rates, against their exact posterior means.
+    k, first = np.arange(1, T), np.cumsum(y)[:-1]
+    before, after = (1 + first) / (1 + k), (1 + 191 - first) / (1 + T - k)
+    assert page.rate_before.mean() == pytest.approx(posterior @ before, abs=0.02)
+    assert page.rate_after.mean() == pytest.approx(posterior @ after, abs=0.01)
+    ratio = page.rates.loc["after / before", "median"]
+    assert ratio == pytest.approx(0.30, abs=0.01)
+
+    # No change, and two of them, for every prior that is a gamma distribution.
+    shapes = {
+        "gamma, mean 1, sd 1": (1.0, 1.0),
+        "gamma, mean 1, sd 0.5": (4.0, 4.0),
+        "gamma, mean 10, sd 10": (1.0, 0.1),
+    }
+    table = page.comparison
+    for name, prior in shapes.items():
+        none = gamma_period(y, *prior)
+        one = [
+            gamma_period(y[:k], *prior) + gamma_period(y[k:], *prior)
+            for k in range(1, T)
+        ]
+        two = [
+            gamma_period(y[:j], *prior)
+            + gamma_period(y[j:k], *prior)
+            + gamma_period(y[k:], *prior)
+            for j in range(1, T)
+            for k in range(j + 1, T)
+        ]
+        assert len(two) == 6105
+        one_average = logsumexp(one) - np.log(111)
+        two_average = logsumexp(two) - np.log(6105)
+        assert table.loc[name, "log BF, one vs none"] == pytest.approx(
+            one_average - none, abs=1e-9
+        )
+        assert table.loc[name, "log BF, two vs one"] == pytest.approx(
+            two_average - one_average, abs=1e-9
+        )
+
+    # Statements in the text.
+    assert (page.low, page.high) == (1886, 1896)
+    in_interval = (years[:-1] >= 1886) & (years[:-1] <= 1896)
+    assert page.probability[in_interval].sum() == pytest.approx(0.98, abs=0.005)
+    assert page.probability.max() < 0.25
+    assert np.abs(page.probability - page.probability_ig).max() < 0.005
+    assert page.rate_before.mean() / page.rate_after.mean() == pytest.approx(
+        3.3, abs=0.3
+    )
+    assert np.all(table["probable year"] == 1891)
+    assert np.all(table["log BF, one vs none"] > 27)
+    favoured = np.exp(table["log BF, two vs one"].iloc[:3])
+    assert favoured.min() > 3.0
+    assert favoured.max() < 5.5
+    assert -0.3 < table["log BF, two vs one"].iloc[3] < 0
+    assert years[page.best] == 1947
+    assert page.second_high - page.second_low == 62
+    assert years[page.best + 1 :].size == 15
+    assert y[years > 1947].sum() == 4
+    assert 15 * np.median(page.rate_after) == pytest.approx(14, abs=0.6)
+
+    # The scatter of Poisson counts explains the difference from the predictions.
+    for year, period in [(1870, years < 1886), (1930, years > 1896)]:
+        predicted = page.predictive[:, years == year][:, 0]
+        observed = np.bincount(y[period], minlength=9) / period.sum()
+        rng = np.random.default_rng(1)
+        simulated = rng.multinomial(period.sum(), predicted / predicted.sum(), 4000)
+        distance = np.sum((simulated / period.sum() - predicted) ** 2, axis=1)
+        assert np.mean(distance > np.sum((observed - predicted) ** 2)) > 0.1
+
+    # Counting 1851 and 1962 as the parts of a year that were observed.
+    exposure = np.ones(T)
+    exposure[[0, -1]] = 1 - page.dates[0] % 1, 81 / 365
+    partial = np.array(
+        [
+            gamma_period(y[:k], exposure=exposure[:k].sum())
+            + gamma_period(y[k:], exposure=exposure[k:].sum())
+            for k in range(1, T)
+        ]
+    )
+    partial = np.exp(partial - logsumexp(partial))
+    assert 0.5 * np.abs(partial - posterior).sum() == pytest.approx(0.015, abs=0.001)
+    assert years[partial.argmax()] == 1891
 
 
 #: Slopes and log10 fluxes near the medians of the fitted population.
