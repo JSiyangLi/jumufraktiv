@@ -24,6 +24,10 @@ without a deprecation period.
   `post_interval` and `post_sample` work for every prior with a density, including one built by
   hand, under `method="auto"` and `method="expectation"`. A method that needs a missing formula
   raises an error that names the prior and `method='auto'`.
+- **Lean proofs of the exact identities**, in `proofs/`. The first ones cover derivatives of whole
+  order: the derivative of the MGF as an integral over the prior, and the evidence as such a
+  derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
+  ship the folder.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.

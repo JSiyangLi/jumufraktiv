@@ -1,0 +1,49 @@
+# Proofs
+
+Lean 4 proofs of the exact identities behind jumufraktiv. They cover the mathematics, for
+real numbers. They do not cover the Python code, its quadrature, its tolerances or
+floating-point arithmetic, which the test suite checks. Work on the Python package does not
+need Lean, and the package does not ship this folder.
+
+| File | What it holds |
+|---|---|
+| [`THEOREM_MAP.md`](THEOREM_MAP.md) | each result with the Python code that uses it and the test that checks the code |
+| [`STATEMENTS.md`](STATEMENTS.md) | the definitions and results, each in words and then in Lean |
+| `Jumufraktiv/` | the Lean sources |
+| `Audit.lean` | fails on an unfinished proof, an added axiom or a file outside the build |
+| `Statements.lean` | writes `STATEMENTS.md`, and fails when the file is out of date |
+
+## Build
+
+With [elan](https://github.com/leanprover/elan) installed, in this folder:
+
+```bash
+lake exe cache get              # the compiled Mathlib, several gigabytes
+lake build
+lake lean Audit.lean
+lake lean Statements.lean
+```
+
+`lean-toolchain` and `lakefile.toml` pin the versions of Lean and
+[Mathlib](https://github.com/leanprover-community/mathlib4), Lean's mathematics library. CI
+runs these commands when the folder changes.
+
+## What the results assume
+
+- **The prior is a measure on the real line** that gives no mass to zero or negative values.
+  Its mass may be infinite, so improper priors are included. Working with measures covers
+  densities, discrete priors and mixtures of both.
+- **The moment-generating function is finite at some point $t_0$.** The results below $t_0$ need
+  nothing else. At $t_0$ itself, the integral of $\theta^n e^{t_0\theta}$ must be finite too.
+- **The orders are whole numbers.** Fractional orders are not covered yet.
+
+## Adding a result
+
+1. State it in Lean, and give it a docstring that says the same in words. A helper lemma has no
+   docstring, which keeps it out of `STATEMENTS.md`.
+2. Name every condition in the statement. No proof may use `sorry` or a new axiom.
+3. Run `ACCEPT=1 lake lean Statements.lean`, and read each new entry of `STATEMENTS.md`. Whether
+   the words agree with the Lean version is for the reader to check.
+4. Add a row to `THEOREM_MAP.md`.
+
+When the Python code named in the map changes, check that the result still describes it.
