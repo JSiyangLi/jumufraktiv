@@ -27,10 +27,11 @@ without a deprecation period.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
-- **Four tutorials in the documentation**, with their code, output and figures on the page: pump
-  failure, cake baking, ship damage and X-ray sources. They are Python scripts in `docs/tutorials`
-  that run while the site is built. The cake and ship tutorials download their data. `pip install
-  -e ".[docs]"` now also installs `myst-nb`, `jupytext`, `matplotlib` and `dynesty`.
+- **Five tutorials in the documentation**, with their code, output and figures on the page: pump
+  failure, cake baking, ship damage, coal-mining disasters and X-ray sources. They are Python
+  scripts in `docs/tutorials` that run while the site is built. The cake, ship and coal-mining
+  tutorials download their data. `pip install -e ".[docs]"` now also installs `myst-nb`,
+  `jupytext`, `matplotlib` and `dynesty`.
 - **A new layout for the documentation**, with the Furo theme in the colours of the logo, a landing
   page with links to each part, the examples as an ordered series, a copy button on code, and a link
   from every page to its source. The page "Tutorial" is now "Core concepts". The `docs` extra

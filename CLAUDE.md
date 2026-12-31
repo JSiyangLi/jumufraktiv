@@ -138,7 +138,7 @@ them.
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
 | `numeric_symbolic_decision.py` | whether SymPy or JAX supplies the cumulants for `bell` |
-| `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake and ship tutorials download their data |
+| `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake, ship and coal-mining tutorials download their data |
 | `examples/`, `notebooks/` | a longer script for the NGC 2516 counts, the two notebooks |
 
 **Layer rules**
@@ -627,8 +627,9 @@ Settled:
   `bell` takes its cumulants from JAX. It does that for `cgf_method="jet"` or `"grad"`, for a
   prior without a symbolic CGF, and where the symbolic cumulants are large.
 - **The internal names are English, with no aliases for the earlier ones.**
-- **The cake and ship tutorials download their tables.** The tables come from the R packages
-  lme4 and MASS, which have their own licences, so this package does not carry a copy.
+- **The cake, ship and coal-mining tutorials download their tables.** The tables come from the R
+  packages lme4, MASS and boot, which have their own licences, so this package does not carry a
+  copy.
 
 Open. None is scheduled:
 

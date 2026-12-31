@@ -250,8 +250,9 @@ Full documentation is hosted at
   <https://jsiyangli.github.io/jumufraktiv/examples.html>`__):
   `1. Pump failure <https://jsiyangli.github.io/jumufraktiv/tutorials/pump_failure.html>`__,
   `2. Cake baking <https://jsiyangli.github.io/jumufraktiv/tutorials/cake_baking.html>`__,
-  `3. Ship damage <https://jsiyangli.github.io/jumufraktiv/tutorials/ship_damage.html>`__, and
-  `4. X-ray sources <https://jsiyangli.github.io/jumufraktiv/tutorials/xray_sources.html>`__.
+  `3. Ship damage <https://jsiyangli.github.io/jumufraktiv/tutorials/ship_damage.html>`__,
+  `4. Coal-mining disasters <https://jsiyangli.github.io/jumufraktiv/tutorials/coal_mining.html>`__, and
+  `5. X-ray sources <https://jsiyangli.github.io/jumufraktiv/tutorials/xray_sources.html>`__.
 - `API reference <https://jsiyangli.github.io/jumufraktiv/api.html>`__:
   user API, likelihoods, priors, and backends.
 - `Contributing <https://github.com/JSiyangLi/jumufraktiv/blob/main/CONTRIBUTING.md>`__:

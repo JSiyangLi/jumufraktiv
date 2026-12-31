@@ -14,6 +14,7 @@ behind them.
    tutorials/pump_failure
    tutorials/cake_baking
    tutorials/ship_damage
+   tutorials/coal_mining
    tutorials/xray_sources
 
 .. grid:: 1 1 2 2
@@ -45,7 +46,16 @@ behind them.
       Rate regression with exposures and covariates, uncertain parameters, comparing
       rates, predictive check.
 
-   .. grid-item-card:: 4. X-ray sources
+   .. grid-item-card:: 4. Coal-mining disasters
+      :link: tutorials/coal_mining
+      :link-type: doc
+
+      When did disasters in coal mines become less frequent?
+
+      Averaging over 111 models, the year of a change, Bayes factors, prior
+      sensitivity.
+
+   .. grid-item-card:: 5. X-ray sources
       :link: tutorials/xray_sources
       :link-type: doc
 
@@ -73,6 +83,9 @@ script and a notebook version need the ``examples`` extra, described under
    * - :doc:`Ship damage <tutorials/ship_damage>`
      - `ship_damage.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/ship_damage.py>`__
      - `ship_damage.ipynb <tutorials/ship_damage.ipynb>`__
+   * - :doc:`Coal-mining disasters <tutorials/coal_mining>`
+     - `coal_mining.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/coal_mining.py>`__
+     - `coal_mining.ipynb <tutorials/coal_mining.ipynb>`__
    * - :doc:`X-ray sources <tutorials/xray_sources>`
      - `xray_sources.py <https://github.com/JSiyangLi/jumufraktiv/blob/main/docs/tutorials/xray_sources.py>`__
      - `xray_sources.ipynb <tutorials/xray_sources.ipynb>`__
