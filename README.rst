@@ -187,19 +187,20 @@ another package will serve you better.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
    the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. Six priors are built in, for
+   are not supported. These priors are built in, for
    ``MGFPrior.from_registry(name, params={...})``:
 
-   ====================== ===================================== ======================================================================================
-   name                   density on :math:`\theta > 0`         ``params``
-   ====================== ===================================== ======================================================================================
-   ``"gamma"``            Gamma                                 ``alpha`` (shape), ``beta`` (rate)
-   ``"pareto"``           Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
-   ``"uniform"``          uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
-   ``"heaviside"``        1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
-   ``"inverse gaussian"`` inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
-   ``"broken power law"`` two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
-   ====================== ===================================== ======================================================================================
+   ================================== ===================================== ======================================================================================
+   name                               density on :math:`\theta > 0`         ``params``
+   ================================== ===================================== ======================================================================================
+   ``"gamma"``                        Gamma                                 ``alpha`` (shape), ``beta`` (rate)
+   ``"pareto"``                       Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
+   ``"uniform"``                      uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
+   ``"heaviside"``                    1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
+   ``"inverse gaussian"``             inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
+   ``"broken power law"``             two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
+   ``"generalized inverse gaussian"`` generalized inverse Gaussian          ``p`` (any real number), ``chi`` (coefficient of :math:`-1/(2\theta)`), ``psi`` (coefficient of :math:`-\theta/2`)
+   ================================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
    on :math:`[g_1, g_2)` and to :math:`\theta^{-(\gamma_2+1)}` above :math:`g_2`.

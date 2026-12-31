@@ -16,7 +16,6 @@ from scipy.special import gammaln
 
 from jumufraktiv import MGFDerivative, MGFPrior
 from jumufraktiv.MGFdictionary.inverseGaussianMGF import (
-    _log_bessel_ratio_expansion,
     inverse_gaussian_cgf,
     inverse_gaussian_log_mgf_derivative,
     inverse_gaussian_logimgf,
@@ -77,15 +76,6 @@ def test_large_orders_match_the_bessel_function(order):
         assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-12)
 
 
-def test_the_expansion_for_large_orders_keeps_every_digit():
-    """At its first order, where the terms left out are largest."""
-    for z in (1e-6, 10.0, 60.0, 1e3, 1e9):
-        with mp.workdps(50):
-            exact = mp.log(mp.besselk(63.5, z) / mp.besselk(0.5, z))
-        got = _log_bessel_ratio_expansion(np.array([64.0]), np.array([z]))[0]
-        assert got == pytest.approx(float(exact), rel=1e-15, abs=5e-15)
-
-
 def test_all_four_arguments_broadcast():
     order = np.array([0.5, 3.0])
     t_value = np.array([[-1.0], [-2.0], [-3.0]])
@@ -108,14 +98,26 @@ def test_a_concentrated_prior_tends_to_a_point_mass():
 
 
 def test_the_edge_of_the_domain():
-    """M is finite at t = lam / (2 mu^2) and none of its derivatives is."""
+    """M is finite at t = lam / (2 mu^2). The derivatives are refused.
+
+    The point next to the edge has too few digits to be told from it.
+    """
     edge = LAM / (2 * MU**2)
 
     assert inverse_gaussian_log_mgf_derivative(0, edge, MU, LAM) == pytest.approx(
         LAM / MU
     )
-    with pytest.raises(ValueError, match="diverges at the edge"):
-        inverse_gaussian_log_mgf_derivative(1, edge, MU, LAM)
+    for order in (0.3, 1):
+        for point in (edge, math.nextafter(edge, 0.0)):
+            with pytest.raises(ValueError, match="diverges at the edge"):
+                inverse_gaussian_log_mgf_derivative(order, point, MU, LAM)
+
+
+@pytest.mark.parametrize(("mu", "lam"), [(1e-150, 1e10), (1e150, 1e-9)])
+def test_the_mean_at_an_extreme_scale(mu, lam):
+    """``lam / mu^2`` leaves the range of float64."""
+    got = inverse_gaussian_log_mgf_derivative(1, 0.0, mu, lam)
+    assert got == pytest.approx(math.log(mu), rel=1e-14)
 
 
 def test_the_edge_is_found_whatever_the_rounding():

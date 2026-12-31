@@ -28,6 +28,9 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **A built-in prior `"generalized inverse gaussian"`**, with density proportional to
+  `theta**(p - 1) * exp(-(chi / theta + psi * theta) / 2)`. The derivative of its MGF has a closed
+  form at every real order. The `inverse gaussian` prior now uses the same code.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.

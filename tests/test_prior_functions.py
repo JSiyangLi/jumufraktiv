@@ -289,6 +289,8 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("broken power law", {"g1": 0.0}, "g1"),
         ("broken power law", {"g1": 1.5}, "g1 and g2"),
         ("broken power law", {"g1": 2.0}, "g1 and g2"),
+        ("generalized inverse gaussian", {"chi": 0.0}, "chi"),
+        ("generalized inverse gaussian", {"psi": -2.6}, "psi"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

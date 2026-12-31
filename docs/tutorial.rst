@@ -235,9 +235,9 @@ Choosing a differentiation backend
 ----------------------------------
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
-their MGF at every order. Of the built-in ones these are ``"gamma"`` and
-``"inverse gaussian"``, and at a numeric evaluation point ``auto`` uses their
-formulas. For the other priors it computes
+their MGF at every order. Of the built-in ones these are ``"gamma"``,
+``"inverse gaussian"`` and ``"generalized inverse gaussian"``, and at a numeric
+evaluation point ``auto`` uses their formulas. For the other priors it computes
 
 .. math::
 
@@ -286,6 +286,9 @@ You can name a method:
 ``"scipy"`` and ``"mpmath"`` integrate a derivative of whole order, which they
 compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 ``"bell"`` or ``"jax"``.
+
+The ``"generalized inverse gaussian"`` prior has no symbolic MGF, so the methods
+from ``"symbolic"`` on in the table refuse it.
 
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a
