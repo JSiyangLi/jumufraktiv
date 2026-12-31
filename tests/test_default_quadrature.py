@@ -1,4 +1,4 @@
-"""The quadrature behind ``method="auto"``, against closed forms.
+"""The quadrature behind ``method="expectation"``, against closed forms.
 
 The route integrates ``theta^a e^{t theta} p(theta)``. These cases are the ones
 where finding the mass, or knowing that all of it was found, is the difficult
@@ -121,7 +121,10 @@ def test_a_posterior_on_a_narrow_support_is_usable():
     """Evidence, moment and CDF, from Uniform(1.1, 1.5) and Poisson counts."""
     params = {"a": 1.1, "b": 1.5}
     posterior = MGFDerivative(
-        registry_prior("uniform", **params), data=[1, 2, 1], likelihood="poisson"
+        registry_prior("uniform", **params),
+        data=[1, 2, 1],
+        likelihood="poisson",
+        method="expectation",
     )
     log_evidence = _exact("uniform", params, 4, -3.0)
 

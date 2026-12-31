@@ -132,7 +132,7 @@ them.
 | Beside the layers | Holds |
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
-| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split |
+| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split. `clusters` reports the parts |
 | `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
@@ -252,6 +252,7 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
+- Every registry prior declares one for every real order. That of the uniform prior gives `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -357,12 +358,22 @@ hand. Do not infer it from the presence of a form.
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
 
-| Field | Meaning | gamma | gamma mixture | pareto | uniform | heaviside | broken power law |
-|---|---|---|---|---|---|---|---|
-| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | ∞ | `alpha` | ∞ | 0 | `gamma2` |
-| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | smallest of `beta` with a positive weight | 0 | ∞ | 0 | 0 |
-| `support` | smallest interval outside which the density is 0 | (0, ∞) | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) |
-| `breakpoints` | jumps, kinks and mode separators inside the support | | from `_breakpoints` | | | | (`g2`,) |
+| Field | Meaning |
+|---|---|
+| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only |
+| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` |
+| `support` | smallest interval outside which the density is 0 |
+| `breakpoints` | jumps, kinks and mode separators inside the support |
+
+| Prior | `max_finite_moment` | `mgf_finite_below` | `support` | `breakpoints` |
+|---|---|---|---|---|
+| gamma | ∞ | `beta` | (0, ∞) | |
+| gamma mixture | ∞ | smallest of `beta` with a positive weight | (0, ∞) | from `_breakpoints` |
+| inverse gaussian | ∞ | `lam / (2 mu²)` | (0, ∞) | |
+| pareto | `alpha` | 0 | (`xi`, ∞) | |
+| uniform | ∞ | ∞ | (`a`, `b`) | |
+| heaviside | 0 | 0 | (`k`, ∞) | |
+| broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.
@@ -387,7 +398,8 @@ in log space, it hands on `support` and `breakpoints`, and `mgf_finite_below` mo
 `b`. It lacks the forms the first prior lacks.
 
 **The origin.** The uniform MGF has `t` in a denominator, so its expression reads 0/0 at
-`t = 0` where the value is finite. Values at the origin come from the expectation route.
+`t = 0` where the value is finite. Values at the origin come from its closed form or from the
+expectation route.
 
 ---
 
@@ -568,7 +580,7 @@ not a substitute.
 `log(−expm1(−d))` and `log1p(−exp(−d))` at `d = log 2` (Mächler 2012). Where the difference
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
-priors.
+priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that

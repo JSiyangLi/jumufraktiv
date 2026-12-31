@@ -1,13 +1,15 @@
 r"""Special functions that SciPy or SymPy lack, or evaluate inaccurately here.
 
-The power-law priors need one function: the exponential integral
+The priors whose density is a power law on an interval need one function: the
+exponential integral
 
 .. math::
 
    E_p(z) = \int_1^\infty x^{-p} e^{-z x}\, dx = z^{p-1}\, \Gamma(1 - p, z)
 
 at real order, together with the same integral stopped at ``x = 1 + span``,
-which is what an incomplete MGF and a power law between two breaks reduce to.
+which is what a derivative of the MGF, an incomplete MGF and a power law between
+two breaks reduce to.
 SciPy has it at integer order only, and its ``gammaincc`` needs a positive
 first argument. ``mpmath.expint`` takes a real order but loses every digit at
 steep slopes: ``E_101(300)`` comes out ``1e49`` times too large at 30 digits.
@@ -138,8 +140,15 @@ def _log_tail(a, z):
 
 
 def _log_head(a, z):
-    """The integral over ``[0, 1]`` for ``a > 0`` and ``z > 0``."""
-    return log_gammainc(a, z) + gammaln(a) - a * np.log(z)
+    """The integral over ``[0, 1]`` for ``a > 0`` and ``z >= 0``."""
+    p = gammainc(a, z)
+    # In the tail the power and the gamma function would only cancel.
+    far = p <= _LOWER_TAIL
+    out = np.empty_like(z)
+    out[far] = np.log(_lower_fraction(a[far], z[far], 31)) - z[far]
+    a, z, p = a[~far], z[~far], p[~far]
+    out[~far] = np.log(p) + gammaln(a) - a * np.log(z)
+    return out
 
 
 def _log_narrow(a, z, width):
@@ -184,7 +193,9 @@ def _log_between(a, z, span):
     # SciPy's lower tail loses its digits at a large order; see `_LOWER_TAIL`.
     lower_mass = gammainc(a[lower], end[lower])
     mass[lower] = np.where(
-        lower_mass > _LOWER_TAIL, lower_mass - gammainc(a[lower], z[lower]), 0.0
+        lower_mass > _LOWER_TAIL,
+        lower_mass - np.exp(log_gammainc(a[lower], z[lower])),
+        0.0,
     )
     done = mass > _TINY
     out[done] = np.log(mass[done]) + gammaln(a[done]) - a[done] * np.log(z[done])
@@ -278,6 +289,17 @@ def log_upper_gamma_scaled(a, z, span=np.inf):
                 a_flat[bounded], z_flat[bounded], span_flat[bounded]
             )
     return float(out[0]) if shape == () else out.reshape(shape)
+
+
+def product_keeps_its_digits(t, scale):
+    """Whether float64 holds ``t * scale`` to full precision, elementwise.
+
+    A product below 1e-308 is subnormal and has lost digits, and one above
+    1e308 is infinite.
+    """
+    with np.errstate(over="ignore"):
+        z = np.abs(t * scale)
+    return (t == 0.0) | ((z > 1e-300) & (z < 1e300))
 
 
 def log_gammainc(a, x):
