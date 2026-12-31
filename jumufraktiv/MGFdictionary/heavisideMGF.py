@@ -1,4 +1,4 @@
-r"""Improper Heaviside prior MGF, CGF, and incomplete MGF.
+r"""Improper Heaviside prior MGF, CGF, incomplete MGF, and derivatives.
 
 For threshold :math:`k \ge 0`, the improper flat density is
 :math:`p(\theta) = 1` on :math:`\theta \ge k` and zero below. For
@@ -9,18 +9,25 @@ For threshold :math:`k \ge 0`, the improper flat density is
    M(t) = \int_k^\infty e^{t\theta}\,d\theta = -\frac{e^{kt}}{t},
    \qquad K(t) = kt - \log(-t).
 
+Its derivative of any real order :math:`a \ge 0` is an upper incomplete gamma
+function of order :math:`a + 1`.
+
 The upper-truncated incomplete MGF :math:`\int_k^u e^{tx}\,dx` is finite for
 every :math:`u`, so ``post_cdf``, ``post_quantile``, ``post_interval``, and
 ``post_sample`` are available for proper posteriors built with this prior.
 """
 
+import math
+
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
+from scipy.special import gammaln
 
 from jumufraktiv.logsum import logminus
 from jumufraktiv.MGFdictionary.uniformMGF import uniform_cgf_jax
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
+from jumufraktiv.special import log_upper_gamma_scaled, product_keeps_its_digits
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -269,6 +276,55 @@ def heaviside_imgf_jax(t_val, k_val, u_val):
 
 
 # ============================================================
+# Derivatives of the MGF
+# ============================================================
+
+
+def heaviside_log_mgf_derivative(order, t_val, k_val):
+    r"""Log of ``D^order M(t)`` for the Heaviside prior (vectorised).
+
+    For :math:`s = -t > 0` and any real :math:`a \ge 0`,
+
+    .. math::
+
+       D^a M(t) = \int_k^\infty \theta^a e^{t\theta}\, d\theta
+                = s^{-(a + 1)}\, \Gamma(a + 1, sk).
+
+    Parameters
+    ----------
+    order : float or array-like
+        Derivative order(s), non-negative.
+    t_val : float or array-like
+        Evaluation point(s), strictly negative. Broadcast against ``order``.
+    k_val : float
+        Threshold parameter.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``,
+        and ``nan`` where ``t_val * k_val`` leaves the range of float64.
+
+    Raises
+    ------
+    ValueError
+        If any order is negative or any ``t_val >= 0``.
+    """
+    shape = np.asarray(order, dtype=float) + 1.0
+    t_arr = np.asarray(t_val, dtype=float)
+    if np.any(shape < 1.0):
+        raise ValueError("derivative order must be non-negative")
+    if np.any(t_arr >= 0.0):
+        raise ValueError("t must be negative for Heaviside MGF.")
+    if k_val == 0.0:
+        return (gammaln(shape) - shape * np.log(-t_arr))[()]
+    with np.errstate(over="ignore"):
+        z = -t_arr * k_val
+    out = shape * math.log(k_val) + log_upper_gamma_scaled(shape, z)
+    return np.where(product_keeps_its_digits(t_arr, k_val), out, np.nan)[()]
+
+
+# ============================================================
 # Registry factory
 # ============================================================
 
@@ -331,5 +387,8 @@ def heaviside_factory(params):
         logimgf_jax=lambda t_val, u_val: heaviside_logimgf_jax(t_val, k_val, u_val),
         pdf_func=lambda x: heaviside_pdf(x, k_val),
         logpdf_func=lambda x: heaviside_logpdf(x, k_val),
+        log_mgf_derivative=lambda order, t_val: heaviside_log_mgf_derivative(
+            order, t_val, k_val
+        ),
         params=params,
     )

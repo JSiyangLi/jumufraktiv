@@ -304,8 +304,8 @@ def fractionalDeriv_grid(
 
     name = getattr(prior, "name", "this prior")
     advice = (
-        "Use method='auto', which integrates the density instead of "
-        "differentiating the MGF."
+        "Use method='auto', which uses the prior's closed form or integrates "
+        "the density."
     )
     if np.any(np.isnan(log_lead) | (sign_lead < 0)) or _has_unusable_nodes(
         log_kernel + log_m, sign_m

@@ -65,7 +65,7 @@ def _exact_posterior_cdf(density, points, u_value):
 
 
 @pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
-def test_every_registry_prior_supplies_an_incomplete_mgf(name):
+def test_a_registry_prior_has_the_incomplete_mgf_its_reference_states(name):
     """Unless its reference says that it has no formula for one."""
     prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
 

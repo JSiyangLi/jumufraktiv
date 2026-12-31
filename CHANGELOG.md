@@ -28,6 +28,21 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
+  evidence, with its observations, the method that computed it and the size of its expansion.
+  `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
+  large states its size and the limits.
+- **Closed forms for the derivatives of the `pareto`, `uniform`, `heaviside` and
+  `broken power law` priors**, at every real order. `method="auto"` uses them in place of
+  integrating the density. The logarithms agree with the earlier ones to 1e-11 for orders up to
+  about 1000. One derivative takes 0.1 to 0.6 ms, against 0.6 to 2.3 ms before, and 200 of them
+  take 0.1 to 0.8 ms, against 3.4 to 7.5 ms. For the uniform prior, `auto` still integrates where
+  `t` times the upper bound exceeds 500.
+- **A `"gamma mixture"` prior**, with lists `weights`, `alpha` (shapes) and `beta` (rates). The
+  derivative of its MGF has a closed form at every real order.
+- **Two built-in priors without a closed-form MGF, `"lognormal"` and `"weibull"`.** The package
+  integrates their density for every result. Their docstrings give the hyperparameters for a mean of
+  one.
 - **A `"beta prime"` prior**, with shapes `a` and `b`, a power-law tail, and a `scale` that is 1 by
   default. The derivative of its MGF at every real order comes from Tricomi's function, evaluated
   with a fixed number of nodes.
@@ -55,7 +70,8 @@ without a deprecation period.
 - **A sixth built-in prior, `"inverse gaussian"`**, with mean `mu` and shape `lam`. The derivative of
   its MGF has a closed form at every real order, and so has its incomplete MGF.
 - `MGFPrior.log_mgf_derivative`, an optional closed form for `log D^a M(t)` that a prior module may
-  declare. The `beta prime`, `gamma` and `inverse gaussian` priors do.
+  declare. The `gamma` and `inverse gaussian` priors do, and so do the priors above that have a closed
+  form.
 - **A fifth built-in prior, `"broken power law"`**: two power laws with slopes `gamma1` and
   `gamma2`, minimum `g1` and a break at `g2`. It supports every posterior quantity except on the
   `jax` backend, like the Pareto prior.
@@ -187,8 +203,9 @@ without a deprecation period.
 ### Changed
 
 - **`method="auto"` uses a prior's closed form for `D^a M(t)` where the prior declares one**, in place
-  of integrating the density. This applies to the `gamma` and `inverse gaussian` priors and to
-  posteriors that started from them. For counts up to about 1000 the logarithms agree with the
+  of integrating the density. This applies to the `gamma` and `inverse gaussian` priors, to the
+  priors with a closed form under "Added", and to posteriors that started from any of them. For
+  a gamma or inverse Gaussian prior and counts up to about 1000, the logarithms agree with the
   earlier ones to 2e-12. One derivative under a Gamma prior takes 0.05 ms, against 1 ms before.
 - **The closed form of the `inverse gaussian` prior no longer slows down with the order.** At order
   1,000,000 it takes 0.2 ms, against 7.7 s before.
@@ -367,6 +384,9 @@ quadrature.
   Poisson counts [1, 2, 3]: evidence `-inf` before, -4.738756 after.
 - **`method="auto"` missed the mass near zero of a Gamma prior with a small shape.** Gamma(0.001, 0.001) with one count
   of 0: evidence -3.630339 before, -0.006909 after.
+- **Central moments ignored a tail of very small probability that carries a high moment.** Pareto
+  with `alpha = 2.5`, `xi = 1`, a Poisson count of 0 and `scale=1e-30`: the fourth central moment was
+  2.4% off and now agrees with the closed form.
 - **`method="auto"` depended on the unit of `theta`.** Pareto with `alpha = 2.5`, `xi = 1e12`, order 1
   at `t = -1e-12`: -9.787770 before, 26.479703 after.
 - **`method="auto"` could miss the jump of the broken power law.** Slopes 1.3 and 2.7, `g1 = 0.5`,
