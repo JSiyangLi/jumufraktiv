@@ -32,6 +32,12 @@ without a deprecation period.
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
   large states its size and the limits.
+- **Closed forms for the derivatives of the `pareto`, `uniform`, `heaviside` and
+  `broken power law` priors**, at every real order. `method="auto"` uses them in place of
+  integrating the density. The logarithms agree with the earlier ones to 1e-11 for orders up to
+  about 1000. One derivative takes 0.1 to 0.6 ms, against 0.6 to 2.3 ms before, and 200 of them
+  take 0.1 to 0.8 ms, against 3.4 to 7.5 ms. For the uniform prior, `auto` still integrates where
+  `t` times the upper bound exceeds 500.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -56,7 +62,8 @@ without a deprecation period.
 - **A sixth built-in prior, `"inverse gaussian"`**, with mean `mu` and shape `lam`. The derivative of
   its MGF has a closed form at every real order, and so has its incomplete MGF.
 - `MGFPrior.log_mgf_derivative`, an optional closed form for `log D^a M(t)` that a prior module may
-  declare. The `gamma` and `inverse gaussian` priors do.
+  declare. The `gamma`, `inverse gaussian`, `pareto`, `uniform`, `heaviside` and
+  `broken power law` priors do.
 - **A fifth built-in prior, `"broken power law"`**: two power laws with slopes `gamma1` and
   `gamma2`, minimum `g1` and a break at `g2`. It supports every posterior quantity except on the
   `jax` backend, like the Pareto prior.
@@ -188,8 +195,9 @@ without a deprecation period.
 ### Changed
 
 - **`method="auto"` uses a prior's closed form for `D^a M(t)` where the prior declares one**, in place
-  of integrating the density. This applies to the `gamma` and `inverse gaussian` priors and to
-  posteriors that started from them. For counts up to about 1000 the logarithms agree with the
+  of integrating the density. This applies to the `gamma` and `inverse gaussian` priors, to the four
+  priors with a new closed form under "Added", and to posteriors that started from any of them. For
+  a gamma or inverse Gaussian prior and counts up to about 1000, the logarithms agree with the
   earlier ones to 2e-12. One derivative under a Gamma prior takes 0.05 ms, against 1 ms before.
 - **The closed form of the `inverse gaussian` prior no longer slows down with the order.** At order
   1,000,000 it takes 0.2 ms, against 7.7 s before.

@@ -252,6 +252,8 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
+- The gamma, inverse Gaussian, Pareto, uniform, heaviside and broken power-law priors declare
+  one for every real order. That of the uniform prior gives `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -387,7 +389,8 @@ in log space, it hands on `support` and `breakpoints`, and `mgf_finite_below` mo
 `b`. It lacks the forms the first prior lacks.
 
 **The origin.** The uniform MGF has `t` in a denominator, so its expression reads 0/0 at
-`t = 0` where the value is finite. Values at the origin come from the expectation route.
+`t = 0` where the value is finite. Values at the origin come from its closed form or from the
+expectation route.
 
 ---
 
@@ -568,7 +571,7 @@ not a substitute.
 `log(−expm1(−d))` and `log1p(−exp(−d))` at `d = log 2` (Mächler 2012). Where the difference
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
-priors.
+priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that

@@ -10,7 +10,7 @@ import warnings
 import numpy as np
 import pytest
 import sympy as sp
-from canonical import PRIOR_PARAMS, registry_prior
+from canonical import registry_prior
 from scipy.special import gammaln
 
 from jumufraktiv import MGFDerivative, MGFLinearModel, MGFPrior, list_priors
@@ -156,9 +156,8 @@ def test_points_without_a_finite_value_are_integrated(bad):
 
 
 def test_analytic_refuses_what_no_closed_form_covers(gamma):
-    pareto = MGFPrior.from_registry("pareto", PRIOR_PARAMS["pareto"])
-    with pytest.raises(ValueError, match=r"'pareto' declares no closed form"):
-        MGFDerivative(pareto, data=COUNTS, method="analytic")
+    with pytest.raises(ValueError, match=r"'custom' declares no closed form"):
+        MGFDerivative(_hand_built(), data=COUNTS, method="analytic")
     with pytest.raises(ValueError, match="complete MGF only"):
         mgfDerivative(2, gamma, method="analytic", t=-1.0, u=1.0, complete=False)
     with pytest.raises(ValueError, match="t must be supplied"):

@@ -1120,9 +1120,9 @@ def _check_cancellation(expr, t_values, order, prior, method, u_values=None) -> 
         f"prior '{name}' at t = {float(t_values[worst]):.6g}: differentiating "
         f"{extent}. Against Uniform(0.5, 2) at t = -1 and order "
         f"30 this route returns 3.60e+16 where the value is 6.67e+06. Use "
-        f"method='auto', which computes E[Theta^a e^(t Theta)] directly from "
-        f"the density; its integrand is positive and cannot cancel, and it is "
-        f"exact to ~7e-15 at the same orders. A prior whose CGF has one-signed "
+        f"method='auto', which uses the prior's closed form or integrates the "
+        f"density. Neither cancels, and both are exact to ~7e-15 at the same "
+        f"orders. A prior whose CGF has one-signed "
         f"derivatives, such as gamma, never reaches this check."
     )
 
@@ -1223,9 +1223,9 @@ def _check_fractional_kernel_at_origin(order, prior, t, method) -> None:
 
     Refusing here is immediate and names the cause.
 
-    ``method='auto'`` is unaffected by either, because the expectation route
-    integrates ``θ^a p(θ)`` and never touches the MGF. It is exact to ~1e-16
-    in every case above, which is what the error message points at.
+    ``method='auto'`` is unaffected by either, because it uses a prior's closed
+    form or integrates ``θ^a p(θ)``, and never differentiates the MGF. That is
+    what the error message points at.
     """
     if t is None or isinstance(order, sp.Basic):
         return
@@ -1641,8 +1641,8 @@ def mgfDerivative(
     -----
     An explicit ``method`` is never silently replaced. Differentiating an MGF
     can cancel digits when the CGF alternates in sign (for example the uniform
-    prior at high order); ``method='auto'`` integrates a positive integrand and
-    avoids cancellation.
+    prior at high order). ``method='auto'`` uses the prior's closed form or
+    integrates the density, and neither cancels.
 
     Examples
     --------

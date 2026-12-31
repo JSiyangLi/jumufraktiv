@@ -1,4 +1,4 @@
-r"""Pareto prior MGF, CGF, and incomplete MGF.
+r"""Pareto prior MGF, CGF, incomplete MGF, and derivatives.
 
 For shape :math:`\alpha > 0` and minimum :math:`\xi > 0`, the Pareto MGF and
 incomplete MGF are expressed through the generalised exponential integral
@@ -9,9 +9,10 @@ defined only for positive first arguments, this module delegates to
 
 Log-space functions remain finite where :math:`\Gamma(-\alpha, z)` underflows
 float64, and the incomplete MGF evaluates its integral directly over
-:math:`[\xi, u]` to avoid cancellation as :math:`u \to \xi`. JAX entry points
-raise ``NotImplementedError`` because JAX lacks negative-order incomplete
-gamma functions and real-order exponential integrals.
+:math:`[\xi, u]` to avoid cancellation as :math:`u \to \xi`. The derivative of
+any real order :math:`a \ge 0` is the same integral with :math:`\alpha - a` in the
+exponent. JAX entry points raise ``NotImplementedError`` because JAX lacks
+negative-order incomplete gamma functions and real-order exponential integrals.
 """
 
 import math
@@ -21,7 +22,12 @@ import scipy.stats as stats
 import sympy as sp
 
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
-from jumufraktiv.special import Expint, log_upper_gamma_scaled, refuse_jax
+from jumufraktiv.special import (
+    Expint,
+    log_upper_gamma_scaled,
+    product_keeps_its_digits,
+    refuse_jax,
+)
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -29,6 +35,28 @@ from jumufraktiv.symbols import param, t, theta, u
 # ============================================================
 alpha = param("alpha")
 xi = param("xi")
+
+
+# ============================================================
+# The one integral behind every numeric function here
+# ============================================================
+
+
+def _log_expectation(order, t_val, u_val, alpha_val, xi_val):
+    """``log E[theta**order e^{t theta}; theta <= u]`` for ``t <= 0``."""
+    order = np.asarray(order, dtype=float)
+    t_arr = np.asarray(t_val, dtype=float)
+    if np.any(t_arr > 0):
+        raise ValueError("MGF of Pareto distribution exists only for t <= 0")
+
+    with np.errstate(over="ignore"):
+        span = np.maximum((np.asarray(u_val, dtype=float) - xi_val) / xi_val, 0.0)
+        z = -xi_val * t_arr
+    return (
+        math.log(alpha_val)
+        + order * math.log(xi_val)
+        + log_upper_gamma_scaled(order - alpha_val, z, span)
+    )[()]
 
 
 # ============================================================
@@ -187,15 +215,7 @@ def pareto_logimgf(t_val, alpha_val, xi_val, u_val):
     :func:`jumufraktiv.special.log_upper_gamma_scaled` to preserve accuracy as
     :math:`u \to \xi`.
     """
-    t_arr = np.asarray(t_val, dtype=float)
-    if np.any(t_arr > 0):
-        raise ValueError("MGF of Pareto distribution exists only for t <= 0")
-
-    with np.errstate(over="ignore"):
-        span = np.maximum((np.asarray(u_val, dtype=float) - xi_val) / xi_val, 0.0)
-    return math.log(alpha_val) + log_upper_gamma_scaled(
-        -alpha_val, -xi_val * t_arr, span
-    )
+    return _log_expectation(0.0, t_val, u_val, alpha_val, xi_val)
 
 
 # ---- JAX ----
@@ -207,6 +227,59 @@ def pareto_imgf_jax(t_val, alpha_val, xi_val, u_val):
 def pareto_logimgf_jax(t_val, alpha_val, xi_val, u_val):
     """Refuse: see :func:`jumufraktiv.special.refuse_jax`."""
     refuse_jax("Pareto log incomplete MGF")
+
+
+# ============================================================
+# Derivatives of the MGF
+# ============================================================
+
+
+def pareto_log_mgf_derivative(order, t_val, alpha_val, xi_val):
+    r"""Log of ``D^order M(t)`` for the Pareto prior, vectorised.
+
+    For :math:`s = -t > 0` and any real :math:`a \ge 0`,
+
+    .. math::
+
+       D^a M(t) = \alpha\, \xi^{\alpha} s^{\alpha - a}\, \Gamma(a - \alpha, s\xi).
+
+    At :math:`t = 0` the value is the raw moment
+    :math:`\mathbb{E}[\Theta^a] = \alpha \xi^a / (\alpha - a)`, which exists for
+    :math:`a < \alpha`.
+
+    Parameters
+    ----------
+    order : float or array-like
+        Derivative order(s), non-negative.
+    t_val : float or array-like
+        Evaluation point(s), ``<= 0``. Broadcast against ``order``.
+    alpha_val : float
+        Shape (tail-index) parameter.
+    xi_val : float
+        Scale (minimum) parameter.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``,
+        and ``nan`` where ``t_val * xi_val`` leaves the range of float64.
+
+    Raises
+    ------
+    ValueError
+        If any order is negative, if any ``t_val > 0``, or if ``t_val = 0``
+        meets an order greater than or equal to ``alpha_val``.
+    """
+    order = np.asarray(order, dtype=float)
+    if np.any(order < 0.0):
+        raise ValueError("derivative order must be non-negative")
+    if np.any((np.asarray(t_val, dtype=float) == 0.0) & (order >= alpha_val)):
+        raise ValueError(
+            "E[Theta ** a] diverges for a >= alpha; derivative at t = 0 does not exist"
+        )
+    out = _log_expectation(order, t_val, np.inf, alpha_val, xi_val)
+    kept = product_keeps_its_digits(np.asarray(t_val, dtype=float), xi_val)
+    return np.where(kept, out, np.nan)[()]
 
 
 # ============================================================
@@ -270,6 +343,9 @@ def pareto_factory(params):
         cgf_jax=lambda t_val: pareto_cgf_jax(t_val, alpha_val, xi_val),
         pdf_func=frozen.pdf,
         logpdf_func=logpdf,
+        log_mgf_derivative=lambda order, t_val: pareto_log_mgf_derivative(
+            order, t_val, alpha_val, xi_val
+        ),
         # Incomplete MGF (truncated at u)
         # A power-law tail beats no exponential growth: int e^{t x} x^{-alpha-1}
         # diverges for every t > 0. M(0) = 1 exists, so the endpoint is

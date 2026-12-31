@@ -70,19 +70,20 @@ def test_the_symbolic_backend_still_serves_orders_it_can_compute(order):
     assert got == pytest.approx(exact, rel=1e-8)
 
 
+@pytest.mark.parametrize("method", ["auto", "expectation"])
 @pytest.mark.parametrize("order", [6, 12, 16, 20, 30])
-def test_the_default_route_computes_all_of_them(order):
+def test_two_other_routes_compute_all_of_them(order, method):
     """The refusal must not remove the answer, only the route that fails.
 
-    `method='auto'` integrates `theta^a e^{t theta}` against the density. That
-    integrand is positive, so it cannot cancel.
+    `method='auto'` uses the prior's closed form, and `method='expectation'`
+    integrates `theta^a e^{t theta}` against the density. Both add positive terms.
     """
     exact = _uniform_expectation(order, -1.0)
 
     log_abs, sign = mgfDerivative(
         order=order,
         prior=registry_prior("uniform"),
-        method="auto",
+        method=method,
         t=-1.0,
         log=True,
         complete=True,

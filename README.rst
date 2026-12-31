@@ -211,7 +211,7 @@ another package will serve you better.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
-   integrates the density. The `core concepts page
+   integrates the density of such a prior. The `core concepts page
    <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__ has an example.
 
 .. readme-body-end

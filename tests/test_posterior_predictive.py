@@ -56,10 +56,11 @@ def test_a_small_rate_is_handled(beta, scale, counts):
     assert posterior.post_predictive(new) == pytest.approx(expected, rel=1e-9)
 
 
+@pytest.mark.parametrize("method", ["auto", "expectation"])
 @pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
-def test_the_predictive_under_every_registry_prior(name):
+def test_the_predictive_under_every_registry_prior(name, method):
     prior = MGFPrior.from_registry(name, PRIORS[name][0])
-    posterior = MGFDerivative(prior, [1, 2, 1], "poisson", scale=1.3)
+    posterior = MGFDerivative(prior, [1, 2, 1], "poisson", scale=1.3, method=method)
     new = np.arange(0, 6)
 
     normaliser = _log_expectation(name, 4, 3.9)
