@@ -225,8 +225,13 @@ def test_an_unobserved_parameter_keeps_its_prior(gamma):
         ("pareto", {"alpha": 1.5, "xi": 0.5}, lambda x: 1.5 * 0.5**1.5 * x**-2.5, 60.0),
     ],
 )
-def test_priors_without_a_closed_form(name, params, density, high):
+@pytest.mark.parametrize("closed_form", [True, False])
+def test_an_offset_with_and_without_a_closed_form(
+    name, params, density, high, closed_form
+):
     prior = MGFPrior.from_registry(name, params=params)
+    if not closed_form:
+        prior.log_mgf_derivative = None
 
     model = MGFLinearModel(prior, [2, 1], [[1.0], [2.0]], offset=[0.3, 0.0])
 

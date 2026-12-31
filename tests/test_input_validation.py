@@ -283,6 +283,10 @@ class TestMomentDomain:
         calls = [
             ("auto", lambda: mgfDerivative(1.5, prior, method="auto", t=0.0, log=True)),
             (
+                "expectation",
+                lambda: mgfDerivative(1.5, prior, method="expectation", t=0.0),
+            ),
+            (
                 "mpmath",
                 lambda: mgfDerivative_fractional(
                     1.5, prior, method="mpmath", t=0.0, log=True
@@ -543,13 +547,14 @@ def test_a_hyperparameter_that_is_not_a_number_names_its_type():
 # which for a heavy-tailed prior falls off only as a power of theta.
 
 
+@pytest.mark.parametrize("method", ["auto", "expectation"])
 @pytest.mark.parametrize("order", [1.5, 1.9, 1.99, 1.999])
-def test_moments_near_the_bound_are_accurate_at_the_origin(order):
+def test_moments_near_the_bound_are_accurate_at_the_origin(order, method):
     """An order the guard admits must be computed: `E[Theta^a] = 2 / (2 - a)` here."""
     prior = registry_prior("pareto", alpha=2.0, xi=1.0)
     exact = np.log(2.0 / (2.0 - order))
 
-    log_abs, sign = mgfDerivative(order, prior, method="auto", t=0.0, log=True)
+    log_abs, sign = mgfDerivative(order, prior, method=method, t=0.0, log=True)
 
     assert sign == 1
     assert log_abs == pytest.approx(exact, rel=1e-12)
@@ -588,7 +593,7 @@ def test_the_routes_that_can_reach_that_tail_still_do(order):
 def test_the_tail_correction_is_inert_for_a_light_tailed_prior(
     prior_name, params, order
 ):
-    """The tail that the default route adds is zero where all moments are finite."""
+    """The tail that the quadrature adds is zero where all moments are finite."""
     mp.mp.dps = 40
     prior = registry_prior(prior_name, **params)
 
@@ -601,7 +606,7 @@ def test_the_tail_correction_is_inert_for_a_light_tailed_prior(
             mp.log(mp.quad(lambda th: th ** mp.mpf(order) / mp.mpf("1.5"), [0.5, 2]))
         )
 
-    log_abs, _ = mgfDerivative(order, prior, method="auto", t=0.0, log=True)
+    log_abs, _ = mgfDerivative(order, prior, method="expectation", t=0.0, log=True)
 
     assert log_abs == pytest.approx(reference, rel=1e-12)
 
