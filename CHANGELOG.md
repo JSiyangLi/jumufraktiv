@@ -28,6 +28,10 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
+  evidence, with its observations, the method that computed it and the size of its expansion.
+  `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
+  large states its size and the limits.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
