@@ -222,7 +222,7 @@ def test_a_shape_below_one_makes_the_density_infinite_at_zero():
 def test_probability_below_the_range_of_float64_is_refused():
     """Below ``theta = 1e-290`` two small shapes are not one power law."""
     post = MGFDerivative(_prior([0.5, 0.5], [1e-3, 1e-2], [1e-3, 1e-2]), [0])
-    with pytest.raises(RuntimeError, match="not follow a power law"):
+    with pytest.raises(RuntimeError, match="cannot be computed there"):
         post.post_central_moment(2)
 
 

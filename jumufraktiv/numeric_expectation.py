@@ -238,9 +238,9 @@ _PANEL_NOISE = 1e-6
 _NEGLIGIBLE_PANEL = 1e-44
 
 _TAIL_ADVICE = (
-    "Part of the mass lies where theta or its density is not a float64, and the "
-    "integrand does not follow a power law there. Declare the prior's `support` if "
-    "it ends before that."
+    "Part of the mass lies where theta or its density is not a float64, and it "
+    "cannot be computed there to the tolerance. If the prior's support ends before "
+    "that, declare it with `support`."
 )
 
 #: Difference in ``log M(t)`` beyond which a density and the MGF given with it are
