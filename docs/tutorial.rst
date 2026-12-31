@@ -249,10 +249,8 @@ Choosing a differentiation backend
 ----------------------------------
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
-their MGF at every order. Of the built-in ones these are ``"gamma"``,
-``"inverse gaussian"``, ``"pareto"``, ``"uniform"``, ``"heaviside"`` and
-``"broken power law"``, and at a numeric evaluation point ``auto`` uses their
-formulas. For a prior without a formula it computes
+their MGF at every order. Every built-in prior has one, and at a numeric evaluation
+point ``auto`` uses it. For a prior without a formula it computes
 
 .. math::
 

@@ -234,8 +234,8 @@ fractional one.
   the constructors store its result in `method`.
 - `integer_method` (`symbolic`, `bell`, `jax`) selects the backend for the integer
   derivative inside `scipy` and `mpmath`.
-- `symbolic` at a fractional order returns a closed form for the Gamma prior and raises
-  `NotImplementedError` naming the prior where SymPy finds none.
+- `symbolic` at a fractional order returns a closed form for the gamma and gamma mixture
+  priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
   integral at real order. It raises `NotImplementedError`.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
@@ -252,8 +252,7 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
-- The gamma, inverse Gaussian, Pareto, uniform, heaviside and broken power-law priors declare
-  one for every real order. That of the uniform prior gives `nan` for `t b > 500`.
+- Every registry prior declares one for every real order. That of the uniform prior gives `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -359,12 +358,22 @@ hand. Do not infer it from the presence of a form.
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
 
-| Field | Meaning | gamma | pareto | uniform | heaviside | broken power law |
-|---|---|---|---|---|---|---|
-| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | `alpha` | ∞ | 0 | `gamma2` |
-| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | 0 | ∞ | 0 | 0 |
-| `support` | smallest interval outside which the density is 0 | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) |
-| `breakpoints` | jumps, kinks and mode separators inside the support | | | | | (`g2`,) |
+| Field | Meaning |
+|---|---|
+| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only |
+| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` |
+| `support` | smallest interval outside which the density is 0 |
+| `breakpoints` | jumps, kinks and mode separators inside the support |
+
+| Prior | `max_finite_moment` | `mgf_finite_below` | `support` | `breakpoints` |
+|---|---|---|---|---|
+| gamma | ∞ | `beta` | (0, ∞) | |
+| gamma mixture | ∞ | smallest of `beta` with a positive weight | (0, ∞) | from `_breakpoints` |
+| inverse gaussian | ∞ | `lam / (2 mu²)` | (0, ∞) | |
+| pareto | `alpha` | 0 | (`xi`, ∞) | |
+| uniform | ∞ | ∞ | (`a`, `b`) | |
+| heaviside | 0 | 0 | (`k`, ∞) | |
+| broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.

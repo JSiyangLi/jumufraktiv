@@ -57,6 +57,7 @@ class TestRegistry:
         assert set(registry.list_priors()) >= {
             "broken power law",
             "gamma",
+            "gamma mixture",
             "heaviside",
             "inverse gaussian",
             "pareto",
