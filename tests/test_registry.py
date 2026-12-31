@@ -60,8 +60,10 @@ class TestRegistry:
             "gamma mixture",
             "heaviside",
             "inverse gaussian",
+            "lognormal",
             "pareto",
             "uniform",
+            "weibull",
         }
 
     def test_no_prior_module_failed_to_import(self):

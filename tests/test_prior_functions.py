@@ -289,6 +289,10 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("broken power law", {"g1": 0.0}, "g1"),
         ("broken power law", {"g1": 1.5}, "g1 and g2"),
         ("broken power law", {"g1": 2.0}, "g1 and g2"),
+        ("lognormal", {"sigma": 0.0}, "sigma"),
+        ("lognormal", {"sigma": -0.8}, "sigma"),
+        ("weibull", {"shape": 0.0}, "shape"),
+        ("weibull", {"scale": -1.3}, "scale"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

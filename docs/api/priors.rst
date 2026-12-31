@@ -23,8 +23,14 @@ For instructions on supplying a custom prior with your own MGF and density, see
 .. automodule:: jumufraktiv.MGFdictionary.inverseGaussianMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.lognormalMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.paretoMGF
    :members:
 
 .. automodule:: jumufraktiv.MGFdictionary.uniformMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.weibullMGF
    :members:

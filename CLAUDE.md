@@ -252,7 +252,8 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
-- Every registry prior declares one for every real order. That of the uniform prior gives `nan` for `t b > 500`.
+- Every registry prior declares one for every real order, except the lognormal and Weibull
+  priors, which declare none. That of the uniform prior gives `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -350,6 +351,8 @@ A specification must hold a numeric density. Every other form is optional:
 | `imgf`, `logimgf`, `imgf_jax`, `logimgf_jax`, `imgf_sym` | the CDF refuses explicit differentiating methods and a symbolic `u` |
 | `log_mgf_derivative`, `log_mgf_integer_derivative` | the derivative is integrated |
 
+The lognormal and Weibull priors supply the density alone, numeric and symbolic.
+
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
 vouch for the normalisation, the support and the MGF. Those are checked on a prior built by
@@ -374,6 +377,8 @@ cannot work out. Without them some results are refused and some can be wrong.
 | uniform | ∞ | ∞ | (`a`, `b`) | |
 | heaviside | 0 | 0 | (`k`, ∞) | |
 | broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
+| lognormal | ∞ | 0 | (0, ∞) | |
+| weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.
@@ -526,7 +531,7 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | the default route | `test_analytic_route`, `test_closed_form_derivatives`, `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
-| priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
+| priors | `test_prior_functions`, `test_broken_power_law`, `test_lognormal_weibull_priors`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
 | the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
 | shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `prior_references/` (one module per registry prior) |

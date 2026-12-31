@@ -249,8 +249,9 @@ Choosing a differentiation backend
 ----------------------------------
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
-their MGF at every order. Every built-in prior has one, and at a numeric evaluation
-point ``auto`` uses it. For a prior without a formula it computes
+their MGF at every order. Every built-in prior except ``"lognormal"`` and
+``"weibull"`` has one, and at a numeric evaluation point ``auto`` uses it. For a
+prior without a formula it computes
 
 .. math::
 
@@ -299,6 +300,9 @@ You can name a method:
 ``"scipy"`` and ``"mpmath"`` integrate a derivative of whole order, which they
 compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 ``"bell"`` or ``"jax"``.
+
+The ``"lognormal"`` and ``"weibull"`` priors have no closed form of the MGF to
+differentiate, so ``"auto"`` and ``"numeric"`` are the methods that serve them.
 
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a
