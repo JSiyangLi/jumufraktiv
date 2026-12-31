@@ -28,6 +28,8 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **A `"gamma mixture"` prior**, with lists `weights`, `alpha` (shapes) and `beta` (rates). The
+  derivative of its MGF has a closed form at every real order.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -52,7 +54,7 @@ without a deprecation period.
 - **A sixth built-in prior, `"inverse gaussian"`**, with mean `mu` and shape `lam`. The derivative of
   its MGF has a closed form at every real order, and so has its incomplete MGF.
 - `MGFPrior.log_mgf_derivative`, an optional closed form for `log D^a M(t)` that a prior module may
-  declare. The `gamma` and `inverse gaussian` priors do.
+  declare. The `gamma`, `gamma mixture` and `inverse gaussian` priors do.
 - **A fifth built-in prior, `"broken power law"`**: two power laws with slopes `gamma1` and
   `gamma2`, minimum `g1` and a break at `g2`. It supports every posterior quantity except on the
   `jax` backend, like the Pareto prior.
@@ -184,8 +186,8 @@ without a deprecation period.
 ### Changed
 
 - **`method="auto"` uses a prior's closed form for `D^a M(t)` where the prior declares one**, in place
-  of integrating the density. This applies to the `gamma` and `inverse gaussian` priors and to
-  posteriors that started from them. For counts up to about 1000 the logarithms agree with the
+  of integrating the density. This applies to the `gamma`, `gamma mixture` and
+  `inverse gaussian` priors and to posteriors that started from them. For counts up to about 1000 the logarithms agree with the
   earlier ones to 2e-12. One derivative under a Gamma prior takes 0.05 ms, against 1 ms before.
 - **The closed form of the `inverse gaussian` prior no longer slows down with the order.** At order
   1,000,000 it takes 0.2 ms, against 7.7 s before.

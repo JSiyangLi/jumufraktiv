@@ -234,8 +234,8 @@ fractional one.
   the constructors store its result in `method`.
 - `integer_method` (`symbolic`, `bell`, `jax`) selects the backend for the integer
   derivative inside `scipy` and `mpmath`.
-- `symbolic` at a fractional order returns a closed form for the Gamma prior and raises
-  `NotImplementedError` naming the prior where SymPy finds none.
+- `symbolic` at a fractional order returns a closed form for the gamma and gamma mixture
+  priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
   integral at real order. It raises `NotImplementedError`.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
@@ -357,12 +357,12 @@ hand. Do not infer it from the presence of a form.
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
 
-| Field | Meaning | gamma | pareto | uniform | heaviside | broken power law |
-|---|---|---|---|---|---|---|
-| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | `alpha` | ∞ | 0 | `gamma2` |
-| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | 0 | ∞ | 0 | 0 |
-| `support` | smallest interval outside which the density is 0 | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) |
-| `breakpoints` | jumps, kinks and mode separators inside the support | | | | | (`g2`,) |
+| Field | Meaning | gamma | gamma mixture | pareto | uniform | heaviside | broken power law |
+|---|---|---|---|---|---|---|---|
+| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | ∞ | `alpha` | ∞ | 0 | `gamma2` |
+| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | smallest of `beta` with a positive weight | 0 | ∞ | 0 | 0 |
+| `support` | smallest interval outside which the density is 0 | (0, ∞) | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) |
+| `breakpoints` | jumps, kinks and mode separators inside the support | | from `_breakpoints` | | | | (`g2`,) |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.
