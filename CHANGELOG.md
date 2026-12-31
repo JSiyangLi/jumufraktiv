@@ -28,6 +28,9 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **A `"beta prime"` prior**, with shapes `a` and `b`, a power-law tail, and a `scale` that is 1 by
+  default. The derivative of its MGF at every real order comes from Tricomi's function, evaluated
+  with a fixed number of nodes.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -52,7 +55,7 @@ without a deprecation period.
 - **A sixth built-in prior, `"inverse gaussian"`**, with mean `mu` and shape `lam`. The derivative of
   its MGF has a closed form at every real order, and so has its incomplete MGF.
 - `MGFPrior.log_mgf_derivative`, an optional closed form for `log D^a M(t)` that a prior module may
-  declare. The `gamma` and `inverse gaussian` priors do.
+  declare. The `beta prime`, `gamma` and `inverse gaussian` priors do.
 - **A fifth built-in prior, `"broken power law"`**: two power laws with slopes `gamma1` and
   `gamma2`, minimum `g1` and a break at `g2`. It supports every posterior quantity except on the
   `jax` backend, like the Pareto prior.

@@ -71,7 +71,7 @@ def test_a_closed_form_refuses_what_it_does_not_cover(name):
     with pytest.raises(ValueError, match="non-negative"):
         _prior(name).log_mgf_derivative(-0.5, -1.0)
     with pytest.raises(ValueError, match=r"strictly less|finite only"):
-        _prior(name).log_mgf_derivative(1.0, 1.01 * edge)
+        _prior(name).log_mgf_derivative(1.0, 1.01 * edge + 0.01)
 
 
 @pytest.mark.parametrize("alpha", [2.0, 99.0, 100.0, 1e6, 1e8, 1e12])

@@ -274,6 +274,9 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
 @pytest.mark.parametrize(
     ("name", "changes", "named"),
     [
+        ("beta prime", {"a": 0.0}, "a"),
+        ("beta prime", {"b": -3.1}, "b"),
+        ("beta prime", {"scale": 0.0}, "scale"),
         ("gamma", {"alpha": -1.0}, "alpha"),
         ("gamma", {"alpha": 0.0}, "alpha"),
         ("gamma", {"beta": -3.0}, "beta"),

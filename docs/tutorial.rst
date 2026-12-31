@@ -235,9 +235,11 @@ Choosing a differentiation backend
 ----------------------------------
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
-their MGF at every order. Of the built-in ones these are ``"gamma"`` and
-``"inverse gaussian"``, and at a numeric evaluation point ``auto`` uses their
-formulas. For the other priors it computes
+their MGF at every order. Of the built-in ones these are ``"beta prime"``,
+``"gamma"`` and ``"inverse gaussian"``, and at a numeric evaluation point ``auto``
+uses their formulas. The formula of the ``"beta prime"`` prior contains Tricomi's
+function, which is computed by a trapezoidal rule with a fixed number of nodes.
+For the other priors it computes
 
 .. math::
 
@@ -286,6 +288,10 @@ You can name a method:
 ``"scipy"`` and ``"mpmath"`` integrate a derivative of whole order, which they
 compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 ``"bell"`` or ``"jax"``.
+
+The ``"beta prime"`` prior has no formula for its MGF that these methods can
+differentiate, so ``"auto"``, ``"analytic"`` and ``"numeric"`` are the methods that
+serve it.
 
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a
