@@ -113,6 +113,7 @@ them.
                                       │  asks for Dᵃ M(t)
                      ┌────────────────▼─────────────────┐
   computation  ───▶  │  derivativeDispatch.py           │  backend selection
+                     │   ├─ the prior's formula (auto)  │
                      │   ├─ numeric_expectation (auto)  │
                      │   ├─ symbolic_integerDeriv       │
                      │   ├─ numeric_integerDeriv_Bell   │
@@ -146,8 +147,8 @@ them.
   `PosteriorTable`, which integrates the posterior density with the panels of
   `numeric_expectation`. A central moment as a difference of raw moments, and an upper tail
   as `1 − CDF`, lose their digits, and no backend offers those integrals.
-- `MGFLinearModel` reads a prior's closed form `log_mgf_derivative` where there is one, and
-  asks `mgfDerivative` otherwise.
+- `MGFLinearModel` asks `mgfDerivative` for every derivative. It looks at whether a prior
+  declares a closed form only to choose between an expansion and one quadrature.
 - `derivativeDispatch` reads priors through the `MGFPrior` interface only. It must not know
   which distribution it is handling.
 - Priors never import from the inference layer.
@@ -210,15 +211,16 @@ dispatch, and anything that needs to know how a request will be served asks it.
 
 | Order type | Valid `method`                             | `auto` resolves to |
 |------------|--------------------------------------------|--------------------|
-| integer    | `symbolic`, `bell`, `jax`, `expectation`   | `symbolic`         |
-| fractional | `scipy`, `mpmath`, `symbolic`, `expectation` | `scipy`          |
+| integer    | `analytic`, `expectation`, `symbolic`, `bell`, `jax` | `symbolic` |
+| fractional | `analytic`, `expectation`, `symbolic`, `scipy`, `mpmath` | `scipy` |
 | symbolic   | refused                                    | refused            |
 
-**With a numeric `t`, `auto` goes to the expectation route for both order types.**
-`mgfDerivative` applies that rule after `resolve_backend` has answered, because only there
-is `t` known. `resolve_backend` answers `symbolic` or `scipy` for `auto` because it settles
-the representation. Without `t`, `auto` returns an expression at an integer order and raises
-at a fractional one.
+**With a numeric `t`, `auto` uses the closed form a prior declares, and the expectation
+route where there is none.** This holds for both order types. `mgfDerivative` applies the
+rule after `resolve_backend` has answered, because only there is `t` known.
+`resolve_backend` answers `symbolic` or `scipy` for `auto` because it settles the
+representation. Without `t`, `auto` returns an expression at an integer order and raises at a
+fractional one.
 
 - An order counts as integer when `|order − round(order)| < int_tol` (default `1e-12`).
   A SymPy number such as `sp.Integer(2)` works with `auto` and `symbolic`. The other
@@ -227,6 +229,8 @@ at a fractional one.
   concrete `n`, and `a(y)` is always numeric because it comes from data.
 - `bell` or `jax` at a fractional order is read as `integer_method`, with `scipy` as the
   method and a warning.
+- `numeric` is another name for `expectation`. `canonical_method` makes the replacement, and
+  the constructors store its result in `method`.
 - `integer_method` (`symbolic`, `bell`, `jax`) selects the backend for the integer
   derivative inside `scipy` and `mpmath`.
 - `symbolic` at a fractional order returns a closed form for the Gamma prior and raises
@@ -239,10 +243,26 @@ at a fractional one.
 
 **An explicit `method=` is never replaced by another.** It can refuse.
 
+### The closed forms
+
+A prior may declare `log Dᵃ M(t)` as `log_mgf_derivative=f`, with `f(order, t)` for every
+real order, or as `log_mgf_integer_derivative=f` for whole orders only. `CONTRIBUTING.md`
+says what the function must do. The properties `integer_derivative_shortcut` and
+`fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
+each kind of order, or `None`.
+
+- They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
+  the expectation route under `auto` and is refused under `analytic`.
+- `auto` integrates the density at each point where the closed form gives `nan` or an
+  infinity. `analytic` refuses there, and `expectation` never calls a closed form.
+- For a hand-built prior, the density is compared with the MGF at `t = 0` before the first
+  use of a closed form, because the other posterior quantities integrate the density.
+
 ### The expectation route
 
 `Dᵃ M(t) = E[θᵃ e^{tθ}] = ∫ θᵃ e^{tθ} p(θ) dθ`. The integrand is positive, so it cannot
-cancel, and the route needs only the density. Those are the reasons it is the default.
+cancel, and the route needs only the density. Those are the reasons it is the default for a
+prior without a closed form.
 `expectationDeriv` integrates in `log θ` on the prior's `support`, split at its
 `breakpoints`: it scans for the mass, locates the peak of the integrand on each piece, and
 subdivides until every requested point meets the tolerance on its own.
@@ -439,9 +459,6 @@ failures, and those get the wrapper.
 exemption. A new exemption needs an argument. `lint.allowed-confusables` names the Greek
 letters and the minus sign, so a look-alike hyphen in an error message is still caught.
 
-A prior whose `Dᵃ M(t)` has a closed form at every real order may declare it as
-`log_mgf_derivative=f`; see CONTRIBUTING.md.
-
 ---
 
 ## Commands
@@ -473,7 +490,7 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 
 | Subject | Files in `tests/` |
 |---|---|
-| the default route | `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
+| the default route | `test_analytic_route`, `test_closed_form_derivatives`, `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
 | priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_special_functions` |

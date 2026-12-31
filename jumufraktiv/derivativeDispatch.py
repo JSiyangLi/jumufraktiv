@@ -16,9 +16,11 @@ Design principles:
 
 Available backends:
 
-- ``expectation``: integrates :math:`\\theta^a e^{t\\theta}` against the prior
-  density (integer or fractional orders; default for numeric ``t`` under
-  ``method='auto'``).
+- ``analytic``: the closed form a prior declares for :math:`D^a M(t)` (default
+  for numeric ``t`` under ``method='auto'`` where there is one).
+- ``expectation``, also called ``numeric``: integrates
+  :math:`\\theta^a e^{t\\theta}` against the prior density (integer or fractional
+  orders; default for numeric ``t`` under ``method='auto'`` otherwise).
 - ``symbolic``: SymPy differentiation for integer orders and Liouville--Caputo
   integration for fractional orders where a closed form exists.
 - ``bell``: Bell polynomials of cumulants supplied by SymPy or JAX (integer
@@ -42,6 +44,7 @@ import sympy as sp
 
 from jumufraktiv.numeric_expectation import (
     DEFAULT_TOL,
+    _check_against_mgf,
     check_integral_exists,
     expectation_is_available,
     expectationDeriv,
@@ -75,10 +78,12 @@ BACKEND_OPTIONS = {
 DERIVATIVE_OPTIONS = frozenset(BACKEND_OPTIONS) | {"integer_method", "int_tol"}
 
 #: Tuning options consumed by each ``(order_type, backend)`` route. The
-#: expectation route serves both order types and is keyed on ``None``.
+#: analytic and expectation routes serve both order types and are keyed on
+#: ``None``.
 #: ``int_tol`` is omitted because :func:`resolve_backend` consumes it before
 #: dispatch.
 ROUTE_OPTIONS = {
+    (None, "analytic"): frozenset(),
     (None, "expectation"): frozenset({"tol"}),
     ("integer", "symbolic"): frozenset(),
     ("integer", "bell"): frozenset({"cgf_method", "symbolic_timeout"}),
@@ -89,10 +94,24 @@ ROUTE_OPTIONS = {
 }
 
 
+def canonical_method(method: str) -> str:
+    """Return a method name in lower case, with ``'numeric'`` as ``'expectation'``.
+
+    Examples
+    --------
+    >>> canonical_method("Numeric")
+    'expectation'
+    """
+    method = method.lower()
+    return "expectation" if method == "numeric" else method
+
+
 def _route_description(order_type, backend):
     """Name a route the way a caller would ask for it."""
     if backend == "expectation":
         return "the direct-expectation route"
+    if backend == "analytic":
+        return "the prior's closed form"
     article = "an" if str(order_type)[:1] in "aeiou" else "a"
     return f"method='{backend}' at {article} {order_type} order"
 
@@ -107,7 +126,7 @@ def _warn_discarded_options(requested, order_type, backend, function_name):
     order_type : {'integer', 'fractional'} or None
         As returned by :func:`resolve_backend`.
     backend : str
-        The route about to run: a backend name, or ``'expectation'``.
+        The route about to run.
     function_name : str
         Quoted in the message so the caller knows which call to fix.
 
@@ -118,7 +137,8 @@ def _warn_discarded_options(requested, order_type, backend, function_name):
     wherever one exists for this order type, since knowing that ``dps`` was
     ignored is only useful alongside knowing that ``method='mpmath'`` reads it.
     """
-    key = (None, backend) if backend == "expectation" else (order_type, backend)
+    serves_both = backend in ("analytic", "expectation")
+    key = (None if serves_both else order_type, backend)
     if key not in ROUTE_OPTIONS:
         # A route this table does not describe -- a symbolic *order*, which
         # raises a few lines further on. Saying nothing beats warning about the
@@ -227,7 +247,8 @@ def _check_request(order, prior, t, u, complete) -> None:
     ------
     ValueError
         If ``u`` is missing at a numeric ``t`` with ``complete=False`` or is
-        given with ``complete=True``, and as :func:`check_integral_exists`.
+        given with ``complete=True``, if an order is negative at a numeric
+        ``t``, and as :func:`check_integral_exists`.
     """
     if isinstance(order, sp.Basic):
         order = float(order) if order.is_number else 0.0
@@ -239,6 +260,8 @@ def _check_request(order, prior, t, u, complete) -> None:
         return
     if not complete and u is None:
         raise ValueError("u must be provided when complete=False")
+    if np.any(np.asarray(order, dtype=float) < 0.0):
+        raise ValueError("Derivative order must be non-negative.")
     check_integral_exists(order, t, np.inf if complete else u, prior)
 
 
@@ -324,7 +347,8 @@ def _in_requested_scale(log_abs, sign, log):
         log_abs, sign = float(log_abs), int(sign)
     if log:
         return log_abs, sign
-    value = sign * np.exp(log_abs)
+    with np.errstate(over="ignore", under="ignore"):
+        value = sign * np.exp(log_abs)
     return float(value) if np.ndim(value) == 0 else value
 
 
@@ -1313,12 +1337,14 @@ def resolve_backend(
 
     >>> resolve_backend(2, 'SYMBOLIC')
     ('integer', 'symbolic', 'symbolic')
+    >>> resolve_backend(2, 'numeric')
+    ('integer', 'expectation', 'symbolic')
     """
     # Canonicalise before anything else. The backends match method names
     # case-insensitively, so 'SYMBOLIC' is a legal spelling; a caller comparing
     # the *returned* name against a lowercase literal would otherwise silently
     # take the wrong branch.
-    method = method.lower()
+    method = canonical_method(method)
     integer_method = integer_method.lower()
 
     # ---- Determine order type ----
@@ -1340,9 +1366,9 @@ def resolve_backend(
     # would leave `_deriv_is_symbolic` permanently False and take all of that
     # away, without any number changing to show it.
     #
-    # The expectation route is preferred at the point of NUMERIC EVALUATION
-    # instead, in `mgfDerivative` below, where `t` is known. That gets the
-    # accuracy without giving up the representation.
+    # A closed form of the prior, or the expectation route, is preferred at the
+    # point of NUMERIC EVALUATION instead, in `mgfDerivative` below, where `t` is
+    # known. That gets the accuracy without giving up the representation.
     if method == "auto":
         method = "scipy" if order_type == "fractional" else "symbolic"
 
@@ -1355,7 +1381,7 @@ def resolve_backend(
             )
 
     elif order_type == "integer":
-        valid_int_methods = {"symbolic", "bell", "jax", "expectation"}
+        valid_int_methods = {"symbolic", "bell", "jax", "analytic", "expectation"}
         if method not in valid_int_methods:
             raise ValueError(
                 f"Invalid method '{method}' for integer order. "
@@ -1363,7 +1389,13 @@ def resolve_backend(
             )
 
     else:
-        valid_frac_methods = {"scipy", "mpmath", "symbolic", "expectation"}
+        valid_frac_methods = {
+            "scipy",
+            "mpmath",
+            "symbolic",
+            "analytic",
+            "expectation",
+        }
         if method in {"jax", "bell"}:
             warnings.warn(
                 f"Method '{method}' cannot take a fractional derivative. "
@@ -1391,8 +1423,88 @@ def resolve_backend(
     return order_type, method, integer_method
 
 
+def _closed_form_values(order, prior, t, int_tol):
+    """Evaluate ``log D^a M(t)`` by the closed forms that a prior declares.
+
+    Parameters
+    ----------
+    order, t : float or array-like
+        The request, broadcast against each other here.
+    prior : MGFPrior
+        Prior whose ``integer_derivative_shortcut`` serves the whole orders and
+        ``fractional_derivative_shortcut`` the others.
+    int_tol : float
+        Tolerance below which an order counts as whole.
+
+    Returns
+    -------
+    numpy.ndarray
+        In the broadcast shape, with ``nan`` where no closed form covers the
+        order and where the one that does gives no finite value.
+    """
+    order, t_values = np.broadcast_arrays(
+        np.asarray(order, dtype=float), np.asarray(t, dtype=float)
+    )
+    values = np.full(order.shape, np.nan)
+    nearest = np.round(order)
+    whole = np.abs(order - nearest) < int_tol
+    for chosen, orders, closed_form in (
+        (whole, nearest, prior.integer_derivative_shortcut),
+        (~whole, order, prior.fractional_derivative_shortcut),
+    ):
+        if closed_form is not None and np.any(chosen):
+            values[chosen] = closed_form(orders[chosen], t_values[chosen])
+    values[~np.isfinite(values)] = np.nan
+    return values
+
+
+def _evaluate_at_numbers(order, prior, t, u, *, method, complete, log, int_tol, tol):
+    """Evaluate ``D^a M`` by the prior's closed form or by quadrature.
+
+    The arguments are those of :func:`mgfDerivative`, for a numeric request that
+    :func:`_check_request` has passed. With ``method='auto'`` the density is
+    integrated at the points that no closed form serves, ``'analytic'`` refuses
+    them, and ``'expectation'`` integrates everywhere.
+    """
+    if method == "analytic" and not complete:
+        raise ValueError(
+            "method='analytic' covers the complete MGF only. The incomplete MGF, "
+            "which the posterior CDF, quantiles, intervals and samples are built "
+            "on, needs another method, such as method='auto'."
+        )
+    if not tol > 0:
+        raise ValueError(f"tol must be positive, got {tol!r}.")
+
+    values = np.array(np.nan)
+    if complete and method != "expectation":
+        values = _closed_form_values(order, prior, t, int_tol)
+    missing = np.isnan(values)
+    if method == "analytic" and np.any(missing):
+        first = np.broadcast_to(order, values.shape)[missing][0]
+        raise ValueError(
+            f"method='analytic' cannot compute the derivative of order {first:g}: "
+            f"prior '{prior.name}' declares no closed form for this order, or one "
+            f"that gives no finite value at this point. Use method='auto', which "
+            f"integrates the density there."
+        )
+    if np.all(missing):
+        return expectationDeriv(
+            order=order, prior=prior, t=t, u=u, complete=complete, log=log, tol=tol
+        )
+    # The other posterior quantities integrate the density, so one that misses
+    # part of a hand-built prior is refused here as well. At t = 0 alone, the
+    # comparison is made once for each prior.
+    _check_against_mgf(prior, np.zeros(1), DEFAULT_TOL)
+    if np.any(missing):
+        order, t = np.broadcast_arrays(order, t)
+        values[missing], _ = expectationDeriv(
+            order=order[missing], prior=prior, t=t[missing], tol=tol
+        )
+    return _in_requested_scale(values, np.ones(values.shape, dtype=int), log)
+
+
 def _array_orders_can_batch(order_arr, t_arr, u_arr, *, complete, method, prior):
-    """Whether a whole array of orders can go to the expectation route at once.
+    """Whether a whole array of orders can be evaluated in one call.
 
     Parameters
     ----------
@@ -1422,8 +1534,7 @@ def _array_orders_can_batch(order_arr, t_arr, u_arr, *, complete, method, prior)
     def is_number(value):
         return value is not None and not isinstance(value, sp.Basic)
 
-    requested = method.lower() if isinstance(method, str) else method
-    if requested not in ("auto", "expectation"):
+    if canonical_method(method) not in ("auto", "analytic", "expectation"):
         return False
     if prior is None or not expectation_is_available(prior):
         return False
@@ -1454,11 +1565,11 @@ def mgfDerivative(
     symbols raise ``NotImplementedError``). Fully numeric requests return
     numeric scalars or arrays in the broadcast shape of ``(order, t, u)``.
 
-    When ``order`` is array-like and every element reaches the expectation
-    route (``method='auto'`` with numeric ``t``, or ``method='expectation'``),
-    the entire array is evaluated in one quadrature because the prior density
-    does not depend on ``order``. Otherwise elements are dispatched
-    individually and reassembled in the broadcast shape.
+    When ``order`` is array-like, ``t`` is numeric, and ``method`` is
+    ``'auto'``, ``'analytic'`` or ``'expectation'``, the entire array is
+    evaluated by one call to the prior's closed form or in one quadrature.
+    Otherwise elements are dispatched individually and reassembled in the
+    broadcast shape.
 
     Parameters
     ----------
@@ -1469,10 +1580,13 @@ def mgfDerivative(
     method : str, default 'auto'
         Derivative backend. Integer orders accept ``'symbolic'``, ``'bell'``,
         or ``'jax'``; fractional orders accept ``'scipy'``, ``'mpmath'``, or
-        ``'symbolic'``; both accept ``'expectation'`` (which integrates
-        :math:`\\theta^a e^{t\\theta}` against the prior density). ``'auto'``
-        uses ``'expectation'`` when ``t`` is given and ``'symbolic'`` when
-        ``t`` is ``None`` at integer orders (at fractional orders it resolves
+        ``'symbolic'``; both accept ``'analytic'`` (the closed form the prior
+        declares) and ``'expectation'`` or its other name ``'numeric'`` (which
+        integrates :math:`\\theta^a e^{t\\theta}` against the prior density and
+        never uses a closed form). When ``t`` is given, ``'auto'`` uses
+        ``'analytic'`` for the complete MGF where the prior's closed form has a
+        value, and ``'expectation'`` everywhere else. When ``t`` is ``None`` it
+        uses ``'symbolic'`` at integer orders (at fractional orders it resolves
         to ``'scipy'`` and raises ``ValueError`` unless ``t`` is provided).
     t : float or array-like, optional
         Evaluation point(s) for :data:`jumufraktiv.symbols.t`.
@@ -1511,8 +1625,9 @@ def mgfDerivative(
     ------
     ValueError
         If an input is invalid, if ``t`` is outside the MGF domain, if a
-        fractional order has ``t=None``, or if an explicit backend produces a
-        cancelled, negative, zero, infinite, or ``NaN`` result.
+        fractional order has ``t=None``, if ``method='analytic'`` meets a prior
+        or a request without a closed form, or if an explicit backend produces
+        a cancelled, negative, zero, infinite, or ``NaN`` result.
     NotImplementedError
         If ``order`` carries free symbols, or if ``method='symbolic'`` finds no
         closed form for a fractional order.
@@ -1605,8 +1720,8 @@ def mgfDerivative(
         # density and every later call to it: eight orders at one point make 11
         # calls and take 2 ms together, against 74 calls and 12 ms one at a time.
         #
-        # With `auto` and a numeric `t` every element takes this route, integer
-        # or fractional, so nothing needs grouping by backend.
+        # With `auto` and a numeric `t` every element takes one of these two
+        # routes, integer or fractional, so nothing needs grouping by backend.
         if _array_orders_can_batch(
             order_arr,
             t_arr,
@@ -1620,16 +1735,18 @@ def mgfDerivative(
             u_values = None if complete else np.asarray(u_arr, dtype=float)
             _check_request(orders, prior, t_values, u_values, complete)
 
-            _warn_discarded_options(
-                requested_options, None, "expectation", "mgfDerivative"
-            )
-            return expectationDeriv(
-                order=orders,
-                prior=prior,
-                t=t_values,
-                u=u_values,
+            method = canonical_method(method)
+            route = "analytic" if method == "analytic" else "expectation"
+            _warn_discarded_options(requested_options, None, route, "mgfDerivative")
+            return _evaluate_at_numbers(
+                orders,
+                prior,
+                t_values,
+                u_values,
+                method=method,
                 complete=complete,
                 log=log,
+                int_tol=int_tol,
                 tol=kwargs.get("tol", DEFAULT_TOL),
             )
 
@@ -1669,20 +1786,22 @@ def mgfDerivative(
 
     _check_request(order, prior, t, u, complete)
 
-    requested_method = method.lower() if isinstance(method, str) else method
+    requested_method = canonical_method(method)
     order_type, method, integer_method = resolve_backend(
         order, method, integer_method, int_tol
     )
 
     # Dispatch
     #
-    # The expectation route is preferred for NUMERIC evaluation whenever the
-    # prior supplies a density, which every constructible prior does. The
-    # condition is `t is not None`: with no evaluation point the caller is
-    # asking for a representation, and only a differentiating backend can
-    # produce one, so `auto` must not be diverted then.
+    # A closed form of the prior, and the expectation route where there is none,
+    # are preferred for NUMERIC evaluation whenever the prior supplies a density,
+    # which every constructible prior does. The condition is `t is not None`:
+    # with no evaluation point the caller is asking for a representation, and
+    # only a differentiating backend can produce one, so `auto` must not be
+    # diverted then.
     #
-    # It is preferred because its integrand, `theta^a e^{t theta} p(theta)`, is
+    # The expectation is preferred to differentiating because its integrand,
+    # `theta^a e^{t theta} p(theta)`, is
     # positive and so cannot cancel, whereas differentiating an alternating CGF
     # does: for the uniform prior, terms cancel through more than 25 digits at
     # order 30, and no digit of the result is left.
@@ -1694,24 +1813,31 @@ def mgfDerivative(
     # milliseconds against 1 ms at ten points.
     #
     # An explicit `method=` is never diverted -- only `auto` is.
-    prefer_expectation = (
+    if method == "analytic" and t is None:
+        raise ValueError(
+            "t must be supplied for method='analytic', which evaluates a formula "
+            "at a number. For an expression in t, use method='symbolic'."
+        )
+    divert_auto = (
         requested_method == "auto"
         and t is not None
         and not (isinstance(order, sp.Basic) and order.free_symbols)
         and prior is not None
         and expectation_is_available(prior)
     )
-    if method == "expectation" or prefer_expectation:
-        _warn_discarded_options(
-            requested_options, order_type, "expectation", "mgfDerivative"
-        )
-        return expectationDeriv(
-            order=float(order),
-            prior=prior,
-            t=t,
-            u=u,
+    if method in ("analytic", "expectation") or divert_auto:
+        # A closed form meets any `tol`, so `auto` reads that option either way.
+        route = "analytic" if method == "analytic" else "expectation"
+        _warn_discarded_options(requested_options, order_type, route, "mgfDerivative")
+        return _evaluate_at_numbers(
+            float(order),
+            prior,
+            t,
+            u,
+            method=requested_method,
             complete=complete,
             log=log,
+            int_tol=int_tol,
             tol=kwargs.get("tol", DEFAULT_TOL),
         )
 

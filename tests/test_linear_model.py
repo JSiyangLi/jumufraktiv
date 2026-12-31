@@ -418,8 +418,6 @@ def test_options_and_the_backend_reach_the_dispatcher(gamma, monkeypatch):
         return np.zeros_like(orders), np.ones_like(orders)
 
     monkeypatch.setattr("jumufraktiv.MGFLinearModel_class.mgfDerivative", spy)
-    MGFLinearModel(gamma, COUNTS, BLOCK)
-    assert not seen
     MGFLinearModel(gamma, COUNTS, BLOCK, method="bell", int_tol=1e-3)
     assert seen[0]["method"] == "bell" and seen[0]["int_tol"] == 1e-3
 

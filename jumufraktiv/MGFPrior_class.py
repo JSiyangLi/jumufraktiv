@@ -178,7 +178,8 @@ class MGFPrior:
       or has separate modes.
     - *Compiled outputs*: ``mgf``, ``cgf``, ``mgf_jax``, ``cgf_jax``,
       ``pdf_func``, ``logpdf_func``, ``cgf_sym``, ``mgf_sym_out`` (registry
-      route only), and optional ``log_mgf_derivative``.
+      route only), and the optional closed forms ``log_mgf_derivative`` and
+      ``log_mgf_integer_derivative``.
 
     Declaring ``support`` and ``breakpoints`` on a hand-built prior helps
     ``method="auto"``, which integrates the density. Without ``support``, the
@@ -303,8 +304,14 @@ class MGFPrior:
 
     #: Optional closed form for ``log D^a M(t)``, called as ``f(order, t)``
     #: with broadcastable arrays for any real ``order >= 0``. ``None`` when the
-    #: prior declares no closed form.
+    #: prior declares no closed form. ``method="auto"`` uses it in place of
+    #: quadrature, except at points where it returns ``nan`` or an infinity.
     log_mgf_derivative: Callable | None = None
+
+    #: The same for whole orders only, for a prior whose closed form does not
+    #: extend to fractional ones. Used at whole orders in preference to
+    #: ``log_mgf_derivative``.
+    log_mgf_integer_derivative: Callable | None = None
 
     #: MGF expression with ``params`` substituted (set by
     #: :meth:`from_registry`; ``None`` on hand-built priors).
@@ -476,6 +483,34 @@ class MGFPrior:
             "Must provide either (mgf_sym, pdf_sym) or (mgf_backend, pdf_backend)."
         )
 
+    @property
+    def integer_derivative_shortcut(self) -> Callable | None:
+        """Closed form for ``log D^a M(t)`` at whole orders, or ``None``.
+
+        Called as ``f(order, t)`` with arrays that broadcast. It is
+        ``log_mgf_integer_derivative`` where the prior declares one, and
+        ``log_mgf_derivative`` otherwise.
+
+        Examples
+        --------
+        >>> gamma = MGFPrior.from_registry("gamma", params={"alpha": 2, "beta": 3})
+        >>> # M''(-1) = 2 * 3 * 3**2 / 4**4
+        >>> print(f"{np.exp(gamma.integer_derivative_shortcut(2, -1.0)):.6f}")
+        0.210938
+        """
+        if self.log_mgf_integer_derivative is not None:
+            return self.log_mgf_integer_derivative
+        return self.log_mgf_derivative
+
+    @property
+    def fractional_derivative_shortcut(self) -> Callable | None:
+        """Closed form for ``log D^a M(t)`` at fractional orders, or ``None``.
+
+        The derivative is the Liouville--Caputo one with lower terminal
+        ``-inf``. Called as ``f(order, t)`` with arrays that broadcast.
+        """
+        return self.log_mgf_derivative
+
     def _mgf_source(self, t_val):
         """The prior whose density and MGF the caller gave, and `t` on its scale."""
         return self, t_val
@@ -586,6 +621,7 @@ class MGFPrior:
         for name in cls._COMPILED + cls._INCOMPLETE:
             setattr(obj, name, spec.get(name))
         obj.log_mgf_derivative = spec.get("log_mgf_derivative")
+        obj.log_mgf_integer_derivative = spec.get("log_mgf_integer_derivative")
 
         obj.mgf_sym_out = mgf_sym
         obj.cgf_sym = sp.log(mgf_sym)

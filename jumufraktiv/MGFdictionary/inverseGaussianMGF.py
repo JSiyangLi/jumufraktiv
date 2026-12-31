@@ -33,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 from jax.scipy.special import log_ndtr as jax_log_ndtr
+from numpy.polynomial import Polynomial
 from numpy.typing import ArrayLike
 from scipy.special import kve, log_ndtr
 
@@ -187,8 +188,9 @@ def inverse_gaussian_log_mgf_derivative(
     Writing ``R_v = K_{v+1}(z) / K_v(z)``, the three-term recurrence becomes
     ``R_v = 2v/z + 1/R_{v-1}``. Every term is positive for ``v > 0``, so the
     recursion cannot cancel, and working with ratios means that no ``K_v``
-    is formed at a large order, where it overflows. The cost grows as the sum
-    of the orders.
+    is formed at a large order, where it overflows. Its cost and its rounding
+    grow with the order, so orders of 64 and above use Debye's uniform
+    expansion of ``K_v`` in powers of ``1/v`` instead (DLMF 10.41.4).
     """
     order, t_arr, mu_arr, lam_arr = np.broadcast_arrays(
         *(np.asarray(x, dtype=float) for x in (order, t_val, mu_val, lam_val))
@@ -210,8 +212,49 @@ def inverse_gaussian_log_mgf_derivative(
     return (_cgf(t_arr, mu_arr, lam_arr, np) + log_moment)[()]
 
 
+def _debye_polynomials(count: int) -> list[Polynomial]:
+    """``U_0`` to ``U_{count-1}`` of Debye's expansion, by DLMF 10.41.9."""
+    polynomials = [Polynomial([1.0])]
+    for _ in range(count - 1):
+        last = polynomials[-1]
+        polynomials.append(
+            Polynomial([0.0, 0.0, 0.5, 0.0, -0.5]) * last.deriv()
+            + (Polynomial([1.0, 0.0, -5.0]) * last).integ() / 8.0
+        )
+    return polynomials
+
+
+#: Orders from which the expansion is used. With nine terms its error is below
+#: 1e-15 relative for every argument, already at order 50.
+_LARGE_ORDER = 64.0
+_DEBYE = _debye_polynomials(9)
+
+
 def _log_bessel_ratio(order: np.ndarray, z: np.ndarray) -> np.ndarray:
     """``log K_{a-1/2}(z) - log K_{1/2}(z)`` for one-dimensional `order` and `z`."""
+    out = np.empty(order.shape)
+    large = order >= _LARGE_ORDER
+    out[large] = _log_bessel_ratio_expansion(order[large], z[large])
+    out[~large] = _log_bessel_ratio_recurrence(order[~large], z[~large])
+    return out
+
+
+def _log_bessel_ratio_expansion(order: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """:func:`_log_bessel_ratio` by Debye's expansion, for large orders."""
+    nu = order - 0.5
+    slope = nu / z
+    root = np.hypot(1.0, slope)
+    # The factor e^{-z} of K_{1/2}(z) is taken out of the exponent of K_nu(z)
+    # algebraically, because z can be far larger than what is left.
+    exponent = nu * (np.arcsinh(slope) - slope / (1.0 + root))
+    series = sum(
+        polynomial(slope / root) / (-nu) ** k for k, polynomial in enumerate(_DEBYE)
+    )
+    return exponent - 0.5 * np.log(root) + np.log(series)
+
+
+def _log_bessel_ratio_recurrence(order: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """:func:`_log_bessel_ratio` by recurrence, for small orders."""
     # Longest recurrence first, so that the elements still running are always
     # the leading ones.
     longest = np.argsort(-order)
