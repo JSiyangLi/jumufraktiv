@@ -39,7 +39,7 @@ integrates the density. The incomplete MGF is integrated as well. A method that
 differentiates a formula for the MGF (``"symbolic"``, ``"bell"``, ``"jax"``,
 ``"scipy"``, ``"mpmath"``) refuses this prior.
 
-Both shapes must lie between :math:`10^{-5}` and :math:`10^{12}`. The density is
+Both shapes must lie between :math:`10^{-4}` and :math:`10^{12}`. The density is
 narrow where both are large. For :math:`1/a + 1/b` below about :math:`10^{-8}` its
 integration can fail with an error, and the evidence and the moments remain
 available. The symbolic density loses digits at large shapes, a relative
@@ -81,7 +81,7 @@ from jumufraktiv.symbols import theta
 #: For smaller ones the density spreads over too many powers of ten to be
 #: integrated. Where both are large it is narrow, and its rounding gives the
 #: density and the CDF relative errors up to 1e-8 at the upper limit.
-_SMALLEST_SHAPE, _LARGEST_SHAPE = 1e-5, 1e12
+_SMALLEST_SHAPE, _LARGEST_SHAPE = 1e-4, 1e12
 
 #: Nodes of the trapezoidal rule, one more than a multiple of 3, and points
 #: evaluated together.
@@ -312,7 +312,7 @@ def beta_prime_factory(params: Mapping[str, float]) -> dict[str, Any]:
     ------
     ValueError
         If a hyperparameter is missing, unknown or not positive, or if ``a`` or
-        ``b`` is below 1e-5 or above 1e12.
+        ``b`` is below 1e-4 or above 1e12.
     """
     a_val, b_val, scale_val = read_hyperparameters(
         "beta prime", {"scale": 1.0, **params}, ("a", "b", "scale")

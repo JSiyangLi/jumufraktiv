@@ -307,7 +307,7 @@ def test_the_scale_is_one_by_default():
 
 @pytest.mark.parametrize("name", ["a", "b"])
 def test_a_shape_outside_the_accurate_range_is_refused(name):
-    for beyond in (math.nextafter(1e-5, 0.0), math.nextafter(1e12, 1e13)):
+    for beyond in (math.nextafter(1e-4, 0.0), math.nextafter(1e12, 1e13)):
         with pytest.raises(ValueError, match=f"'beta prime': {name} must lie between"):
             _prior(**{"a": 2.0, "b": 2.0, name: beyond})
 
@@ -317,9 +317,9 @@ def test_the_limits_of_the_shapes():
 
     With a small one, ``theta`` is near 0 or infinity and ``M`` near 1 or 0.
     """
-    for shapes in ((1e-5, 2.0), (2.0, 1e-5), (1e-5, 1e-5), (1e12, 1e12)):
+    for shapes in ((1e-4, 2.0), (2.0, 1e-4), (1e-4, 1e-4), (1e12, 1e12)):
         assert _prior(*shapes).log_mgf_derivative(0.0, 0.0) == 0.0
-    for shapes in ((1e-5, 2.0), (2.0, 1e-5), (1e-5, 1e-5), (1e8, 1e8)):
+    for shapes in ((1e-4, 2.0), (2.0, 1e-4), (1e-4, 1e-4), (1e8, 1e8)):
         assert _prior(*shapes).cgf(0.0) == pytest.approx(0.0, abs=1e-10)
 
     inverse_gamma = float(mp.log(2 * mp.besselk(2, 2)))
