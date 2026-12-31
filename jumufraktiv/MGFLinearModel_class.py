@@ -37,8 +37,7 @@ therefore classified by how many terms ``beta_j`` contains:
 
 A fractional order on an observation involving two or more latent parameters
 (or an offset coupled to another parameter) is not implemented and raises
-``NotImplementedError``. Each univariate derivative delegates to the prior's
-``log_mgf_derivative`` closed form, the default expectation route, or
+``NotImplementedError``. Each univariate derivative comes from
 :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
 """
 
@@ -53,7 +52,11 @@ from scipy.optimize import brentq
 from scipy.sparse import csr_array
 from scipy.sparse.csgraph import connected_components
 
-from jumufraktiv.derivativeDispatch import ROUTE_OPTIONS, mgfDerivative
+from jumufraktiv.derivativeDispatch import (
+    ROUTE_OPTIONS,
+    canonical_method,
+    mgfDerivative,
+)
 from jumufraktiv.like_stats._common import _as_float_array
 from jumufraktiv.MGFDerivative_class import (
     LIKELIHOOD_REGISTRY,
@@ -110,7 +113,7 @@ class MGFLinearModel:
     method : str, default 'auto'
         Derivative backend. ``"auto"`` uses a prior's closed-form derivative
         when available and quadrature in ``log(Theta)`` otherwise. Any other
-        value is forwarded to
+        value, such as ``"analytic"`` or ``"numeric"``, is forwarded to
         :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`. Two cases always
         use quadrature: an offset with a fractional order, and an offset with
         large whole-number orders on one latent parameter.
@@ -191,6 +194,7 @@ class MGFLinearModel:
             kwargs, ready_func, self.likelihood, caller="MGFLinearModel"
         )
         backends = {backend for _, backend in ROUTE_OPTIONS}
+        method = canonical_method(method)
         if method != "auto" and method not in backends:
             raise ValueError(
                 f"Invalid method '{method}'. Choose from {sorted(backends | {'auto'})}."
@@ -305,10 +309,13 @@ class MGFLinearModel:
             alone = len(columns) == 1
             # Without a closed form, one quadrature with the powers inside costs
             # less than the derivatives of a long expansion.
-            closed = (
-                self.method != "auto"
-                or self.priors[columns[0]].log_mgf_derivative is not None
+            prior, order = self.priors[columns[0]], self._orders[columns[0]]
+            shortcut = (
+                prior.integer_derivative_shortcut
+                if abs(order - round(order)) < int_tol
+                else prior.fractional_derivative_shortcut
             )
+            closed = self.method != "auto" or shortcut is not None
             if fractional.size and not alone:
                 blocked.extend(fractional)
             elif alone and (fractional.size or updates > MAX_WORK_ALONE * closed):
@@ -454,19 +461,15 @@ class MGFLinearModel:
             known = (orders == 0.0) & (points == 0.0) & proper
             chosen = (owner == id(prior)) & ~known
             request = orders[chosen], points[chosen]
-            closed_form = prior.log_mgf_derivative
-            if self.method == "auto" and closed_form is not None:
-                out[chosen] = closed_form(*request)
-            else:
-                out[chosen], sign = mgfDerivative(
-                    request[0], prior, method=self.method, t=request[1], **self._options
+            out[chosen], sign = mgfDerivative(
+                request[0], prior, method=self.method, t=request[1], **self._options
+            )
+            if np.any(sign < 0):
+                raise ValueError(
+                    "a derivative of the prior MGF came out negative, which "
+                    "is a numerical failure: D^a M(t) = E[Theta^a e^(t Theta)] "
+                    "is positive. Use method='auto'."
                 )
-                if np.any(sign < 0):
-                    raise ValueError(
-                        "a derivative of the prior MGF came out negative, which "
-                        "is a numerical failure: D^a M(t) = E[Theta^a e^(t Theta)] "
-                        "is positive. Use method='auto'."
-                    )
             if not np.all(np.isfinite(out[chosen])):
                 raise ValueError(
                     f"the log derivative of the MGF of prior '{prior.name}' is "

@@ -615,7 +615,7 @@ HAND_BUILT = {
 }
 
 
-@pytest.mark.parametrize("method", ["auto", "expectation"])
+@pytest.mark.parametrize("method", ["auto", "expectation", "numeric"])
 @pytest.mark.parametrize("kind", sorted(HAND_BUILT))
 def test_a_prior_built_by_hand_has_a_posterior_cdf(kind, method):
     """An exponential prior is a Gamma one, so each posterior here is a Gamma."""

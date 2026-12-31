@@ -35,6 +35,8 @@ import sympy as sp
 
 from jumufraktiv.derivativeDispatch import (
     DERIVATIVE_OPTIONS,
+    _closed_form_values,
+    canonical_method,
     mgfDerivative,
     resolve_backend,
 )
@@ -342,6 +344,8 @@ class _PosteriorPrior(MGFPrior):
         # Not the posterior itself, which would keep every earlier one alive.
         self._has_expression = posterior._deriv_is_symbolic
         self._simplify = posterior.simplify
+        # A posterior built without closed forms stays without them.
+        self._method = "expectation" if posterior.method == "expectation" else "auto"
         self._int_tol = posterior._deriv_kwargs.get("int_tol", 1e-12)
         self._base = base
         self._order = order
@@ -363,6 +367,15 @@ class _PosteriorPrior(MGFPrior):
             pdf_func=lambda theta_val: np.exp(self._logpdf(theta_val)),
             logpdf_func=self._logpdf,
         )
+        # D^q of this MGF is D^(order + q) of the first prior's, moved by `rate`. A
+        # sum of fractional orders can miss a whole number by a rounding, and a
+        # form for whole orders has to be given the whole one.
+        self.log_mgf_derivative = self._shifted(base.log_mgf_derivative, order)
+        if abs(order - round(order)) < self._int_tol:
+            self.log_mgf_integer_derivative = self._shifted(
+                base.log_mgf_integer_derivative, round(order)
+            )
+
         # `MGFPrior.__init__` set these to None, which would hide the properties.
         for field in self._ON_REQUEST:
             del self.__dict__[field]
@@ -386,6 +399,17 @@ class _PosteriorPrior(MGFPrior):
     def _mgf_source(self, t_val):
         return self._base, t_val - self._rate
 
+    def _shifted(self, closed_form, order):
+        """A closed form of the first prior, as one of this posterior's MGF."""
+        if closed_form is None:
+            return None
+        rate, log_norm = self._rate, self._log_norm
+
+        def log_mgf_derivative(q, t_val):
+            return closed_form(np.add(order, q), np.subtract(t_val, rate)) - log_norm
+
+        return log_mgf_derivative
+
     def _logpdf(self, theta_val):
         """``log p(theta | y)``, elementwise."""
         return _posterior_log_density(
@@ -397,6 +421,7 @@ class _PosteriorPrior(MGFPrior):
         log_abs, _ = mgfDerivative(
             order=self._order,
             prior=self._base,
+            method=self._method,
             t=np.asarray(t_val, dtype=float)[()] - self._rate,
             u=u_val,
             complete=u_val is None,
@@ -506,7 +531,10 @@ class MGFDerivative:
         Name of the likelihood, a key of ``LIKELIHOOD_REGISTRY``.
     method : str, default 'auto'
         Derivative backend, passed to
-        :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+        :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`. ``'auto'`` uses
+        the closed form that the prior declares, and integrates the prior
+        density where there is none. ``'analytic'`` requires the closed form.
+        ``'numeric'`` always integrates.
     simplify : bool, default False
         Whether to simplify symbolic expressions.
     log : bool, default True
@@ -539,7 +567,8 @@ class MGFDerivative:
     prior : MGFPrior
         The prior object used.
     method : str
-        Derivative backend name.
+        Derivative backend name in lower case, with ``'numeric'`` given as its
+        other name ``'expectation'``.
     simplify : bool
         Whether to simplify symbolic expressions.
     parameter_scale : float or numpy.ndarray
@@ -598,7 +627,7 @@ class MGFDerivative:
         # ----------------------------------------------------
         self.likelihood = likelihood.lower()
         self.data = data
-        self.method = method
+        self.method = canonical_method(method)
         self.simplify = simplify
         self.log = log
 
@@ -786,7 +815,8 @@ class MGFDerivative:
             self._deriv_kwargs.get("int_tol", 1e-12),
         )
 
-        automatic = self.method.lower() == "auto"
+        self._resolved_method = resolved_method
+        automatic = self.method == "auto"
         mgf_symbols = self.prior._mgf_symbols()
 
         # Whether the derivative can be had as an expression in `t`.
@@ -837,11 +867,11 @@ class MGFDerivative:
         Notes
         -----
         A numeric answer is asked of the backend, also when the derivative is
-        held as an expression. ``method="auto"`` then integrates the density,
-        which cannot cancel, where substituting into the differentiated MGF
-        cancels through as many digits as the prior's CGF alternates: for
-        Uniform(0.5, 2) with Poisson data summing to 27 the two differ by 5.4e-7
-        relative, and by 60 the substituted value is negative.
+        held as an expression. ``method="auto"`` then uses the prior's closed form
+        or integrates the density. Neither can cancel, where substituting into the
+        differentiated MGF cancels through as many digits as the prior's CGF
+        alternates: for Uniform(0.5, 2) with Poisson data summing to 27 the two
+        differ by 5.4e-7 relative, and by 60 the substituted value is negative.
 
         With an unbound hyperparameter no numeric backend can answer, so the
         point is substituted into the expression.
@@ -878,8 +908,9 @@ class MGFDerivative:
         the MGF exists if a moment of the first prior does.
         """
         prior = self.prior
-        if isinstance(prior, _PosteriorPrior) and self.method.lower() in {
+        if isinstance(prior, _PosteriorPrior) and self.method in {
             "auto",
+            "analytic",
             "expectation",
         }:
             return (
@@ -1072,6 +1103,46 @@ class MGFDerivative:
         return self.prior.has_iMGF()
 
     # ========================================================
+    # HOW THE DERIVATIVE IS EVALUATED
+    # ========================================================
+    @property
+    def integer_derivative_shortcut(self):
+        """The prior's closed form at whole orders, or ``None``.
+
+        See :attr:`jumufraktiv.MGFPrior.integer_derivative_shortcut`.
+        """
+        return self.prior.integer_derivative_shortcut
+
+    @property
+    def fractional_derivative_shortcut(self):
+        """The prior's closed form at fractional orders, or ``None``.
+
+        See :attr:`jumufraktiv.MGFPrior.fractional_derivative_shortcut`.
+        """
+        return self.prior.fractional_derivative_shortcut
+
+    @property
+    def derivative_route(self) -> str:
+        """Name of the backend that computed the evidence.
+
+        ``'analytic'`` is the prior's closed form and ``'expectation'`` is
+        quadrature of the prior density. The other names are the differentiating
+        backends of :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+
+        Examples
+        --------
+        >>> deriv.derivative_route
+        'analytic'
+        >>> MGFDerivative(prior, data=[1, 2, 3], method="numeric").derivative_route
+        'expectation'
+        """
+        if self._is_symbolic or self.method != "auto":
+            return self._resolved_method
+        int_tol = self._deriv_kwargs.get("int_tol", 1e-12)
+        value = _closed_form_values(self.a, self.prior, -self.b, int_tol)
+        return "expectation" if np.isnan(value) else "analytic"
+
+    # ========================================================
     # EVIDENCE
     # ========================================================
     def evidence(self):
@@ -1155,8 +1226,11 @@ class MGFDerivative:
         """Substitute the hyperparameters whose values the prior holds."""
         return substitute_params(expr, self.params)
 
-    def _log_ratio(self, derivative, quantity):
-        """Log of a derivative ``(log_abs, sign)`` over the normalising constant."""
+    def _log_ratio(self, derivative, quantity, log_norm=None):
+        """Log of a derivative ``(log_abs, sign)`` over the normalising constant.
+
+        `log_norm` replaces the stored logarithm of that constant.
+        """
         # A backend may return JAX arrays, which cannot be assigned into.
         log_abs, sign = (np.asarray(part, dtype=float) for part in derivative)
         if np.any(sign < 0) or np.any(np.isnan(log_abs)):
@@ -1164,7 +1238,18 @@ class MGFDerivative:
                 f"Posterior {quantity} became negative or undefined -- numerical "
                 "issue. Use method='auto'."
             )
-        return log_abs - self.log_abs
+        return log_abs - (self.log_abs if log_norm is None else log_norm)
+
+    @functools.cached_property
+    def _integrated_log_abs(self):
+        """The normalising constant by the route that integrates the density.
+
+        The CDF divides an integral of the density by it. For a large count the
+        logarithms are large, and only the rounding of two integrals cancels.
+        """
+        if self.derivative_route != "analytic":
+            return self.log_abs
+        return self._deriv_numeric(-self.b, u=np.inf, complete=False)[0]
 
     def _require_iMGF(self, symbolic=False):
         """Refuse a CDF that differentiates an incomplete MGF the prior lacks.
@@ -1450,7 +1535,7 @@ class MGFDerivative:
         # differentiates a closed form of the incomplete MGF, which has no correct
         # digit within rounding of that point, so such `u` count as below it.
         lower = self.prior.support[0] if self.prior.support else 0.0
-        if self.method.lower() not in {"auto", "expectation"}:
+        if self.method not in {"auto", "expectation"}:
             lower *= 1.0 + 1e-13
         in_support = u_arr > lower
         log_ratio = np.full(u_arr.shape, -np.inf)
@@ -1465,6 +1550,7 @@ class MGFDerivative:
                     np.where(in_support, sign, 1.0),
                 ),
                 "CDF",
+                self._integrated_log_abs,
             )
         # The slack covers the tolerance of the backends.
         if np.any(log_ratio > 1e-6):
@@ -1721,7 +1807,7 @@ class MGFDerivative:
         # Orders that a fractional-only backend refuses.
         int_tol = self._deriv_kwargs.get("int_tol", 1e-12)
         whole = np.zeros(orders.shape, dtype=bool)
-        if self.method.lower() in {"scipy", "mpmath"}:
+        if self.method in {"scipy", "mpmath"}:
             whole = np.abs(orders - np.round(orders)) < int_tol
         integer_method = self._deriv_kwargs.get("integer_method", "symbolic")
 
@@ -1915,7 +2001,9 @@ class MGFDerivative:
             Moment order(s), integer or fractional, satisfying ``a + q >= 0``.
         numerator_method : str, default 'auto'
             Backend passed to
-            :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+            :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`. ``'auto'``
+            integrates the density when the posterior was built with
+            ``method='numeric'`` or ``'expectation'``.
         log : bool, default True
             If ``True``, return the log-moment; otherwise the ordinary moment.
 
@@ -1972,6 +2060,10 @@ class MGFDerivative:
         q_arr = np.asarray(q, dtype=float)
         if np.any(np.isnan(q_arr)):
             raise ValueError("q contains NaN.")
+
+        # A posterior built without closed forms does not use one here either.
+        if self.method == "expectation" and numerator_method.lower() == "auto":
+            numerator_method = self.method
 
         # ---- Warn about high orders ----
         if np.any(q_arr > 4):
@@ -2062,8 +2154,8 @@ class MGFDerivative:
             ``log(|moment|)`` and ``sign`` is ``+1`` or ``-1``. If ``False``,
             return the ordinary central moment.
         numerator_method : str, default 'auto'
-            ``'auto'`` or ``'expectation'`` integrates the central moment
-            directly against the posterior density. Any other backend is passed
+            ``'auto'``, ``'expectation'`` or ``'numeric'`` integrates the central
+            moment directly against the posterior density. Any other backend is passed
             to :meth:`post_raw_moment`, and central moments are formed from raw
             moments.
 
@@ -2135,7 +2227,7 @@ class MGFDerivative:
         max_order = max(orders)
 
         central_all = None
-        if not self._is_symbolic and numerator_method.lower() in {
+        if not self._is_symbolic and canonical_method(numerator_method) in {
             "auto",
             "expectation",
         }:
@@ -2595,12 +2687,13 @@ class MGFDerivative:
           the original prior's log density across any number of updates.
         - The symbolic density is built lazily where the original prior has one,
           and the symbolic MGF where the posterior derivative is symbolic.
-          Without a symbolic MGF, only ``method='auto'`` and
-          ``method='expectation'`` can use the returned prior.
+          Without a symbolic MGF, the returned prior serves ``method='auto'``
+          and ``method='expectation'``, and ``method='analytic'`` if the
+          original prior has a closed form.
         - An incomplete MGF is retained when the original prior has one and the
-          posterior is numeric. The two methods named above compute
-          :meth:`post_cdf`, :meth:`post_quantile`, :meth:`post_interval`, and
-          :meth:`post_sample` without it.
+          posterior is numeric. ``method='auto'`` and ``method='expectation'``
+          compute :meth:`post_cdf`, :meth:`post_quantile`,
+          :meth:`post_interval`, and :meth:`post_sample` without it.
         - ``mgf_finite_below`` shifts upward by ``b``. All moments are finite
           once ``b > 0``; at ``b = 0``, ``max_finite_moment`` decreases by
           ``a``.
@@ -2724,7 +2817,7 @@ class MGFDerivative:
         # posterior has a symbolic derivative. Every differentiating backend
         # needs one, so it is refused here, before the prior is built. `auto` and
         # `expectation` need only the density.
-        requested = method.lower()
+        requested = canonical_method(method)
         differentiating = {"symbolic", "bell", "jax", "scipy", "mpmath"}
         if not self._deriv_is_symbolic and requested in differentiating:
             if self.prior._mgf_symbols() is None:
@@ -2741,7 +2834,7 @@ class MGFDerivative:
         if likelihood.lower() == self.likelihood:
             known, _ = _split_kwargs(kwargs, self.ready_func, self.likelihood)
             kwargs.update(self._likelihood_arguments(**known))
-        if requested == self.method.lower():
+        if requested == self.method:
             kwargs = {**self._deriv_kwargs, **kwargs}
 
         post_prior = self.to_prior_object()

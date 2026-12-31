@@ -381,6 +381,7 @@ def test_the_route_table_agrees_with_the_backend_signatures():
     from jumufraktiv.derivativeDispatch import (
         BACKEND_OPTIONS,
         ROUTE_OPTIONS,
+        _closed_form_values,
     )
     from jumufraktiv.numeric_expectation import expectationDeriv
     from jumufraktiv.numeric_fractionalDeriv_grid import fractionalDeriv_grid
@@ -395,6 +396,7 @@ def test_the_route_table_agrees_with_the_backend_signatures():
     #: The function each route ultimately reaches, and any option that function
     #: reads under a different name than the dispatcher accepts it under.
     ROUTE_TARGETS = {
+        (None, "analytic"): (_closed_form_values, frozenset()),
         (None, "expectation"): (expectationDeriv, frozenset()),
         ("integer", "symbolic"): (integerDeriv_symbolic, frozenset()),
         ("integer", "bell"): (integerDeriv_numeric_bell, frozenset({"cgf_method"})),
@@ -484,12 +486,13 @@ def test_the_fractional_entry_points_share_the_name_integer_method(gamma_prior):
 
 
 def test_tol_reaches_the_kernel_on_the_default_path(gamma_prior):
-    """`tol` tunes the quadrature under `auto` as well.
+    """`tol` tunes the quadrature under `auto` as well, where `auto` integrates.
 
     Against the closed form, because "the two calls differ" would also be satisfied
     by a `tol` that made the answer worse.
     """
     exact = gamma_mgf_derivative_log(1.5, -1.0)
+    gamma_prior.log_mgf_derivative = None
 
     loose = mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, tol=1e-1)
     tight = mgfDerivative(1.5, gamma_prior, method="auto", t=-1.0, log=True, tol=1e-14)

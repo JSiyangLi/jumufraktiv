@@ -203,7 +203,8 @@ def make_prior_spec(**kwargs):
         - The domain fields ``max_finite_moment``, ``mgf_finite_below``,
           ``support`` and ``breakpoints``, whose defaults claim that every
           moment and the MGF at every ``t`` are finite.
-        - The closed form ``log_mgf_derivative``.
+        - The closed forms ``log_mgf_derivative`` and
+          ``log_mgf_integer_derivative``.
 
         See :class:`~jumufraktiv.MGFPrior` for details. A backend that
         differentiates a form the prior leaves out refuses it.

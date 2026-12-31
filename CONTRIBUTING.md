@@ -133,7 +133,12 @@ change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
 If `D^a M(t)` has a closed form at every real order, declare it as
 `log_mgf_derivative`, a function `f(order, t)` of arrays that broadcast, and set
 `log_mgf_derivative=True` in the reference module.
-`tests/test_closed_form_derivatives.py` then checks it against mpmath.
+`tests/test_closed_form_derivatives.py` then checks it against mpmath. If it holds
+at whole orders only, declare it as `log_mgf_integer_derivative`. `method="auto"`
+uses either in place of quadrature, so it has to be as accurate and must not become
+slow at a high order. Return `nan` at a point where the formula cannot be evaluated
+accurately. `auto` integrates the density there, and `method="analytic"` refuses the
+point.
 
 ## Style
 

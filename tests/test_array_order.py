@@ -33,6 +33,14 @@ from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 
 
+@pytest.fixture(params=["closed form", "quadrature"])
+def gamma_prior(request, gamma_prior):
+    """The canonical prior on each of the two routes that `auto` takes."""
+    if request.param == "quadrature":
+        gamma_prior.log_mgf_derivative = None
+    return gamma_prior
+
+
 # ==========================================================================
 # The dispatcher
 # ==========================================================================
@@ -180,6 +188,7 @@ def test_an_array_of_orders_is_one_quadrature_not_one_per_order():
     from jumufraktiv.MGFPrior_class import MGFPrior
 
     prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
+    prior.log_mgf_derivative = None  # so that `auto` integrates
 
     calls = {"n": 0}
     original = prior.logpdf_func
@@ -213,7 +222,7 @@ def test_an_array_of_orders_is_one_quadrature_not_one_per_order():
 
 
 @pytest.mark.parametrize("t_value", [-0.5, -1.0, -3.0])
-def test_batched_orders_agree_with_the_closed_form(t_value):
+def test_batched_orders_agree_with_the_closed_form(gamma_prior, t_value):
     """Batching may only change the cost, never the answer.
 
     The reference is the Gamma MGF's derivative in closed form:
@@ -225,17 +234,13 @@ def test_batched_orders_agree_with_the_closed_form(t_value):
 
     import mpmath as mp
 
-    from jumufraktiv.derivativeDispatch import mgfDerivative
-    from jumufraktiv.MGFPrior_class import MGFPrior
-
     alpha, beta = 2.0, 3.0
-    prior = MGFPrior.from_registry("gamma", params={"alpha": alpha, "beta": beta})
 
     orders = np.array([0.5, 1.0, 1.5, 2.0, 2.5])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         log_abs, signs = mgfDerivative(
-            orders, prior, method="auto", t=t_value, log=True
+            orders, gamma_prior, method="auto", t=t_value, log=True
         )
 
     assert log_abs.shape == orders.shape
@@ -254,28 +259,23 @@ def test_batched_orders_agree_with_the_closed_form(t_value):
             assert float(abs(got - exact) / exact) < 1e-12, order
 
 
-def test_a_mixed_integer_and_fractional_array_is_still_one_call():
+def test_a_mixed_integer_and_fractional_array_is_still_one_call(gamma_prior):
     """Mixed order types do not mean mixed backends, which is the surprise.
 
-    The condition sending a request to the expectation route does not mention
-    the order at all -- with `auto` and a concrete `t` every element takes it,
+    A closed form for every real order and the expectation route both serve any
+    order, so with `auto` and a concrete `t` every element takes the same one,
     whatever its type. So the grouping-by-backend this looked like it needed
     turns out to be unnecessary, and an array of `[1, 1.5, 2, 2.5]` batches as
     readily as a uniform one.
     """
     import warnings
 
-    from jumufraktiv.derivativeDispatch import mgfDerivative
-    from jumufraktiv.MGFPrior_class import MGFPrior
-
-    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
-
     mixed = np.array([1.0, 1.5, 2.0, 2.5])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        log_abs, _ = mgfDerivative(mixed, prior, method="auto", t=-1.0, log=True)
+        log_abs, _ = mgfDerivative(mixed, gamma_prior, method="auto", t=-1.0, log=True)
         singles = [
-            mgfDerivative(float(o), prior, method="auto", t=-1.0, log=True)[0]
+            mgfDerivative(float(o), gamma_prior, method="auto", t=-1.0, log=True)[0]
             for o in mixed
         ]
 
