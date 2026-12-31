@@ -142,6 +142,12 @@ These fields describe the prior and are optional:
    The supremum of the orders :math:`a` for which :math:`E[\theta^a]` is finite.
    It matters for a heavy-tailed prior when :math:`b(y) = 0`.
 
+``log_mgf_derivative``
+   A function ``f(order, t)`` that returns the logarithm of the derivative of the
+   MGF from a formula, for any order. The default method then uses the formula in
+   place of an integral. ``log_mgf_integer_derivative`` is the same for a formula
+   that holds at whole orders only.
+
 A prior supplied in this way has no incomplete MGF, so ``post_cdf``,
 ``post_quantile``, ``post_interval`` and ``post_sample`` are not available with it.
 
@@ -226,22 +232,45 @@ the total order that involves each.
 Choosing a differentiation backend
 ----------------------------------
 
-``method="auto"`` is the default. At a numeric evaluation point it computes
+``method="auto"`` is the default. Some priors have a formula for the derivative of
+their MGF at every order. Of the built-in ones these are ``"gamma"`` and
+``"inverse gaussian"``, and at a numeric evaluation point ``auto`` uses their
+formulas. For the other priors it computes
 
 .. math::
 
    \frac{\mathrm{d}^{a}}{\mathrm{d}t^{a}} M(t) = E[\theta^{a} e^{t\theta}]
 
 by quadrature on the prior density, for whole and fractional orders alike. The
-integrand is positive, so no digits are lost to cancellation. ``auto`` does not
-fall back to another method.
+integrand is positive, so no digits are lost to cancellation. The posterior CDF,
+quantiles, intervals and samples need an integral over part of the range, which
+``auto`` computes in this way for every prior.
+
+A posterior says which of the two gave its evidence. ``"analytic"`` requires the
+formula, and ``"numeric"`` integrates whether or not there is one, which gives an
+independent check of the formula:
+
+.. code-block:: python
+
+   prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
+   post = MGFDerivative(prior, data=[1, 2, 3])
+   post.derivative_route                     # 'analytic'
+   post.fractional_derivative_shortcut       # the formula, or None without one
+   post.evidence()                           # -6.096596
+
+   check = MGFDerivative(prior, data=[1, 2, 3], method="numeric")
+   check.derivative_route                    # 'expectation'
+   check.evidence()                          # -6.096596
 
 You can name a method:
 
 ================= ===================== ==============================================
 ``method=``       orders                how it computes the derivative
 ================= ===================== ==============================================
-``"expectation"`` any                   as ``"auto"`` does
+``"analytic"``    any that the prior's  the prior's formula, and an error where it
+                  formula covers        has none
+``"numeric"``     any                   the integral above; ``"expectation"`` is
+                                        another name for it
 ``"symbolic"``    whole; fractional     SymPy; for a fractional order, only where it
                   for some priors       finds a closed form, as for the gamma prior
 ``"bell"``        whole                 Bell polynomials of the cumulants

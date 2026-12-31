@@ -46,8 +46,9 @@ error.
 
 When it is used
 ---------------
-``method="auto"`` prefers this route for **numeric evaluation**, whenever the
-prior supplies a density (which is always, since :class:`MGFPrior` refuses
+``method="auto"`` prefers this route for **numeric evaluation** where the prior
+declares no closed form for the derivative, and for every incomplete MGF. It needs
+a density (which is always there, since :class:`MGFPrior` refuses
 to construct without one in both its symbolic and its backend mode. An explicit
 ``method=`` is never diverted.
 

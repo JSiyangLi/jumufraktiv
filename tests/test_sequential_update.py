@@ -32,6 +32,14 @@ from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.symbols import param, t, theta, u
 
 
+@pytest.fixture(params=["closed form", "quadrature"])
+def gamma_prior(request, gamma_prior):
+    """The canonical prior on each of the two routes that `auto` takes."""
+    if request.param == "quadrature":
+        gamma_prior.log_mgf_derivative = None
+    return gamma_prior
+
+
 def _evidence(posterior):
     """The log evidence, checked finite.
 
