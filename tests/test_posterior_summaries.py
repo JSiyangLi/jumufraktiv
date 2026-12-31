@@ -295,6 +295,28 @@ def test_central_moments_with_a_power_law_tail(alpha, order, declared):
     assert post.post_central_moment(order, log=False) == pytest.approx(exact, rel=1e-8)
 
 
+def test_central_moments_carried_by_a_negligible_probability():
+    """``theta`` near 1e30 has probability 1e-75 and most of the fourth moment."""
+    prior = MGFPrior.from_registry("pareto", params={"alpha": 2.5, "xi": 1.0})
+    post = MGFDerivative(prior, data=[0], scale=1e-30)
+    with mp.workdps(60):
+        rate = mp.mpf(1e-30)
+        raw = [
+            rate ** (mp.mpf(2.5) - k) * mp.gammainc(k - mp.mpf(2.5), rate)
+            for k in range(5)
+        ]
+        mean = raw[1] / raw[0]
+        exact = [
+            sum(mp.binomial(k, j) * raw[j] * (-mean) ** (k - j) for j in range(k + 1))
+            / raw[0]
+            for k in (2, 3, 4)
+        ]
+    moments = post.post_central_moment([2, 3, 4], log=False)
+    np.testing.assert_allclose(
+        [moments[k] for k in (2, 3, 4)], [float(x) for x in exact], rtol=1e-11
+    )
+
+
 def test_a_central_moment_that_diverges_is_refused():
     """A half-Cauchy prior with ``b = 0``, whose tail index is not declared."""
     prior = MGFPrior(

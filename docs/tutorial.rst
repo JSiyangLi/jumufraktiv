@@ -287,6 +287,9 @@ You can name a method:
 compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 ``"bell"`` or ``"jax"``.
 
+The ``"lognormal"`` and ``"weibull"`` priors have no closed form of the MGF to
+differentiate, so ``"auto"`` and ``"numeric"`` are the methods that serve them.
+
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a
 method can tell that its result is wrong, it raises an error that names

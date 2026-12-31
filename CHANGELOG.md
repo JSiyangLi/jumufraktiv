@@ -28,6 +28,9 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **Two built-in priors without a closed-form MGF, `"lognormal"` and `"weibull"`.** The package
+  integrates their density for every result. Their docstrings give the hyperparameters for a mean of
+  one.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -364,6 +367,9 @@ quadrature.
   Poisson counts [1, 2, 3]: evidence `-inf` before, -4.738756 after.
 - **`method="auto"` missed the mass near zero of a Gamma prior with a small shape.** Gamma(0.001, 0.001) with one count
   of 0: evidence -3.630339 before, -0.006909 after.
+- **Central moments ignored a tail of very small probability that carries a high moment.** Pareto
+  with `alpha = 2.5`, `xi = 1`, a Poisson count of 0 and `scale=1e-30`: the fourth central moment was
+  2.4% off and now agrees with the closed form.
 - **`method="auto"` depended on the unit of `theta`.** Pareto with `alpha = 2.5`, `xi = 1e12`, order 1
   at `t = -1e-12`: -9.787770 before, 26.479703 after.
 - **`method="auto"` could miss the jump of the broken power law.** Slopes 1.3 and 2.7, `g1 = 0.5`,

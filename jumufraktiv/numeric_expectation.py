@@ -910,10 +910,10 @@ def _add_tails(pieces, peak, height, ends, beyond, tol, describe, largest):
     if diverges.size:
         where = "0" if side[diverges[0]] == 0 else "infinity"
         raise ValueError(
-            f"D^a M(t) does not exist for "
-            f"{describe(pieces.element[rows[diverges[0]]])}: the integrand "
-            f"theta^a exp(t theta) p(theta) does not decay as theta goes to "
-            f"{where}, so the integral diverges."
+            f"D^a M(t) for {describe(pieces.element[rows[diverges[0]]])} cannot be "
+            f"integrated: the integrand theta^a exp(t theta) p(theta) does not "
+            f"decay as theta goes to {where} within the range of float64. Either "
+            f"D^a M(t) does not exist, or its mass lies beyond that range."
         )
 
     mass = _exponential_mass(rate, remaining)
@@ -1101,7 +1101,9 @@ class _Subdivision:
 
     def errors(self):
         """Return the estimated error of each panel, shape (n,)."""
-        return _ERROR_SAFETY * np.abs(self.whole - self.integrals())
+        # A panel that overflowed gives nan, which `_integrate` refuses.
+        with np.errstate(invalid="ignore"):
+            return _ERROR_SAFETY * np.abs(self.whole - self.integrals())
 
     def refine(self, chosen):
         """Replace the chosen panels, a mask of shape (n,), by their halves."""
