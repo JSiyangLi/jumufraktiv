@@ -7,6 +7,7 @@ import math
 
 import jax
 import jax.numpy as jnp
+import mpmath as mp
 import numpy as np
 import pytest
 from jax.test_util import check_grads
@@ -15,6 +16,7 @@ from scipy.special import gammaln
 
 from jumufraktiv import MGFDerivative, MGFPrior
 from jumufraktiv.MGFdictionary.inverseGaussianMGF import (
+    _log_bessel_ratio_expansion,
     inverse_gaussian_cgf,
     inverse_gaussian_log_mgf_derivative,
     inverse_gaussian_logimgf,
@@ -29,7 +31,7 @@ def _prior():
     return MGFPrior.from_registry("inverse gaussian", {"mu": MU, "lam": LAM})
 
 
-@pytest.mark.parametrize("order", [1, 2, 7, 60, 300])
+@pytest.mark.parametrize("order", [1, 2, 7, 60, 300, 100_000])
 def test_whole_orders_match_the_finite_sum(order):
     """The n-th moment of IG(m, lam), Tweedie's sum of n terms.
 
@@ -54,6 +56,34 @@ def test_whole_orders_match_the_finite_sum(order):
     got = inverse_gaussian_log_mgf_derivative(order, t_value, MU, LAM)
 
     np.testing.assert_allclose(got, expected, rtol=1e-13, atol=1e-12)
+
+
+@pytest.mark.parametrize("order", [63.7, 64.0, 191.0, 1000.3])
+def test_large_orders_match_the_bessel_function(order):
+    """Either side of order 64, where the expansion replaces the recurrence."""
+    for t_value in (0.9, -1.0, -1e4, -1e9):
+        with mp.workdps(50):
+            root = mp.sqrt(1 - 2 * mp.mpf(MU) ** 2 * mp.mpf(t_value) / LAM)
+            z = LAM * root / MU
+            expected = (
+                mp.mpf(LAM) / MU * (1 - root)
+                + order * mp.log(MU / root)
+                + mp.log(mp.besselk(mp.mpf(order) - 0.5, z))
+                - mp.log(mp.besselk(0.5, z))
+            )
+
+        got = inverse_gaussian_log_mgf_derivative(order, t_value, MU, LAM)
+
+        assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-12)
+
+
+def test_the_expansion_for_large_orders_keeps_every_digit():
+    """At its first order, where the terms left out are largest."""
+    for z in (1e-6, 10.0, 60.0, 1e3, 1e9):
+        with mp.workdps(50):
+            exact = mp.log(mp.besselk(63.5, z) / mp.besselk(0.5, z))
+        got = _log_bessel_ratio_expansion(np.array([64.0]), np.array([z]))[0]
+        assert got == pytest.approx(float(exact), rel=1e-15, abs=5e-15)
 
 
 def test_all_four_arguments_broadcast():
