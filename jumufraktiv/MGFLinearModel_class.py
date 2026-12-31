@@ -41,10 +41,14 @@ A fractional order on an observation involving two or more latent parameters
 :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
 """
 
+import itertools
 import math
 import warnings
 from collections.abc import Iterable, Sequence
-from typing import Any
+from dataclasses import dataclass
+from decimal import Decimal
+from functools import cached_property
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -81,6 +85,84 @@ MAX_COEFFICIENTS = 10_000_000
 #: The same for an expansion in one latent parameter, in updates. Past it one
 #: quadrature is faster.
 MAX_WORK_ALONE = 1_000_000
+
+
+@dataclass(frozen=True)
+class Cluster:
+    r"""Latent parameters that are integrated together, and the result.
+
+    Two latent parameters are in the same cluster when the parameter of an
+    observation with a non-zero derivative order involves both, directly or
+    through a chain of such observations. Read clusters from
+    :attr:`MGFLinearModel.clusters <jumufraktiv.MGFLinearModel.clusters>`.
+
+    Parameters
+    ----------
+    columns : tuple of int
+        The latent parameters, as columns of ``design``. Every latent parameter
+        is in one cluster, and one that no observation involves is a cluster
+        without rows.
+    rows : tuple of int
+        The observations whose parameter involves any of ``columns``. An
+        observation of order zero, such as a Poisson count of zero, couples
+        nothing, so it is in the rows of every cluster it involves. An
+        observation without a latent parameter is in no cluster.
+    method : str
+        How the integral over ``columns`` was computed.
+
+        - ``"derivative"``: one derivative of the MGF of one latent parameter,
+          from the backend that ``method`` of the model selects.
+        - ``"expansion"``: a sum of products of such derivatives, one term for
+          each coefficient of the polynomial :math:`\prod_j \beta_j^{a_j}` over
+          the observations whose parameter has several terms.
+        - ``"quadrature"``: one integral over the density of one latent
+          parameter, because a fractional order meets an offset or because the
+          expansion costs more.
+    coefficients, updates : int or float
+        Size of that expansion: the number of entries of the array that holds
+        its coefficients, zeros included, and an upper bound on the number of
+        floating-point updates that compute them. A model is refused where
+        they exceed ``MAX_COEFFICIENTS`` or ``MAX_WORK`` of
+        ``jumufraktiv.MGFLinearModel_class`` and one quadrature cannot replace
+        the expansion. They are 1 and 0 for ``"derivative"``. For
+        ``"quadrature"`` they describe the expansion that was not made, and are
+        infinite where a fractional order leaves no finite one.
+    log_contribution : float
+        Logarithm of the marginal likelihood of ``rows``,
+
+        .. math::
+
+           \log \mathbb{E}\Big[\prod_{j \in \mathrm{rows}}
+           c_j\, \beta_j^{a_j} e^{-b_j \beta_j}\Big].
+
+        An observation in the rows of several clusters has order zero. Each of
+        them then holds only the factor :math:`e^{-b_j R_{ji} \Theta_i}` of its
+        own latent parameters, and :math:`c_j e^{-b_j d_j}` is part of
+        :attr:`MGFLinearModel.log_constant
+        <jumufraktiv.MGFLinearModel.log_constant>`.
+    """
+
+    columns: tuple[int, ...]
+    rows: tuple[int, ...]
+    method: str
+    coefficients: float
+    updates: float
+    log_contribution: float
+
+
+class _Plan(NamedTuple):
+    """How one cluster is computed.
+
+    `rows` are its rows in `_several`, and `expansion` is the polynomial that
+    `_expansion` returns for them, or None where the cluster is integrated.
+    """
+
+    columns: np.ndarray
+    rows: np.ndarray
+    method: str
+    coefficients: float
+    updates: float
+    expansion: np.ndarray | None
 
 
 class MGFLinearModel:
@@ -172,6 +254,20 @@ class MGFLinearModel:
     >>> # Here it is Gamma(2 + 4, 3 + 3).
     >>> print(f"{model.posterior(0).post_raw_moment(1, log=False):.6f}")
     1.000000
+
+    >>> # The parts of the evidence. The third count ties the first two latent
+    >>> # parameters together, so they form one cluster.
+    >>> model = MGFLinearModel(
+    ...     prior, data=[1, 0, 2, 4],
+    ...     design=[[1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1]],
+    ... )
+    >>> for c in model.clusters:
+    ...     print(c.columns, c.rows, c.method, f"{c.log_contribution:.6f}")
+    (0, 1) (0, 1, 2) expansion -3.470419
+    (2,) (3,) derivative -4.511104
+    >>> parts = sum(c.log_contribution for c in model.clusters)
+    >>> print(f"{model.log_constant + parts - model.evidence():.6f}")
+    0.000000
     """
 
     def __init__(
@@ -215,7 +311,7 @@ class MGFLinearModel:
         stats = each_func(data, **self._known)
         self._a = np.asarray(stats["a"], dtype=float)
         self._b = np.asarray(stats["b"], dtype=float)
-        self._log_c = float(np.sum(stats["log_c"]))
+        self._log_c = np.asarray(stats["log_c"], dtype=float)
         self._data = np.array(data).ravel()
         m = self._a.size
 
@@ -244,7 +340,8 @@ class MGFLinearModel:
 
         # Evaluated here, as `MGFDerivative` does, so that a model which
         # cannot be computed says so where it is built.
-        self._log_evidence = self._log_expectation()
+        self._log_factors = self._log_cluster_factors()
+        self._log_evidence = self._log_total(self._log_factors)
 
     # ========================================================
     # STRUCTURE
@@ -253,7 +350,7 @@ class MGFLinearModel:
         """Sort the observations by how their parameter depends on `Theta`.
 
         Sets `_orders` and `_points`, the order and evaluation point each
-        latent parameter's derivative starts from; `_log_constant`, the factor
+        latent parameter's derivative starts from; `_log_free`, the factor
         free of `Theta`; and `_several`, the rows whose parameter has several
         terms.
         """
@@ -271,66 +368,67 @@ class MGFLinearModel:
 
         # Σ_j b_j β_j = bᵀd + (Rᵀb)ᵀ Θ, for every row and every R.
         self._points = -(design.T @ b)
-        log_constant = self._log_c - float(b @ d)
+        log_free = float(np.sum(self._log_c)) - float(b @ d)
 
         # β_j = d_j: a constant.
         constant = n_latent == 0
-        log_constant += float(a[constant] @ np.log(d[constant]))
+        log_free += float(a[constant] @ np.log(d[constant]))
 
         # β_j = R_ji Θ_i: contributes a_j to the order of parameter i.
         single = (n_terms == 1) & ~constant
         rows, columns = np.nonzero(involved & single[:, None])
         self._orders = np.bincount(columns, a[rows], minlength=design.shape[1])
-        log_constant += float(a[rows] @ np.log(design[rows, columns]))
-        self._log_constant = log_constant
+        log_free += float(a[rows] @ np.log(design[rows, columns]))
+        self._log_free = log_free
 
         # Several terms, raised to a positive power. A zero power contributes
         # nothing beyond the exponential, so such a row couples nothing.
         self._several = np.flatnonzero((n_terms > 1) & (a >= int_tol))
 
     def _expand(self, int_tol: float) -> None:
-        """Expand the powers of the rows in `_several`, or leave them to quadrature.
+        """Choose how each cluster is computed, and expand the powers in it.
 
-        Sets `_expansions`, one polynomial per set of columns that those rows
-        couple, which is 1 for a column in none of them; `_column` and `_power`,
-        the column and exponent of each monomial along every axis, end to end,
-        with `_ends`; and `_integrals`, each column that is integrated and its
-        rows.
+        Sets `_plan`, one `_Plan` for each cluster; and `_column` and `_power`,
+        the column and exponent of each monomial along every axis of the
+        expansions, end to end, with `_ends`.
         """
         whole = np.abs(self._a - np.round(self._a)) < int_tol
-        self._expansions: list[np.ndarray] = []
-        self._integrals: list[tuple[int, np.ndarray]] = []
+        self._plan: list[_Plan] = []
         axes: list[tuple[int, int]] = []
         blocked: list[int] = []
         for columns in _connected(self.design[self._several] > 0.0):
             rows = self._rows_touching(self._several, columns)
             fractional = rows[~whole[rows]]
-            coefficients, updates = self._expansion_size(columns, rows)
             alone = len(columns) == 1
-            # Without a closed form, one quadrature with the powers inside costs
-            # less than the derivatives of a long expansion.
-            prior, order = self.priors[columns[0]], self._orders[columns[0]]
-            shortcut = (
-                prior.integer_derivative_shortcut
-                if abs(order - round(order)) < int_tol
-                else prior.fractional_derivative_shortcut
-            )
-            closed = self.method != "auto" or shortcut is not None
             if fractional.size and not alone:
                 blocked.extend(fractional)
-            elif alone and (fractional.size or updates > MAX_WORK_ALONE * closed):
-                self._integrals.append((int(columns[0]), rows))
+                continue
+            coefficients, updates = (
+                (math.inf, math.inf)
+                if fractional.size
+                else self._expansion_size(columns, rows)
+            )
+            if alone and updates > self._limit_alone(columns[0], int_tol):
+                method, expansion = "quadrature", None
             elif coefficients > MAX_COEFFICIENTS or updates > MAX_WORK:
                 raise ValueError(
-                    f"expanding the {len(rows)} observations that couple "
-                    f"latent parameters {_listed(columns)} is too large a "
-                    f"calculation. Its size grows as the product, over those "
-                    f"parameters, of the total derivative order involving each."
+                    f"expanding the {len(rows)} observation(s) that couple the "
+                    f"{len(columns)} latent parameters {_listed(columns)} is too "
+                    f"large a calculation. It needs an array of "
+                    f"{_rounded(coefficients)} coefficients and up to "
+                    f"{_rounded(updates)} updates, and the limits are "
+                    f"{_rounded(MAX_COEFFICIENTS)} and {_rounded(MAX_WORK)}. "
+                    f"The size of the array is the product, over those "
+                    f"parameters, of one plus the total derivative order "
+                    f"involving each."
                 )
             else:
+                method = "expansion" if rows.size else "derivative"
                 expansion = self._expansion(columns, rows)
-                self._expansions.append(expansion)
                 axes.extend(zip(columns, expansion.shape, strict=True))
+            self._plan.append(
+                _Plan(columns, rows, method, coefficients, updates, expansion)
+            )
         if blocked:
             raise NotImplementedError(
                 f"observation(s) {_listed(sorted(blocked))} have a fractional "
@@ -345,6 +443,20 @@ class MGFLinearModel:
             self._ends - sizes, sizes
         )
 
+    def _limit_alone(self, column: int, int_tol: float) -> int:
+        """Updates past which one quadrature replaces the expansion of `column`.
+
+        Under `auto`, a derivative without a closed form is a quadrature itself.
+        One quadrature with the powers inside costs less than several of them.
+        """
+        prior, order = self.priors[column], self._orders[column]
+        shortcut = (
+            prior.integer_derivative_shortcut
+            if abs(order - round(order)) < int_tol
+            else prior.fractional_derivative_shortcut
+        )
+        return MAX_WORK_ALONE if self.method != "auto" or shortcut is not None else 0
+
     # ========================================================
     # THE EXPECTATION EVERYTHING COMES FROM
     # ========================================================
@@ -354,6 +466,15 @@ class MGFLinearModel:
         The evidence is the value at `q = r = 0`, and every joint posterior
         moment or MGF is a ratio of two such values. `q` and `r` broadcast to
         shape (n,).
+        """
+        return self._log_total(self._log_cluster_factors(q, r))
+
+    def _log_cluster_factors(
+        self, q: ArrayLike = 0.0, r: ArrayLike = 0.0
+    ) -> list[float]:
+        """The log of the factor of each cluster in that expectation.
+
+        Factors free of `Θ` are left out: they are in `_log_free`.
         """
         orders = self._orders + q
         points = self._points + r
@@ -366,34 +487,43 @@ class MGFLinearModel:
                 f"{_listed(-self._orders[columns])}"
             )
 
-        total = self._log_constant + sum(
-            self._log_integral(column, orders[column], points[column], rows)
-            for column, rows in self._integrals
-        )
         # One batch for every derivative the expansions need.
         column = self._column
         batch = self._log_derivatives(
             column, orders[column] + self._power, points[column]
         )
         pieces = iter(np.split(batch, self._ends[:-1]))
-        for log_terms in self._expansions:
+        factors = []
+        for plan in self._plan:
+            log_terms = plan.expansion
+            if log_terms is None:
+                i = plan.columns[0]
+                factors.append(self._log_integral(i, orders[i], points[i], plan.rows))
+                continue
             for values in np.ix_(*(next(pieces) for _ in log_terms.shape)):
                 log_terms = log_terms + values
-            total += float(np.logaddexp.reduce(log_terms, axis=None))
+            factors.append(float(np.logaddexp.reduce(log_terms, axis=None)))
+        return factors
+
+    def _log_total(self, factors: list[float]) -> float:
+        """The log of the product of `factors` and the factor free of `Theta`."""
+        integrated = [plan.expansion is None for plan in self._plan]
+        total = self._log_free + sum(itertools.compress(factors, integrated))
+        for factor, skip in zip(factors, integrated, strict=True):
+            total += 0.0 if skip else factor
         return total
 
     def _rows_touching(self, rows: np.ndarray, columns: np.ndarray) -> np.ndarray:
         """The subset of `rows` whose parameter involves any of `columns`."""
         return rows[(self.design[np.ix_(rows, columns)] > 0.0).any(axis=1)]
 
-    def _expansion_size(
-        self, columns: np.ndarray, rows: np.ndarray
-    ) -> tuple[float, float]:
+    def _expansion_size(self, columns: np.ndarray, rows: np.ndarray) -> tuple[int, int]:
         """How many coefficients `_expansion` returns, and updates it makes."""
         powers = np.round(self._a[rows])
         involved = self.design[np.ix_(rows, columns)] > 0.0
-        coefficients = float(np.prod(powers @ involved + 1.0))
-        return coefficients, coefficients * float(powers @ (involved.sum(axis=1) + 1.0))
+        # Python integers, because the product can pass the largest float64.
+        coefficients = math.prod(int(total) + 1 for total in powers @ involved)
+        return coefficients, coefficients * int(powers @ (involved.sum(axis=1) + 1.0))
 
     def _expansion(self, columns: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """Log-coefficients of `Π_j β_j^{a_j}` over `rows`, in `columns`.
@@ -501,6 +631,77 @@ class MGFLinearModel:
         -3.591968
         """
         return self._log_evidence if self.log else _exp(self._log_evidence)
+
+    @property
+    def clusters(self) -> tuple[Cluster, ...]:
+        """The parts of the evidence, one for each cluster of latent parameters.
+
+        A cluster is a group of latent parameters that share observations of
+        non-zero order and are therefore integrated together. The clusters are
+        ordered by their lowest column, and each is a
+        :class:`~jumufraktiv.MGFLinearModel_class.Cluster`. The logarithm of the
+        evidence is :attr:`log_constant` plus the sum of their
+        ``log_contribution``, up to rounding.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> model = MGFLinearModel(
+        ...     prior, data=[1, 0, 2, 4],
+        ...     design=[[1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1]],
+        ... )
+        >>> table = pd.DataFrame(model.clusters)
+        >>> print(table[["columns", "method", "coefficients", "updates"]])
+          columns      method  coefficients  updates
+        0  (0, 1)   expansion             9       54
+        1    (2,)  derivative             1        0
+        """
+        return self._parts[0]
+
+    @property
+    def log_constant(self) -> float:
+        r"""The part of the log evidence that belongs to no cluster.
+
+        It is the sum of two parts, and 0 when both are empty:
+
+        - the log-likelihood of each observation without a latent parameter,
+          :math:`\log c_j + a_j \log d_j - b_j d_j`
+        - :math:`\log c_j - b_j d_j` for each observation of order zero whose
+          latent parameters are in several clusters. The rest of its likelihood
+          is a product of one exponential for each latent parameter, which the
+          clusters hold.
+        """
+        return self._parts[1]
+
+    @cached_property
+    def _parts(self) -> tuple[tuple[Cluster, ...], float]:
+        """`clusters` and `log_constant`."""
+        a, b, d, design = self._a, self._b, self.offset, self.design
+        involved = design > 0.0
+        # The factor of each observation that is free of Theta, as in `_classify`.
+        log_free = self._log_c - b * d
+        one_term = involved.sum(axis=1) + (d > 0.0) == 1
+        term = (d + design.sum(axis=1))[one_term]
+        log_free[one_term] += a[one_term] * np.log(term)
+
+        members = [involved[:, plan.columns].any(axis=1) for plan in self._plan]
+        # Only an observation of order zero can involve several clusters.
+        in_one = np.sum(members, axis=0) == 1
+        clusters = []
+        for plan, member, factor in zip(
+            self._plan, members, self._log_factors, strict=True
+        ):
+            clusters.append(
+                Cluster(
+                    columns=tuple(plan.columns.tolist()),
+                    rows=tuple(np.flatnonzero(member).tolist()),
+                    method=plan.method,
+                    coefficients=plan.coefficients,
+                    updates=plan.updates,
+                    log_contribution=float(factor + log_free[member & in_one].sum()),
+                )
+            )
+        return tuple(clusters), float(log_free[~in_one].sum())
 
     def post_raw_moment(self, q: ArrayLike, log: bool = True) -> float:
         r"""Compute the joint posterior moment :math:`E[\prod_i \Theta_i^{q_i} \mid y]`.
@@ -798,6 +999,11 @@ def _listed(values: Iterable[Any]) -> str:
     """Format the first five of `values` for an error message."""
     values = [f"{v:g}" if isinstance(v, float) else str(v) for v in values]
     return ", ".join(values[:5]) + (", ..." if len(values) > 5 else "")
+
+
+def _rounded(count: int) -> str:
+    """Format a count to four digits, however large it is."""
+    return f"{Decimal(count):.4g}"
 
 
 def _exp(value: float) -> float:
