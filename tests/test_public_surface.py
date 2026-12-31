@@ -579,6 +579,7 @@ def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
             {"gamma1": 0.9, "gamma2": 2.4, "g1": 0.3, "g2": 1.6},
             [0.3, 1.6],
         ),
+        ("truncated normal", {"mu": -0.4, "sigma": 1.3, "lower": 0.6}, [0.6]),
     ],
 )
 def test_the_symbolic_density_has_the_support_of_the_numeric_one(name, params, edges):

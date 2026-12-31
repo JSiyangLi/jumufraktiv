@@ -349,6 +349,10 @@ A specification must hold a numeric density. Every other form is optional:
 | `imgf`, `logimgf`, `imgf_jax`, `logimgf_jax`, `imgf_sym` | the CDF refuses explicit differentiating methods and a symbolic `u` |
 | `log_mgf_derivative`, `log_mgf_integer_derivative` | the derivative is integrated |
 
+The truncated normal prior supplies the numeric CGF and no form to differentiate. SymPy
+writes that MGF with `erfc`, whose derivatives cancel, and `scipy` can then return a wrong
+number without an error.
+
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
 vouch for the normalisation, the support and the MGF. Those are checked on a prior built by
@@ -357,12 +361,12 @@ hand. Do not infer it from the presence of a form.
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
 
-| Field | Meaning | gamma | pareto | uniform | heaviside | broken power law |
-|---|---|---|---|---|---|---|
-| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | `alpha` | ∞ | 0 | `gamma2` |
-| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | 0 | ∞ | 0 | 0 |
-| `support` | smallest interval outside which the density is 0 | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) |
-| `breakpoints` | jumps, kinks and mode separators inside the support | | | | | (`g2`,) |
+| Field | Meaning | gamma | pareto | uniform | heaviside | broken power law | truncated normal |
+|---|---|---|---|---|---|---|---|
+| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | `alpha` | ∞ | 0 | `gamma2` | ∞ |
+| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | 0 | ∞ | 0 | 0 | ∞ |
+| `support` | smallest interval outside which the density is 0 | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) | (`lower`, ∞) |
+| `breakpoints` | jumps, kinks and mode separators inside the support | | | | | (`g2`,) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.
@@ -514,7 +518,7 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | the default route | `test_analytic_route`, `test_closed_form_derivatives`, `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
-| priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
+| priors | `test_prior_functions`, `test_broken_power_law`, `test_truncated_normal_prior`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
 | the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
 | shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `prior_references/` (one module per registry prior) |

@@ -48,7 +48,7 @@ The main classes, with a tutorial that uses each:
       :link: api/priors
       :link-type: doc
 
-      The six registered prior modules in ``jumufraktiv.MGFdictionary`` and
+      The registered prior modules in ``jumufraktiv.MGFdictionary`` and
       links for custom priors.
 
    .. grid-item-card:: Backends and utilities

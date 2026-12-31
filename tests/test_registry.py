@@ -60,6 +60,7 @@ class TestRegistry:
             "heaviside",
             "inverse gaussian",
             "pareto",
+            "truncated normal",
             "uniform",
         }
 

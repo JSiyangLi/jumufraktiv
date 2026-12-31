@@ -28,6 +28,9 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **A built-in prior `"truncated normal"`**, a normal density restricted to `theta > lower`, for a
+  positive parameter. `lower` is 0 by default, and `mu = 0` then gives the half-normal distribution.
+  The docstring gives the hyperparameters for a mean of one.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
