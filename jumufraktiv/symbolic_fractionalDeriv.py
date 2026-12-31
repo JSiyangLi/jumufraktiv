@@ -21,7 +21,7 @@ import concurrent.futures
 
 import sympy as sp
 
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.symbolic_cache import cached_diff
 
 
@@ -129,13 +129,11 @@ def fractionalDeriv_symbolic(
     # Get symbolic MGF expression from the prior object
     if complete:
         if not hasattr(prior, "mgf_sym") or prior.mgf_sym is None:
-            raise ValueError("Prior does not provide a symbolic MGF (mgf_sym).")
+            raise ValueError(missing_formula(prior, "symbolic MGF"))
         expr = prior.mgf_sym
     else:
         if not hasattr(prior, "imgf_sym") or prior.imgf_sym is None:
-            raise ValueError(
-                "Prior does not provide a symbolic incomplete MGF (imgf_sym)."
-            )
+            raise ValueError(missing_formula(prior, "symbolic incomplete MGF"))
         expr = prior.imgf_sym
 
     # If it's a callable, call it to get the expression

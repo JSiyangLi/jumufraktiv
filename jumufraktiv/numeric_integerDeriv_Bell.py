@@ -19,7 +19,7 @@ from jax import grad
 from jax.experimental import jet
 
 from jumufraktiv.logsum import logminus
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.numeric_symbolic_decision import suggest_symbolic
 from jumufraktiv.symbolic_cache import (
     cached_diff,
@@ -405,7 +405,7 @@ def integerDeriv_numeric_bell(
     if complete:
         cgf_expr = prior.cgf_sym
         if cgf_expr is None:
-            raise ValueError("Prior does not provide a symbolic CGF (cgf_sym).")
+            raise ValueError(missing_formula(prior, "symbolic CGF"))
         if callable(cgf_expr):
             cgf_expr = cgf_expr()
         if not isinstance(cgf_expr, sp.Expr):
@@ -422,7 +422,7 @@ def integerDeriv_numeric_bell(
             def cgf_func(t_val, u_val):
                 return jnp.log(prior.imgf_jax(t_val, u_val))
         else:
-            raise ValueError("Prior does not provide imgf_jax or logimgf_jax for iMGF.")
+            raise ValueError(missing_formula(prior, "JAX incomplete MGF"))
 
     # ---- Handle order 0 ----
     if order == 0:

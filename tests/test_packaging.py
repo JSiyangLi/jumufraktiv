@@ -53,6 +53,8 @@ SDIST_TEST_HARNESS = [
     "tests/conftest.py",
     "tests/canonical.py",
     "tests/likelihood_reference.py",
+    "tests/prior_references/__init__.py",
+    "tests/prior_references/gamma.py",
 ]
 
 

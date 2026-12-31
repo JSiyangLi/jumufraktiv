@@ -13,7 +13,7 @@ by the caller (for example, by substituting values for ``t`` and calling
 import numpy as np
 import sympy as sp
 
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.symbolic_cache import cached_diff
 from jumufraktiv.symbols import t  # only t is needed for differentiation
 
@@ -119,8 +119,8 @@ def integerDeriv_symbolic(
     Raises
     ------
     ValueError
-        If ``order`` is negative, or if ``complete=False`` and ``imgf_sym`` is
-        missing.
+        If ``order`` is negative, or if the prior does not provide the chosen
+        expression.
     RuntimeError
         If no ``t`` symbol is found in the chosen expression.
     NotImplementedError
@@ -134,13 +134,11 @@ def integerDeriv_symbolic(
     if complete:
         expr = getattr(prior, "mgf_sym", None)
         if expr is None:
-            raise ValueError("Prior does not provide a symbolic MGF (mgf_sym).")
+            raise ValueError(missing_formula(prior, "symbolic MGF"))
     else:
         expr = getattr(prior, "imgf_sym", None)
         if expr is None:
-            raise ValueError(
-                "Prior does not provide a symbolic incomplete MGF (imgf_sym)."
-            )
+            raise ValueError(missing_formula(prior, "symbolic incomplete MGF"))
 
     if t not in expr.free_symbols:
         raise RuntimeError("Symbol 't' not found in the chosen expression.")

@@ -10,7 +10,7 @@ parameter and still agree.
 """
 
 import numpy as np
-from canonical import ALPHA, BETA
+from prior_references import PRIOR_REFERENCES
 from scipy import stats
 from scipy.special import logsumexp
 
@@ -106,44 +106,8 @@ KNOWN = {name: ref.get("known", {}) for name, ref in REFERENCES.items()}
 KNOWN_VECTORS = {name: ref.get("vectors", {}) for name, ref in REFERENCES.items()}
 
 #: Prior parameters, log density, and the range of ``log(theta)`` that holds the
-#: posterior mass. The Gamma range leaves out less than 1e-26 of the mass.
-PRIORS = {
-    "gamma": dict(
-        params={"alpha": ALPHA, "beta": BETA},
-        logpdf=lambda th: stats.gamma.logpdf(th, a=ALPHA, scale=1.0 / BETA),
-        log_support=(-30.0, 6.0),
-    ),
-    "inverse gaussian": dict(
-        params={"mu": 1.25, "lam": 4.0},
-        logpdf=lambda th: stats.invgauss.logpdf(th, mu=1.25 / 4.0, scale=4.0),
-        log_support=(-5.0, 6.0),
-    ),
-    "uniform": dict(
-        params={"a": 0.5, "b": 2.0},
-        logpdf=lambda th: np.full_like(th, -np.log(1.5)),
-        log_support=(np.log(0.5), np.log(2.0)),
-    ),
-    "pareto": dict(
-        params={"alpha": 2.5, "xi": 0.8},
-        logpdf=lambda th: stats.pareto.logpdf(th, b=2.5, scale=0.8),
-        log_support=(np.log(0.8), 6.0),
-    ),
-    "heaviside": dict(
-        params={"k": 0.5},
-        logpdf=np.zeros_like,
-        log_support=(np.log(0.5), 6.0),
-    ),
-    "broken power law": dict(
-        params={"gamma1": 0.7, "gamma2": 2.2, "g1": 0.4, "g2": 1.5},
-        logpdf=lambda th: np.where(
-            th < 1.5,
-            np.log(0.7 / 0.4) - 1.7 * np.log(th / 0.4),
-            np.log(2.2 / 1.5) - 0.7 * np.log(1.5 / 0.4) - 3.2 * np.log(th / 1.5),
-        ),
-        # The jump at g2 falls on the 8th of the 41 panel edges.
-        log_support=(np.log(0.4), np.log(0.4) + 5.0 * np.log(1.5 / 0.4)),
-    ),
-}
+#: posterior mass.
+PRIORS = {name: each.marginal for name, each in PRIOR_REFERENCES.items()}
 
 
 def log_marginal(prior, likelihood, data):

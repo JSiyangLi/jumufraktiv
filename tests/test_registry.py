@@ -26,7 +26,7 @@ class TestRegistry:
         spec = factory({"alpha": ALPHA, "beta": BETA})
 
         assert callable(factory)
-        assert {"mgf", "cgf"} <= set(spec)
+        assert {"mgf", "cgf", "pdf_func", "logpdf_func"} <= set(spec)
 
     def test_unknown_prior_raises_keyerror(self):
         with pytest.raises(KeyError, match="not found"):
@@ -87,20 +87,21 @@ class TestRegistry:
         assert "brokenMGF" in message
         assert "failed to import" in message
 
-    @pytest.mark.parametrize("missing", ["mgf", "cgf"])
-    def test_make_prior_spec_requires_mgf_and_cgf(self, missing):
-        fields = {"mgf": lambda x: x, "cgf": lambda x: x}
-        del fields[missing]
+    def test_make_prior_spec_requires_a_density(self):
+        """The default route integrates it, and the MGF follows from it."""
+        with pytest.raises(ValueError, match="logpdf_func or pdf_func"):
+            registry.make_prior_spec(mgf=lambda x: x, cgf=lambda x: x)
 
-        with pytest.raises(ValueError, match=missing):
-            registry.make_prior_spec(**fields)
+    @pytest.mark.parametrize("given", ["pdf_func", "logpdf_func"])
+    def test_make_prior_spec_accepts_a_density_alone(self, given):
+        assert set(registry.make_prior_spec(**{given: np.exp})) == {given}
 
     def test_register_prior_adds_to_the_registry(self):
         name = "_test_only_prior"
 
         @registry.register_prior(name)
         def _factory(params):
-            return registry.make_prior_spec(mgf=lambda x: 1.0, cgf=lambda x: 0.0)
+            return registry.make_prior_spec(pdf_func=lambda x: np.exp(-x))
 
         try:
             assert registry.get_prior(name) is _factory

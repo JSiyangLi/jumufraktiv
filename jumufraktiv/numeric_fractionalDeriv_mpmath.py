@@ -27,7 +27,7 @@ import sympy as sp
 from mpmath import exp, gamma, log, mp, mpf, pi, quad, tan
 
 from jumufraktiv.derivativeDispatch import mgfDerivative_integer
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.symbolic_cache import cached_diff, widen_floats
 from jumufraktiv.symbols import substitute_params
 from jumufraktiv.symbols import t as _t_sym
@@ -385,6 +385,14 @@ def fractionalDeriv_numeric_mpmath(
     if order <= 0:
         raise ValueError("Fractional order must be positive.")
 
+    symbolic_mgf = getattr(prior, "mgf_sym" if complete else "imgf_sym", None)
+    # `bell` needs the symbolic CGF, except for the incomplete MGF.
+    needs_symbolic = method == "symbolic" or (method == "bell" and complete)
+    if needs_symbolic and symbolic_mgf is None:
+        # Refused here, because the quadrature would report it as its own failure.
+        formula = "symbolic MGF" if complete else "symbolic incomplete MGF"
+        raise ValueError(missing_formula(prior, formula))
+
     # ---- If use_tan=True, delegate to vectorized tan version ----
     if use_tan:
         # The tan version already handles broadcasting and tuple-vectorisation.
@@ -400,7 +408,6 @@ def fractionalDeriv_numeric_mpmath(
             u=u,
         )
 
-    symbolic_mgf = getattr(prior, "mgf_sym" if complete else "imgf_sym", None)
     if method != "symbolic" and symbolic_mgf is not None:
         warnings.warn(
             f"integer_method='{method}' has no effect here: method='mpmath' "

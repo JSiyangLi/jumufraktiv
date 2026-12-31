@@ -8,6 +8,8 @@ lazily initialised on first use.
 
 import math
 
+import numpy as np
+
 #: Mapping from registered prior name to its factory callable.
 PRIOR_REGISTRY = {}
 _LOADED = False
@@ -182,19 +184,29 @@ def list_priors():
 def make_prior_spec(**kwargs):
     """Create a standard prior specification dictionary.
 
-    Validates that the required fields are present and returns the keyword
+    Validates that a numeric density is present and returns the keyword
     arguments as a dictionary. Prior factories use this helper to produce a
     consistent structure expected by :class:`~jumufraktiv.MGFPrior`.
 
     Parameters
     ----------
     **kwargs : dict
-        Must contain at least ``mgf`` and ``cgf`` callables. Typically also
-        includes ``mgf_sym``, ``pdf_sym``, ``mgf_jax``, ``cgf_jax``,
-        ``pdf_func``, ``logpdf_func``, ``imgf`` (for incomplete MGF), and
-        optional domain fields (``max_finite_moment``, ``mgf_finite_below``,
-        ``support``, ``breakpoints``, and ``log_mgf_derivative``). See
-        :class:`~jumufraktiv.MGFPrior` for details.
+        Must contain ``logpdf_func`` or ``pdf_func``, preferably the logarithm,
+        because a density underflows in its tails. The other is derived where it
+        is left out. Everything else is optional:
+
+        - The numeric ``mgf`` and ``cgf``, computed from the density where they
+          are left out, and their JAX forms ``mgf_jax`` and ``cgf_jax``.
+        - The expressions ``mgf_sym`` and ``pdf_sym``.
+        - The incomplete MGF: ``imgf``, ``logimgf``, ``imgf_jax``,
+          ``logimgf_jax`` and ``imgf_sym``.
+        - The domain fields ``max_finite_moment``, ``mgf_finite_below``,
+          ``support`` and ``breakpoints``, whose defaults claim that every
+          moment and the MGF at every ``t`` are finite.
+        - The closed form ``log_mgf_derivative``.
+
+        See :class:`~jumufraktiv.MGFPrior` for details. A backend that
+        differentiates a form the prior leaves out refuses it.
 
     Returns
     -------
@@ -204,33 +216,56 @@ def make_prior_spec(**kwargs):
     Raises
     ------
     ValueError
-        If ``mgf`` or ``cgf`` is missing.
+        If neither ``logpdf_func`` nor ``pdf_func`` is given.
 
     Notes
     -----
-    ``pdf_func`` and ``logpdf_func`` are called at every quadrature node. A
-    factory that takes them from ``scipy.stats`` should freeze the distribution
-    once and pass its methods, because constructing an ``rv_frozen`` instance
-    per call is substantially slower than evaluating it.
+    ``pdf_func`` and ``logpdf_func`` take arrays and are called at every
+    quadrature node. A factory that takes them from ``scipy.stats`` should freeze
+    the distribution once and pass its methods, because constructing an
+    ``rv_frozen`` instance per call is substantially slower than evaluating it.
 
     Examples
     --------
     >>> spec = make_prior_spec(
-    ...     mgf=lambda t: (1 - t)**(-2),
-    ...     cgf=lambda t: -2 * np.log(1 - t),
-    ...     params={'alpha': 2.0}
+    ...     logpdf_func=lambda x: np.log(x) - x,
+    ...     support=(0.0, np.inf),
+    ...     mgf_finite_below=1.0,
     ... )
     """
-    required_keys = ["mgf", "cgf"]
-
-    for k in required_keys:
-        if k not in kwargs:
-            raise ValueError(f"Missing required prior field: {k}")
-
+    if kwargs.get("logpdf_func") is None and kwargs.get("pdf_func") is None:
+        raise ValueError(
+            "Missing required prior field: logpdf_func or pdf_func. A prior "
+            "needs a numeric density."
+        )
     return kwargs
 
 
-def read_hyperparameters(prior_name, params, names, positive=True):
+def _as_floats(value):
+    """A number as a float, or a one-dimensional sequence as a tuple of floats.
+
+    Raises
+    ------
+    TypeError
+        If the value, or an element of it, is not a number.
+    ValueError
+        If a sequence is empty or not one-dimensional.
+    """
+    try:
+        ndim = np.ndim(value)
+    except ValueError:  # Rows of different lengths.
+        ndim = 2
+    if ndim > 1 or (ndim == 1 and len(value) == 0):
+        raise ValueError("a sequence must be one-dimensional and not empty")
+    try:
+        numbers = tuple(float(v) for v in (value if ndim else [value]))
+    except (OverflowError, TypeError, ValueError) as exc:
+        kind = type(value).__name__
+        raise TypeError(f"{kind} cannot be converted to a float") from exc
+    return numbers if ndim else numbers[0]
+
+
+def read_hyperparameters(prior_name, params, names, positive=True, sequences=()):
     """Check a prior's hyperparameters and return them as floats.
 
     Prior factories call this on the ``params`` dictionary they receive.
@@ -247,22 +282,34 @@ def read_hyperparameters(prior_name, params, names, positive=True):
     positive : bool, default True
         Whether every hyperparameter must be strictly positive. A prior with
         a different domain passes ``False`` and checks its own condition.
+    sequences : sequence of str, default ()
+        Those of ``names`` that hold a one-dimensional sequence of numbers,
+        such as the weights of a mixture. Every other one is a single number.
 
     Returns
     -------
-    list of float
-        The validated values, in the order of ``names``.
+    list of float or tuple of float
+        The validated values, in the order of ``names``. A hyperparameter
+        listed in ``sequences`` is a tuple of floats.
 
     Raises
     ------
     ValueError
         If a hyperparameter is missing, unknown, not finite, or not positive
-        where that is required. The message names it.
+        where that is required, or if a sequence is empty or not
+        one-dimensional. The message names it.
+    TypeError
+        If a number is given for a sequence or a sequence for a number, or if
+        a value is no number. The message names it.
 
     Examples
     --------
     >>> read_hyperparameters("gamma", {"beta": 3, "alpha": 2}, ("alpha", "beta"))
     [2.0, 3.0]
+    >>> read_hyperparameters(
+    ...     "mixture", {"weights": [1, 3]}, ("weights",), sequences=("weights",)
+    ... )
+    [(1.0, 3.0)]
     """
     problems = []
     missing = [name for name in names if name not in params]
@@ -277,11 +324,22 @@ def read_hyperparameters(prior_name, params, names, positive=True):
             f"{'; '.join(problems)}."
         )
 
-    values = [float(params[name]) for name in names]
-    for name, value in zip(names, values, strict=True):
-        if not math.isfinite(value) or (positive and value <= 0.0):
+    values = []
+    for name in names:
+        try:
+            value = _as_floats(params[name])
+        except (TypeError, ValueError) as exc:
+            raise type(exc)(f"Prior '{prior_name}': {name}: {exc}.") from exc
+        if isinstance(value, tuple) != (name in sequences):
+            wanted = "a sequence of numbers" if name in sequences else "a number"
+            raise TypeError(
+                f"Prior '{prior_name}': {name} must be {wanted}, got {value}."
+            )
+        numbers = value if name in sequences else (value,)
+        if not all(math.isfinite(v) and (v > 0.0 or not positive) for v in numbers):
             wanted = "finite and greater than 0" if positive else "finite"
             raise ValueError(
                 f"Prior '{prior_name}': {name} must be {wanted}, got {value}."
             )
+        values.append(value)
     return values

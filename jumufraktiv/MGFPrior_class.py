@@ -3,7 +3,7 @@
 This module defines :class:`MGFPrior`, a standardised container for prior
 distributions in the MGF-marginalisable framework. It holds symbolic and
 numeric representations of the prior MGF, CGF, and PDF, along with JAX
-callables and optional incomplete MGF (iMGF) functions for CDF evaluation.
+callables and optional incomplete MGF (iMGF) functions for truncated integrals.
 
 Both registry construction (:meth:`MGFPrior.from_registry`) and manual
 construction (:meth:`MGFPrior.as_MGFPrior`) are supported.
@@ -32,7 +32,13 @@ import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 
-from jumufraktiv.registry import _available_priors, get_prior
+from jumufraktiv.numeric_expectation import expectationDeriv
+from jumufraktiv.registry import (
+    _as_floats,
+    _available_priors,
+    get_prior,
+    make_prior_spec,
+)
 from jumufraktiv.special import LAMBDIFY_NAMESPACE
 from jumufraktiv.symbols import substitute_params, t, theta
 
@@ -65,12 +71,35 @@ def _log_density_expression(pdf_sym):
     return log_of(folded)
 
 
+def missing_formula(prior, formula):
+    """The message for a request to differentiate a form the prior lacks.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        The prior, quoted by name.
+    formula : str
+        What is missing, such as ``"symbolic MGF"``.
+
+    Returns
+    -------
+    str
+        The message, which names ``method='auto'``.
+    """
+    return (
+        f"Prior '{getattr(prior, 'name', '?')}' provides no {formula} to "
+        "differentiate. Use method='auto' with numeric arguments and "
+        "hyperparameters, which needs only the prior's density."
+    )
+
+
 def _numeric_hyperparameters(params):
     """Convert the hyperparameters of a registry prior to finite floats.
 
-    A registry factory freezes a SciPy distribution and evaluates its density
-    numerically. A SymPy object without free symbols is a number and is
-    converted: ``sp.Integer(2)`` arises from ordinary SymPy arithmetic.
+    A registry factory evaluates its density numerically. A SymPy object without
+    free symbols is a number and is converted: ``sp.Integer(2)`` arises from
+    ordinary SymPy arithmetic. A one-dimensional sequence becomes a tuple, so the
+    caller's list is not shared with the prior.
 
     Parameters
     ----------
@@ -80,7 +109,7 @@ def _numeric_hyperparameters(params):
     Returns
     -------
     dict
-        The same names, with float values.
+        The same names, with values that are floats or tuples of floats.
 
     Raises
     ------
@@ -88,26 +117,30 @@ def _numeric_hyperparameters(params):
         If a value has free symbols or cannot be converted. The message names
         every such value.
     ValueError
-        If a value is infinite or nan.
+        If a value is infinite or nan, or is a sequence that is empty or not
+        one-dimensional.
     """
-    resolved: dict[str, float] = {}
+    resolved: dict[str, float | tuple[float, ...]] = {}
     free_symbols: list[str] = []
     not_a_number: list[str] = []
     not_finite: list[str] = []
 
     for name, value in params.items():
-        if isinstance(value, sp.Basic) and value.free_symbols:
-            free_symbols.append(name)
-            continue
         try:
-            number = float(value)
-        except (TypeError, ValueError):
-            # `sp.zoo` (complex infinity) has no float at all, and neither
-            # does a string. Both land here rather than in `not_finite`,
-            # which would report them as numbers of the wrong size.
-            not_a_number.append(f"{name} ({type(value).__name__})")
+            number = _as_floats(value)
+        except ValueError as exc:
+            raise ValueError(f"from_registry() cannot use {name}: {exc}.") from exc
+        except TypeError:
+            elements = value if np.ndim(value) else [value]
+            if any(getattr(element, "free_symbols", None) for element in elements):
+                free_symbols.append(name)
+            else:
+                # `sp.zoo` (complex infinity) has no float at all, and neither
+                # does a string. Both land here rather than in `not_finite`,
+                # which would report them as numbers of the wrong size.
+                not_a_number.append(f"{name} ({type(value).__name__})")
             continue
-        if not math.isfinite(number):
+        if not np.all(np.isfinite(number)):
             not_finite.append(name)
             continue
         resolved[name] = number
@@ -142,6 +175,16 @@ def _numeric_hyperparameters(params):
             "inherits that silently rather than raising."
         )
     return resolved
+
+
+def _exponential(log_function):
+    """The exponential of a function given by its logarithm."""
+
+    def function(x):
+        with np.errstate(over="ignore", under="ignore"):
+            return np.exp(log_function(x))
+
+    return function
 
 
 # ============================================================
@@ -192,10 +235,12 @@ class MGFPrior:
 
     The incomplete MGF attributes (``imgf``, ``logimgf``, ``imgf_jax``,
     ``logimgf_jax``, ``imgf_sym``, and ``logimgf_sym``) are set by
-    :meth:`from_registry` and absent on hand-built priors. Check with
-    :meth:`has_iMGF` before accessing them. A prior without an incomplete MGF
-    does not support ``post_cdf``, ``post_quantile``, ``post_interval``, or
-    ``post_sample``.
+    :meth:`from_registry` where the prior's module declares them, and are
+    ``None`` otherwise and on hand-built priors. Check with :meth:`has_iMGF`.
+    ``post_cdf``, ``post_quantile``, ``post_interval``, and ``post_sample``
+    need them for an explicit differentiating method and for a symbolic CDF.
+    ``method="auto"`` and ``method="expectation"`` integrate the density up to
+    the truncation point and work for every prior.
 
     Examples
     --------
@@ -255,7 +300,8 @@ class MGFPrior:
     #: Numeric hyperparameters (for example ``{'alpha': 2.0, 'beta': 3.0}``).
     #: :meth:`from_registry` substitutes them into the prior's symbolic
     #: expressions, and backend mode forwards them as ``**params``. Values must
-    #: be finite real numbers; free symbols are refused.
+    #: be finite real numbers, or one-dimensional sequences of them, which
+    #: :meth:`from_registry` stores as tuples; free symbols are refused.
     params: dict[str, Any] | None = None
 
     #: Strict supremum of orders ``a`` for which :math:`E[\Theta^a]` is finite.
@@ -307,10 +353,12 @@ class MGFPrior:
     log_mgf_derivative: Callable | None = None
 
     #: MGF expression with ``params`` substituted (set by
-    #: :meth:`from_registry`; ``None`` on hand-built priors).
+    #: :meth:`from_registry`; ``None`` on hand-built priors and where the
+    #: registry entry has no symbolic MGF).
     mgf_sym_out: Any = None
 
-    #: Symbolic CGF expression ``log M(t)``, populated on construction.
+    #: Symbolic CGF expression ``log M(t)``, populated on construction where
+    #: the prior has a symbolic MGF.
     cgf_sym: Any = None
 
     # The functions every compiled prior has, and those of the incomplete MGF.
@@ -323,6 +371,15 @@ class MGFPrior:
         "logpdf_func",
     )
     _INCOMPLETE: ClassVar = ("imgf", "logimgf", "imgf_jax", "logimgf_jax")
+    # Without an annotation these are not fields of the dataclass.
+    imgf = logimgf = imgf_jax = logimgf_jax = imgf_sym = logimgf_sym = None
+
+    #: Whether :meth:`from_registry` built this prior. The module of a registry
+    #: prior vouches for what the package checks on a prior built by hand: that
+    #: the density is normalised where ``max_finite_moment`` is positive, that
+    #: ``support`` and ``breakpoints`` are declared, and that the MGF belongs to
+    #: the density.
+    _is_registered: ClassVar = False
 
     #: The comparisons of the density with the MGF made so far; see
     #: `numeric_expectation._check_against_mgf`.
@@ -490,7 +547,8 @@ class MGFPrior:
         Retrieves the prior specification from
         :data:`jumufraktiv.registry.PRIOR_REGISTRY` and returns a compiled
         :class:`MGFPrior`, including incomplete MGF (iMGF) callables when
-        supplied by the registry entry.
+        supplied by the registry entry. The numeric MGF and CGF of a prior whose
+        module leaves them out are computed from its density by quadrature.
 
         Parameters
         ----------
@@ -499,7 +557,8 @@ class MGFPrior:
             :data:`jumufraktiv.registry.PRIOR_REGISTRY`.
         params : dict, optional
             Numeric hyperparameters for the prior (for example
-            ``{'alpha': 2.0, 'beta': 3.0}``).
+            ``{'alpha': 2.0, 'beta': 3.0}``). Where a prior takes several values
+            for one hyperparameter, give a one-dimensional sequence.
         simplify : bool, default False
             If ``True``, simplify the symbolic expressions with SymPy.
 
@@ -511,15 +570,20 @@ class MGFPrior:
         Raises
         ------
         ValueError
-            If ``prior_name`` is unknown, or if the registry specification
-            omits required MGF or PDF entries.
+            If ``prior_name`` is unknown, if a hyperparameter is missing,
+            unknown or out of range, or if the registry specification has no
+            numeric density.
+        TypeError
+            If a hyperparameter is symbolic or not a number.
 
         Notes
         -----
-        Registry entries must supply at least ``mgf_sym``, ``pdf_sym``,
-        ``mgf``, ``cgf``, and ``pdf_func``. Optional incomplete MGF entries
-        (``imgf_sym``, ``logimgf_sym``, ``imgf``, ``logimgf``, ``imgf_jax``,
-        ``logimgf_jax``) and ``log_mgf_derivative`` are attached when present.
+        A registry entry must supply ``logpdf_func`` or ``pdf_func``. Everything
+        else is optional. ``mgf_sym``, ``pdf_sym`` and the incomplete MGF
+        (``imgf_sym``, ``imgf``, ``logimgf``, ``imgf_jax``, ``logimgf_jax``)
+        stay ``None`` where they are left out, and a request that needs to
+        differentiate one of them raises. ``mgf_jax`` and ``cgf_jax`` then raise
+        ``NotImplementedError`` when called.
 
         Examples
         --------
@@ -546,7 +610,7 @@ class MGFPrior:
             ) from exc
 
         params = _numeric_hyperparameters(params or {})
-        spec = factory(params)  # <-- this is the make_prior_spec dict
+        spec = make_prior_spec(**factory(params))
 
         # ---------------------------------------------------------
         # Symbolic forms
@@ -555,17 +619,11 @@ class MGFPrior:
         pdf_sym = spec.get("pdf_sym")
         imgf_sym = spec.get("imgf_sym")
 
-        if mgf_sym is None or pdf_sym is None:
-            raise ValueError("Registry must contain mgf_sym and pdf_sym")
-        if any(spec.get(name) is None for name in ("mgf", "cgf", "pdf_func")):
-            raise ValueError(
-                "Registry must provide numeric MGF, CGF, and PDF functions."
-            )
-
         if simplify:
-            mgf_sym = sp.simplify(mgf_sym)
-            pdf_sym = sp.simplify(pdf_sym)
-            imgf_sym = None if imgf_sym is None else sp.simplify(imgf_sym)
+            mgf_sym, pdf_sym, imgf_sym = (
+                None if expr is None else sp.simplify(expr)
+                for expr in (mgf_sym, pdf_sym, imgf_sym)
+            )
 
         # ---------------------------------------------------------
         # Build the object using the existing class
@@ -585,14 +643,40 @@ class MGFPrior:
         # needed. The incomplete MGF is None where the prior has none.
         for name in cls._COMPILED + cls._INCOMPLETE:
             setattr(obj, name, spec.get(name))
+        obj._complete_from_density()
+        obj._is_registered = True
         obj.log_mgf_derivative = spec.get("log_mgf_derivative")
 
         obj.mgf_sym_out = mgf_sym
-        obj.cgf_sym = sp.log(mgf_sym)
+        obj.cgf_sym = None if mgf_sym is None else sp.log(mgf_sym)
         obj.imgf_sym = imgf_sym
         obj.logimgf_sym = None if imgf_sym is None else sp.log(imgf_sym)
 
         return obj
+
+    def _complete_from_density(self):
+        """Fill in the compiled functions that a registry entry left out."""
+        if self.logpdf_func is None:
+            pdf = self.pdf_func
+
+            def logpdf_func(x):
+                with np.errstate(divide="ignore"):
+                    return np.log(pdf(x))
+
+            self.logpdf_func = logpdf_func
+        if self.pdf_func is None:
+            self.pdf_func = _exponential(self.logpdf_func)
+
+        if self.cgf is None:
+            self.cgf = lambda t_val: expectationDeriv(0.0, self, t_val)[0]
+        if self.mgf is None:
+            self.mgf = _exponential(self.cgf)
+
+        def no_jax(*_):
+            raise NotImplementedError(missing_formula(self, "JAX MGF"))
+
+        self.mgf_jax = self.mgf_jax or no_jax
+        self.cgf_jax = self.cgf_jax or no_jax
 
     def _mgf_symbols(self):
         """Free symbols of the symbolic MGF, or `None` if there is none."""
@@ -629,7 +713,8 @@ class MGFPrior:
         bool
             ``True`` only if all six incomplete MGF attributes are present:
             ``imgf``, ``logimgf``, ``imgf_jax``, ``logimgf_jax``, ``imgf_sym``,
-            and ``logimgf_sym``.
+            and ``logimgf_sym``. The default method does not need them; see the
+            class notes.
         """
         names = (*self._INCOMPLETE, "imgf_sym", "logimgf_sym")
         return all(getattr(self, name, None) is not None for name in names)

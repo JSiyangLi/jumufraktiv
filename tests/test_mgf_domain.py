@@ -18,6 +18,7 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
+from prior_references import PRIOR_REFERENCES
 
 from conftest import PRIOR_PARAMS
 from jumufraktiv import registry
@@ -25,17 +26,8 @@ from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 
 #: Prior name -> declared MGF bound, for the hyperparameters in `PRIOR_PARAMS`.
-#: The bound is the supremum of `t` with `M(t) < inf`; it is a property of the
-#: prior alone, which is why it is declared on the prior rather than derived
-#: from the data.
 MGF_BOUNDS = {
-    "broken power law": 0.0,
-    "gamma": 3.0,
-    "uniform": float("inf"),
-    "pareto": 0.0,
-    "heaviside": 0.0,
-    # lam / (2 mu^2)
-    "inverse gaussian": 1.28,
+    name: reference.mgf_finite_below for name, reference in PRIOR_REFERENCES.items()
 }
 
 DATA, SCALE, ORDER, RATE = [1, 2, 3], 1.0, 6.0, 3.0

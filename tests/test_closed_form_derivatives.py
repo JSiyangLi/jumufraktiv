@@ -7,13 +7,12 @@ import mpmath as mp
 import numpy as np
 import pytest
 from canonical import PRIOR_PARAMS
-from test_incomplete_mgf import PRIORS
+from prior_references import PRIOR_REFERENCES, names_where
 
 from jumufraktiv import MGFPrior, list_priors
 
-#: The priors that declare a closed form for `log D^a M(t)`. Their densities are
-#: written out in mpmath in `test_incomplete_mgf.py`.
-CLOSED_FORMS = {"gamma", "inverse gaussian"}
+#: The priors that declare a closed form for `log D^a M(t)`.
+CLOSED_FORMS = set(names_where(log_mgf_derivative=True))
 
 
 def _prior(name):
@@ -21,7 +20,7 @@ def _prior(name):
 
 
 def _exact(name, order, t_value):
-    density, _ = PRIORS[name]
+    density = PRIOR_REFERENCES[name].density
     peak = max(1.5, order / -t_value)
     with mp.workdps(30):
         points = [0, 0.1, 1, *(1 + peak * k for k in (0.5, 1, 2, 4, 8)), mp.inf]

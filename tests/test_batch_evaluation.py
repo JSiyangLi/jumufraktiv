@@ -24,6 +24,7 @@ import warnings
 import numpy as np
 import pytest
 from canonical import registry_prior
+from prior_references import names_where
 
 from conftest import PRIOR_PARAMS, gamma_mgf_derivative_log
 from jumufraktiv.derivativeDispatch import mgfDerivative
@@ -85,7 +86,7 @@ def test_a_single_point_and_a_batch_of_one_agree(gamma_prior):
 # ==========================================================================
 # Across the registry, where there is no closed form
 # ==========================================================================
-@pytest.mark.parametrize("prior_name", sorted(PRIOR_PARAMS))
+@pytest.mark.parametrize("prior_name", names_where(symbolic_mgf=True))
 def test_all_three_routes_to_one_answer_agree(prior_name):
     """Batch, point-by-point, and batch-under-escalated-warnings must agree.
 

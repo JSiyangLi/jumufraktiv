@@ -311,8 +311,27 @@ missing, unknown and out-of-range values by name, and returns `make_prior_spec(.
 Discovery is automatic for any module whose filename contains `MGF`. Import optional heavy
 packages lazily, so that a missing one cannot stop other priors from registering.
 
-`params` is keyword data for `from_registry` and must be numeric. A prior with free
-hyperparameters is built by hand with `as_MGFPrior`.
+`params` is keyword data for `from_registry` and must be numeric. A value is a number, or a
+one-dimensional sequence of numbers where the factory names the hyperparameter in
+`read_hyperparameters(..., sequences=...)`. The prior stores it as a float or a tuple of
+floats. A prior with free hyperparameters is built by hand with `as_MGFPrior`.
+
+A specification must hold a numeric density. Every other form is optional:
+
+| Form | Without it |
+|---|---|
+| `logpdf_func` or `pdf_func` | refused. One is enough, and the log density is preferred |
+| `mgf`, `cgf` | computed from the density by `expectationDeriv` at order 0 |
+| `mgf_sym` | `symbolic` and `bell` refuse, `scipy` and `mpmath` do unless `integer_method="jax"`, and so do `t=None` and a symbolic `post_mgf` |
+| `mgf_jax`, `cgf_jax` | functions that raise `NotImplementedError`, so `jax` refuses, and `bell` at order 0 and with JAX cumulants |
+| `pdf_sym` | a symbolic `post_density` refuses |
+| `imgf`, `logimgf`, `imgf_jax`, `logimgf_jax`, `imgf_sym` | the CDF refuses explicit differentiating methods and a symbolic `u` |
+| `log_mgf_derivative` | the derivative is integrated |
+
+A refusal names the prior and `method='auto'`, through `missing_formula` in
+`MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
+vouch for the normalisation, the support and the MGF. Those are checked on a prior built by
+hand. Do not infer it from the presence of a form.
 
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
@@ -329,21 +348,22 @@ result.
 
 - The symbolic density must be zero outside the support, as a `Piecewise`. The default route
   integrates the density, and an update multiplies the symbolic one.
-- A prior needs an **incomplete MGF**, `M(t, u) = ∫_{−∞}^{u} e^{tx}p(x)dx`, for `post_cdf`,
-  and `post_quantile`, `post_interval` and `post_sample` are built on it. Every registry
-  prior has one. A hand-built prior has none. Test with `has_iMGF()`.
+- `post_cdf`, and `post_quantile`, `post_interval` and `post_sample` built on it, need the
+  **incomplete MGF**, `M(t, u) = ∫_{−∞}^{u} e^{tx}p(x)dx`. The expectation route integrates it
+  from the density of any prior. The other methods differentiate the prior's formula for it,
+  which a hand-built prior does not have. Test with `has_iMGF()`.
 - Log-scale functions (`cgf`, `logimgf`, `logpdf_func`) stay finite where the quantity
   underflows, and take arrays.
 - Freeze a SciPy distribution once in the factory. `pdf_func` and `logpdf_func` are called
   at every quadrature node, and building an `rv_frozen` takes longer than evaluating it.
-- Add the prior to the README's table and to `PRIOR_PARAMS` in `tests/canonical.py`, from
-  which the suite takes its prior cases.
+- Add the prior to the README's table and its reference data to `tests/prior_references/`,
+  from which the suite takes its prior cases.
 
 **A posterior used as a prior** is a `_PosteriorPrior`. After any number of updates it holds
 the first prior and three numbers (total order, total rate, log normaliser), because the
 posterior is the first prior times `θ^order e^{−rate·θ}` over a constant. Its density stays
 in log space, it hands on `support` and `breakpoints`, and `mgf_finite_below` moves up by
-`b`.
+`b`. It lacks the forms the first prior lacks.
 
 **The origin.** The uniform MGF has `t` in a denominator, so its expression reads 0/0 at
 `t = 0` where the value is finite. Values at the origin come from the expectation route.
@@ -476,10 +496,10 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | the default route | `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
-| priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_special_functions` |
+| priors | `test_prior_functions`, `test_broken_power_law`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
 | the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
-| shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods) |
+| shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `prior_references/` (one module per registry prior) |
 
 **The command that collects a fixture decides which `conftest.py` holds it.**
 `pytest --doctest-modules jumufraktiv` collects from the package directory and never

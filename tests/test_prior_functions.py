@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import sympy as sp
 from canonical import registry_prior
+from prior_references import PRIOR_REFERENCES, names_where
 
 from conftest import PRIOR_PARAMS
 from jumufraktiv.derivativeDispatch import mgfDerivative
@@ -28,14 +29,19 @@ def test_every_numeric_function_keeps_the_shape_of_its_argument(name):
     t = np.array([[-1.5, -2.0, -0.3], [-700.0, -1e-6, -4.0]])
     theta = np.array([[0.2, 0.7, 1.0], [1.4, 1.9, 30.0]])
 
-    for function, points in (
+    functions = [
         (prior.mgf, t),
         (prior.cgf, t),
         (prior.pdf_func, theta),
         (prior.logpdf_func, theta),
-        (lambda v: prior.imgf(v, 1.7), t),
-        (lambda v: prior.logimgf(-1.5, v), theta),
-    ):
+    ]
+    if prior.has_iMGF():
+        functions += [
+            (lambda v: prior.imgf(v, 1.7), t),
+            (lambda v: prior.logimgf(-1.5, v), theta),
+        ]
+        assert prior.logimgf(t[:, :1], theta[:1]).shape == (2, 3)
+    for function, points in functions:
         batch = function(points)
         assert batch.shape == points.shape
         singly = [function(float(v)) for v in points.ravel()]
@@ -43,18 +49,16 @@ def test_every_numeric_function_keeps_the_shape_of_its_argument(name):
         np.testing.assert_allclose(batch.ravel(), singly, rtol=1e-14)
         assert function(np.array([])).shape == (0,)
 
-    assert prior.logimgf(t[:, :1], theta[:1]).shape == (2, 3)
-
 
 # ==========================================================================
 # The ends of the support, and the origin
 # ==========================================================================
-#: The Heaviside prior is improper, so it has no MGF at the origin.
+#: An improper prior has no MGF at the origin.
 END_CASES = [
     (name, t)
-    for name in sorted(PRIOR_PARAMS)
+    for name in names_where(incomplete_mgf=True)
     for t in (0.0, -1e-9, -1.3, -400.0)
-    if (name, t) != ("heaviside", 0.0)
+    if t < 0.0 or PRIOR_REFERENCES[name].proper
 ]
 
 
@@ -62,12 +66,7 @@ END_CASES = [
 def test_the_incomplete_mgf_at_the_ends_of_the_support(name, t):
     """Nothing below the support, and the complete MGF at infinity."""
     prior = registry_prior(name)
-    lower = {
-        "gamma": 0.0,
-        "inverse gaussian": 0.0,
-        "broken power law": 0.4,
-        "pareto": 1.0,
-    }.get(name, 0.5)
+    lower = float(PRIOR_REFERENCES[name].points[0])
 
     assert prior.logimgf(t, lower) == -math.inf
     assert prior.logimgf(t, 0.5 * lower - 0.1) == -math.inf
@@ -268,8 +267,8 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
 
     with pytest.raises(ValueError, match=f"'{name}'.*missing {first}"):
         MGFPrior.from_registry(name, params=others)
-    with pytest.raises(ValueError, match=f"'{name}'.*unknown scale"):
-        MGFPrior.from_registry(name, params={**PRIOR_PARAMS[name], "scale": 1.0})
+    with pytest.raises(ValueError, match=f"'{name}'.*unknown extra"):
+        MGFPrior.from_registry(name, params={**PRIOR_PARAMS[name], "extra": 1.0})
 
 
 @pytest.mark.parametrize(
@@ -306,7 +305,12 @@ def test_a_support_starting_at_zero_is_accepted(name):
 
 @pytest.mark.parametrize("name", sorted(PRIOR_PARAMS))
 def test_sympy_numbers_are_accepted_as_hyperparameters(name):
-    exact = {key: sp.Rational(str(v)) for key, v in PRIOR_PARAMS[name].items()}
+    exact = {
+        key: [sp.Rational(str(v)) for v in value]
+        if np.ndim(value)
+        else sp.Rational(str(value))
+        for key, value in PRIOR_PARAMS[name].items()
+    }
     assert registry_prior(name, **exact).cgf(-0.9) == registry_prior(name).cgf(-0.9)
 
 
