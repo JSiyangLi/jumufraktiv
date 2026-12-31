@@ -187,7 +187,7 @@ another package will serve you better.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
    the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. Six priors are built in, for
+   are not supported. These priors are built in, for
    ``MGFPrior.from_registry(name, params={...})``:
 
    ====================== ===================================== ======================================================================================
@@ -199,11 +199,16 @@ another package will serve you better.
    ``"heaviside"``        1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
    ``"inverse gaussian"`` inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
    ``"broken power law"`` two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
+   ``"burr xii"``         Burr type XII                         ``c``, ``k`` (shapes), ``scale``. With ``k`` = 1 it is the log-logistic distribution
    ====================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
    on :math:`[g_1, g_2)` and to :math:`\theta^{-(\gamma_2+1)}` above :math:`g_2`.
    In absolute value, each exponent is one larger than ``gamma1`` or ``gamma2``.
+
+   The ``"burr xii"`` prior supplies no formula for the MGF. The package
+   integrates its density for every result, and the methods that differentiate an
+   MGF refuse it.
 
    A missing, unknown or out-of-range parameter raises a ``ValueError``. The
    evidence under the improper ``"heaviside"`` prior is defined only up to the

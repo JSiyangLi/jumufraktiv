@@ -289,6 +289,9 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("broken power law", {"g1": 0.0}, "g1"),
         ("broken power law", {"g1": 1.5}, "g1 and g2"),
         ("broken power law", {"g1": 2.0}, "g1 and g2"),
+        ("burr xii", {"c": 0.0}, "c"),
+        ("burr xii", {"k": -2.5}, "k"),
+        ("burr xii", {"scale": 0.0}, "scale"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):
