@@ -325,7 +325,17 @@ def test_an_improper_prior():
     # With v = 2 (theta_0 + theta_1) the evidence is the integral of
     # (v - 2) / 4 times the Poisson probability of 7 at the mean v, from v = 2.
     exact = math.log((8 * gammaincc(9, 2.0) - 2 * gammaincc(8, 2.0)) / 4)
-    check_error(approximate(prior, [7], [[2.0, 2.0]]), exact, 0.13)
+    with pytest.warns(UserWarning, match="A prior is improper"):
+        model = MGFLinearModel(
+            prior,
+            [7],
+            [[2.0, 2.0]],
+            approximation="laplace",
+            force_approximation=True,
+        )
+    assert model._log_evidence == pytest.approx(exact, abs=0.13)
+    with pytest.raises(ValueError, match="'heaviside' is improper"):
+        model.evidence()
 
 
 @pytest.mark.parametrize("unit", [1e-30, 1e30])
@@ -448,6 +458,20 @@ def test_exact_clusters_give_no_warning():
 
     assert allowed.evidence() == MGFLinearModel(*arguments).evidence()
     assert allowed.clusters[0].method == "expansion"
+
+
+def test_a_large_approximated_cluster_beside_a_small_exact_one():
+    """Its digits do not matter to the others, and a tiny step into it is refused."""
+    counts, design = [10**10, 2 * 10**10, 10**10, 3], np.zeros((4, 3))
+    design[:3, :2] = [[1e10, 0.0], [0.0, 2e10], [0.5e10, 0.5e10]]
+    design[3, 2] = 1.0
+    model = approximate(registry("gamma"), counts, design, method="analytic")
+    alpha, beta = (registry("gamma").params[key] for key in ("alpha", "beta"))
+
+    mean = model.post_raw_moment([0, 0, 1], log=False)
+    assert mean == pytest.approx((float(alpha) + 3) / (float(beta) + 1), rel=1e-13)
+    with pytest.raises(NotImplementedError, match="parameters 0, 1 is approximated"):
+        model.post_mgf([1e-9, 0, 0])
 
 
 def test_posterior_results_of_an_approximated_cluster_are_refused():

@@ -72,14 +72,19 @@ from jumufraktiv.MGFDerivative_class import (
     MGFDerivative,
     _split_kwargs,
 )
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, refuse_improper
 from jumufraktiv.numeric_expectation import (
+    DEFAULT_TOL,
+    _log_ratio,
     check_integral_exists,
+    check_posterior_is_proper,
     expectation_is_available,
     expectationDeriv,
     log_prior_density,
+    over_first_prior,
+    peak_of_integrand,
 )
-from jumufraktiv.posterior_table import PosteriorTable
+from jumufraktiv.posterior_table import MAX_LOSS, PosteriorTable, digits_lost
 from jumufraktiv.symbols import t as t_symbol
 
 #: Largest size of a polynomial expansion in several latent parameters, in
@@ -267,7 +272,7 @@ class MGFLinearModel:
     ValueError
         If shapes disagree, if ``design`` or ``offset`` contains a negative or
         non-finite entry, if some ``beta[j]`` is identically zero, if the
-        evidence diverges, if coupled whole-number orders are too large to
+        posterior is improper, if coupled whole-number orders are too large to
         expand, or if a cluster cannot be approximated.
     NotImplementedError
         If a fractional order falls on an observation involving several latent
@@ -280,6 +285,9 @@ class MGFLinearModel:
     the family requires a positive parameter and
     :math:`D^a e^{t\\beta} = \\beta^a e^{t\\beta}` holds only for
     :math:`\\beta > 0`.
+
+    Joint posterior moments and the joint MGF are ratios. At large orders or rates they
+    follow the rule in the notes of :class:`~jumufraktiv.MGFDerivative`.
 
     Examples
     --------
@@ -378,6 +386,11 @@ class MGFLinearModel:
                 f"design must be a 2-D array with one row per observation: "
                 f"expected shape ({m}, n), got {self.design.shape}"
             )
+        if self.design.shape[1] == 0:
+            raise ValueError(
+                "design has no columns, so the model has no latent parameter. It "
+                "needs one column per latent parameter."
+            )
         offset_arr = _non_negative(offset, "offset")
         if offset_arr.shape not in {(), (1,), (m,)}:
             raise ValueError(
@@ -393,6 +406,17 @@ class MGFLinearModel:
         self._classify(int_tol)
         self._expand(int_tol)
 
+        # The order that the largest power of each latent parameter reaches.
+        several = self._several
+        reach = self._orders + (self.design[several] > 0.0).T @ self._a[several]
+        for column, prior in enumerate(self.priors):
+            check_posterior_is_proper(
+                reach[column],
+                self._points[column],
+                prior,
+                f"The posterior of latent parameter {column}",
+            )
+
         self._tables: dict[int, PosteriorTable] = {}
         # By the first column of the cluster.
         self._fits = {
@@ -406,15 +430,23 @@ class MGFLinearModel:
         self._log_factors = self._log_cluster_factors()
         self._log_evidence = self._log_total(self._log_factors)
         if self._fits:
-            error = sum(fit.estimated_error for _, fit in self._fits.values())
-            warnings.warn(
+            message = (
                 f"the evidence is approximate: {len(self._fits)} of the "
                 f"{len(self._plan)} cluster(s) of latent parameters used a corrected "
-                f"Laplace approximation. The estimated error of the log evidence is "
-                f"{error:+.2f}, and the attribute `clusters` has that of each cluster.",
-                UserWarning,
-                stacklevel=2,
+                f"Laplace approximation."
             )
+            if all(prior.is_proper for prior in self.priors):
+                error = sum(fit.estimated_error for _, fit in self._fits.values())
+                message += (
+                    f" The estimated error of the log evidence is {error:+.2f}, and "
+                    f"the attribute `clusters` has that of each cluster."
+                )
+            else:
+                message += (
+                    " A prior is improper, so the evidence is refused, and these "
+                    "clusters have no result."
+                )
+            warnings.warn(message, UserWarning, stacklevel=2)
 
     def __repr__(self) -> str:
         m, n = self.design.shape
@@ -548,21 +580,82 @@ class MGFLinearModel:
     # ========================================================
     # THE EXPECTATION EVERYTHING COMES FROM
     # ========================================================
-    def _log_expectation(self, q: ArrayLike = 0.0, r: ArrayLike = 0.0) -> float:
-        """`log c(y) E[Π_i Θ_i^{q_i} e^{r_i Θ_i} Π_j β_j^{a_j} e^{-b_j β_j}]`.
+    def _log_posterior_expectation(
+        self, q: ArrayLike = 0.0, r: ArrayLike = 0.0
+    ) -> float:
+        """`log E[Π_i Θ_i^{q_i} e^{r_i Θ_i} | y]`, a joint moment or MGF.
 
-        The evidence is the value at `q = r = 0`, and every joint posterior
-        moment or MGF is a ratio of two such values. `q` and `r` broadcast to
-        shape (n,).
+        `q` and `r` broadcast to shape (n,).
         """
-        return self._log_total(self._log_cluster_factors(q, r))
+        changed = np.not_equal(q, 0.0) | np.not_equal(r, 0.0)
+        changed = np.broadcast_to(changed, self._orders.shape)
+        for plan in self._plan:
+            if plan.method == "laplace" and changed[plan.columns].any():
+                raise NotImplementedError(self._evidence_only(plan.columns))
+        theta0 = self._centres
+        below = (
+            self._log_factors
+            if theta0 is None
+            else self._log_cluster_factors(theta0=theta0)
+        )
+        above = self._log_cluster_factors(q, r, theta0)
+        return float(sum(new - old for new, old in zip(above, below, strict=True)))
+
+    @cached_property
+    def _centres(self) -> np.ndarray | None:
+        """A point near the peak of each latent parameter's posterior, shape (n,).
+
+        `None` where the factors are small enough that the difference of two of their
+        logarithms keeps its digits.
+        """
+        several = self._several
+        orders = self._orders + self._a[several] @ (self.design[several] > 0.0)
+        # An approximated cluster enters no ratio.
+        factors, exact = np.empty(orders.shape), np.empty(orders.shape, dtype=bool)
+        for plan, factor in zip(self._plan, self._log_factors, strict=True):
+            factors[plan.columns] = factor
+            exact[plan.columns] = plan.method != "laplace"
+        lost = digits_lost(orders, self._points, factors)
+        lost = np.max(lost, initial=0.0, where=exact)
+        if lost <= DEFAULT_TOL:
+            return None
+        if self.method not in {"auto", "expectation"}:
+            if lost <= MAX_LOSS:
+                return None
+            raise ValueError(
+                f"method='{self.method}' gives this posterior quantity a relative "
+                f"error of about {lost:.0e}, and the limit is {MAX_LOSS:g}. It is a "
+                "ratio of derivatives with large logarithms. Use method='auto', "
+                "which integrates the densities about the peak of the posterior."
+            )
+        theta0 = np.empty(orders.shape)
+        for prior in {id(prior): prior for prior in self.priors}.values():
+            chosen = np.array([each is prior for each in self.priors])
+            theta0[chosen] = peak_of_integrand(
+                prior, orders[chosen], self._points[chosen]
+            )
+        # An offset can move the peak by a large factor.
+        for plan in self._plan:
+            if plan.method == "quadrature":
+                i = plan.columns[0]
+                prior, order, point = self.priors[i], self._orders[i], self._points[i]
+                weighted = self._weighted(i, order, point, plan.rows, theta0[i])
+                _, order, point = over_first_prior(prior, order, point)
+                order = np.atleast_1d(order + self._slope(i, plan.rows, theta0[i]))
+                theta0[i] = peak_of_integrand(weighted, order, np.atleast_1d(point))[0]
+        return theta0
 
     def _log_cluster_factors(
-        self, q: ArrayLike = 0.0, r: ArrayLike = 0.0
+        self,
+        q: ArrayLike = 0.0,
+        r: ArrayLike = 0.0,
+        theta0: np.ndarray | None = None,
     ) -> list[float]:
-        """The log of the factor of each cluster in that expectation.
+        """`log E[Π_i Θ_i^{q_i} e^{r_i Θ_i} Π_j β_j^{a_j} e^{-b_j β_j}]`, by cluster.
 
-        Factors free of `Θ` are left out: they are in `_log_free`.
+        Factors free of `Θ` are left out: they are in `_log_free`. The evidence is
+        the value at `q = r = 0`. With `theta0`, shape (n,), each factor is divided
+        by a number that does not depend on `q` or `r`.
         """
         orders = self._orders + q
         points = self._points + r
@@ -578,21 +671,34 @@ class MGFLinearModel:
         # One batch for every derivative the expansions need.
         column = self._column
         batch = self._log_derivatives(
-            column, orders[column] + self._power, points[column]
+            column, orders[column] + self._power, points[column], theta0
         )
+        shift = np.zeros(orders.shape)
+        if theta0 is not None:
+            shift = q * np.log(theta0) + r * theta0
+            batch += shift[column] + self._power * np.log(theta0)[column]
         pieces = iter(np.split(batch, self._ends[:-1]))
         factors = []
         for plan in self._plan:
             log_terms, columns = plan.expansion, plan.columns
             if plan.method == "laplace":
-                moved = (orders != self._orders) | (points != self._points)
-                if moved[columns].any():
-                    raise NotImplementedError(self._evidence_only(columns))
                 factors.append(self._fits[int(columns[0])][0])
                 continue
             if log_terms is None:
                 i = columns[0]
-                factors.append(self._log_integral(i, orders[i], points[i], plan.rows))
+                centre = None if theta0 is None else theta0[i]
+                weighted = self._weighted(i, orders[i], points[i], plan.rows, centre)
+                first, order, point = over_first_prior(
+                    self.priors[i], orders[i], points[i]
+                )
+                if centre is None and first is not self.priors[i]:
+                    posterior = self.priors[i]._centred.weighted(weighted)
+                    value = posterior.log_expectation(orders[i], points[i])
+                else:
+                    if centre is not None:
+                        order = order + self._slope(i, plan.rows, centre)
+                    value, _ = expectationDeriv(order, weighted, point, _theta0=centre)
+                factors.append(shift[i] + value)
                 continue
             for values in np.ix_(*(next(pieces) for _ in log_terms.shape)):
                 log_terms = log_terms + values
@@ -605,9 +711,6 @@ class MGFLinearModel:
         orders, points = self._orders[columns], self._points[columns]
         design, powers = self.design[np.ix_(rows, columns)], self._a[rows]
         priors = [self.priors[column] for column in columns]
-        total = orders + powers @ (design > 0.0)
-        for prior, order, point in zip(priors, total, points, strict=True):
-            check_integral_exists(order, point, np.inf, prior)
         try:
             return laplace_approximation(
                 priors, orders, points, design, self.offset[rows], powers, self._b[rows]
@@ -674,10 +777,23 @@ class MGFLinearModel:
                 out = grown
         return out
 
-    def _log_integral(
-        self, column: int, order: float, point: float, rows: np.ndarray
-    ) -> float:
-        """`log ∫ θ^order e^{point θ} p(θ) Π_{j in rows} (d_j + R_j θ)^{a_j} dθ`."""
+    def _weighted(
+        self,
+        column: int,
+        order: float,
+        point: float,
+        rows: np.ndarray,
+        theta0: float | None = None,
+    ) -> MGFPrior:
+        """The density `p(θ) Π_{j in rows} (d_j + R_j θ)^{a_j}`, as a prior.
+
+        `order` and `point` are those at which it is integrated. With `theta0`, it is
+        divided by the value of that product at `theta0` and by `(θ / θ_0)^k`, with `k`
+        from `_slope`. Adding `k` to the order restores the integrand. The division
+        leaves a factor that is flat near `theta0`, where a rounded `θ` costs no digits.
+        Where the prior is a posterior that holds a `CentredPosterior`, `p` is its first
+        prior.
+        """
         prior = self.priors[column]
         d, r, a = self.offset[rows], self.design[rows, column], self._a[rows]
         check_integral_exists(order + a.sum(), point, np.inf, prior)
@@ -688,34 +804,65 @@ class MGFLinearModel:
         tilt = getattr(prior, "_order", 0.0), getattr(prior, "_rate", 0.0)
         mode = _mode_of_factors(order + tilt[0], point - tilt[1], d, r, a)
         breakpoints = {*prior.breakpoints, *([mode] if lower < mode < upper else [])}
-        log_density = log_prior_density(prior)
-        weighted = MGFPrior(
+        first = over_first_prior(prior, order, point)[0]
+        log_density = log_prior_density(first)
+
+        slope = None if theta0 is None else self._slope(column, rows, theta0)
+
+        def log_factors(theta):
+            if theta0 is None:
+                return np.log(d + r * theta[..., None]) @ a
+            change = r * (theta - theta0)[..., None] / (d + r * theta0)
+            return np.log1p(change) @ a - slope * _log_ratio(theta, theta0)
+
+        return MGFPrior(
             name=prior.name,
-            logpdf_func=lambda theta: (
-                log_density(theta) + np.log(d + r * theta[..., None]) @ a
-            ),
+            logpdf_func=lambda theta: log_density(theta) + log_factors(theta),
             support=prior.support,
             breakpoints=tuple(breakpoints),
-            mgf_finite_below=prior.mgf_finite_below,
+            mgf_finite_below=first.mgf_finite_below,
+            is_proper=first.is_proper,
         )
-        return expectationDeriv(order, weighted, point)[0]
+
+    def _slope(self, column: int, rows: np.ndarray, theta0: float) -> float:
+        """Slope in `log θ`, at `theta0`, of the product of factors in `_weighted`."""
+        term = self.design[rows, column] * theta0
+        return float(self._a[rows] @ (term / (self.offset[rows] + term)))
 
     def _log_derivatives(
-        self, column: np.ndarray, orders: np.ndarray, points: np.ndarray
+        self,
+        column: np.ndarray,
+        orders: np.ndarray,
+        points: np.ndarray,
+        theta0: np.ndarray | None = None,
     ) -> np.ndarray:
-        """`log D^a M_i(t)` for each column, order and point, in one call a prior."""
+        """`log D^a M_i(t)` for each column, order and point, in one call a prior.
+
+        With `theta0`, each derivative is divided by `theta0^a e^{t theta0}`, and the
+        normalising constant of a prior that holds a `CentredPosterior` is left out.
+        """
         out = np.zeros(orders.size)
         owner = np.array([id(prior) for prior in self.priors])[column]
         for prior in {id(prior): prior for prior in self.priors}.values():
             # M(0) = 1, whatever part of the prior a float64 cannot hold. A prior
             # built by hand can be unnormalised or diverge, so it is integrated.
-            proper = prior._is_registered and prior.max_finite_moment > 0.0
-            known = (orders == 0.0) & (points == 0.0) & proper
+            normalised = prior._is_registered and prior.is_proper
+            known = (orders == 0.0) & (points == 0.0) & normalised
             chosen = (owner == id(prior)) & ~known
             request = orders[chosen], points[chosen]
-            out[chosen], sign = mgfDerivative(
-                request[0], prior, method=self.method, t=request[1], **self._options
-            )
+            if theta0 is None:
+                out[chosen], sign = mgfDerivative(
+                    request[0], prior, method=self.method, t=request[1], **self._options
+                )
+            else:
+                first, order, point = over_first_prior(prior, *request)
+                out[chosen], sign = expectationDeriv(
+                    order,
+                    first,
+                    point,
+                    tol=self._options.get("tol", DEFAULT_TOL),
+                    _theta0=theta0[column[chosen]],
+                )
             if np.any(sign < 0):
                 raise ValueError(
                     "a derivative of the prior MGF came out negative, which "
@@ -741,6 +888,12 @@ class MGFLinearModel:
             ``log p(y)`` when constructed with ``log=True``, otherwise
             ``p(y)``.
 
+        Raises
+        ------
+        ValueError
+            If the prior of a latent parameter is improper. Its density has an
+            arbitrary constant factor, which the evidence would contain.
+
         Examples
         --------
         >>> # An identity-link model: a known background of 0.5 adds to every
@@ -752,7 +905,13 @@ class MGFLinearModel:
         >>> print(f"{model.evidence():.6f}")
         -3.591968
         """
+        self._refuse_improper_priors("the evidence")
         return self._log_evidence if self.log else _exp(self._log_evidence)
+
+    def _refuse_improper_priors(self, quantity: str) -> None:
+        """Raise if a prior is improper, since `quantity` contains its constant."""
+        for prior in self.priors:
+            refuse_improper(prior, quantity)
 
     @property
     def clusters(self) -> tuple[Cluster, ...]:
@@ -763,7 +922,8 @@ class MGFLinearModel:
         ordered by their lowest column, and each is a
         :class:`~jumufraktiv.MGFLinearModel_class.Cluster`. The logarithm of the
         evidence is :attr:`log_constant` plus the sum of their
-        ``log_contribution``, up to rounding.
+        ``log_contribution``, up to rounding. Like the evidence, ``clusters`` and
+        :attr:`log_constant` raise a ``ValueError`` if a prior is improper.
 
         Examples
         --------
@@ -798,6 +958,7 @@ class MGFLinearModel:
     @cached_property
     def _parts(self) -> tuple[tuple[Cluster, ...], float]:
         """`clusters` and `log_constant`."""
+        self._refuse_improper_priors("the parts of the evidence")
         a, b, d, design = self._a, self._b, self.offset, self.design
         involved = design > 0.0
         # The factor of each observation that is free of Theta, as in `_classify`.
@@ -864,7 +1025,7 @@ class MGFLinearModel:
         1.500000
         """
         q = self._per_column(q, "q")
-        value = self._log_expectation(q=q) - self._log_evidence
+        value = self._log_posterior_expectation(q=q)
         return value if log else _exp(value)
 
     def post_mgf(self, r: ArrayLike, log: bool = True) -> float:
@@ -908,7 +1069,7 @@ class MGFLinearModel:
                     f"posterior MGF of latent parameter {column} is computed; "
                     f"r must be below {bound - self._points[column]:g}"
                 )
-        value = self._log_expectation(r=r) - self._log_evidence
+        value = self._log_posterior_expectation(r=r)
         return value if log else _exp(value)
 
     def _per_column(self, values: ArrayLike, name: str) -> np.ndarray:

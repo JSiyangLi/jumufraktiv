@@ -174,7 +174,8 @@ sum of their estimated errors. Its ``repr`` gives the number too, and
 
 The approximation covers the evidence alone. ``post_raw_moment``, ``post_mgf``, ``posterior`` and
 ``post_ratio_cdf`` raise ``NotImplementedError`` for the parameters of an approximate cluster, and
-work as usual for the others.
+work as usual for the others. With an improper prior the evidence is refused too, so an approximate
+cluster then has no result.
 
 A small cluster
 ---------------

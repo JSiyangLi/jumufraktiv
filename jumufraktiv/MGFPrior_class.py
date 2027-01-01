@@ -25,14 +25,14 @@ Examples
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 
-from jumufraktiv.numeric_expectation import expectationDeriv
+from jumufraktiv.numeric_expectation import check_integral_exists, expectationDeriv
 from jumufraktiv.registry import (
     _as_floats,
     _available_priors,
@@ -91,6 +91,30 @@ def missing_formula(prior, formula):
         "differentiate. Use method='auto' with numeric arguments and "
         "hyperparameters, which needs only the prior's density."
     )
+
+
+def refuse_improper(prior, quantity):
+    """Raise if `prior` is improper, for a quantity that contains its constant.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        The prior, quoted by name.
+    quantity : str
+        What was asked for, such as ``"the evidence"``.
+
+    Raises
+    ------
+    ValueError
+        If ``prior.is_proper`` is false.
+    """
+    if not prior.is_proper:
+        raise ValueError(
+            f"Prior '{prior.name}' is improper: the integral of its density is "
+            f"infinite, so the density has an arbitrary constant factor, and "
+            f"{quantity} would contain it. The factor cancels in posterior "
+            "quantities, which remain available."
+        )
 
 
 def _numeric_hyperparameters(params):
@@ -215,14 +239,19 @@ class MGFPrior:
 
     - *Raw inputs*: ``name``, ``mgf_sym``, ``pdf_sym``, ``mgf_backend``,
       ``pdf_backend``, and ``params``.
-    - *Domain declarations*: ``max_finite_moment`` and ``mgf_finite_below``
-      record where the prior's moments and MGF exist; ``support`` and
+    - *Domain declarations*: ``is_proper`` records whether the density has a
+      finite integral; ``max_finite_moment`` and ``mgf_finite_below`` record
+      where the prior's moments and MGF exist; ``support`` and
       ``breakpoints`` record where its density is positive and where it jumps
       or has separate modes.
     - *Compiled outputs*: ``mgf``, ``cgf``, ``mgf_jax``, ``cgf_jax``,
       ``pdf_func``, ``logpdf_func``, ``cgf_sym``, ``mgf_sym_out`` (registry
       route only), and the optional closed forms ``log_mgf_derivative`` and
       ``log_mgf_integer_derivative``.
+
+    For an improper prior, every form of the MGF and the CGF holds the
+    unnormalised Laplace transform and its logarithm, because the density has
+    no normalising constant. See :meth:`unnormalized_laplace_transform`.
 
     Declaring ``support`` and ``breakpoints`` on a hand-built prior helps
     ``method="auto"``, which integrates the density. Without ``support``, the
@@ -305,10 +334,20 @@ class MGFPrior:
     #: :meth:`from_registry` stores as tuples; free symbols are refused.
     params: dict[str, Any] | None = None
 
+    #: Whether the density has a finite integral. ``False`` marks an improper
+    #: prior, such as a flat density on an unbounded interval. The evidence of
+    #: a model with such a prior is refused. Its moments and its transform at
+    #: ``t >= 0`` do not exist, so ``max_finite_moment`` is set to 0 and
+    #: ``mgf_finite_below`` to at most 0. An improper density that is not
+    #: declared as such is not detected.
+    is_proper: bool = field(default=True, kw_only=True)
+
     #: Strict supremum of orders ``a`` for which :math:`E[\Theta^a]` is finite.
     #: Consulted only at ``t = 0``, where :math:`D^a M(0) = E[\Theta^a]`. For
     #: ``t < 0`` the exponential dominates any polynomial and no moment
-    #: condition is imposed. Defaults to infinity.
+    #: condition is imposed. A proper prior with no finite moment of positive
+    #: order, such as the log-Cauchy distribution, needs a tiny positive number
+    #: such as ``5e-324``, because 0 is refused. Defaults to infinity.
     max_finite_moment: float = float("inf")
 
     #: Right endpoint (supremum) of the domain where ``M(t)`` is finite.
@@ -383,7 +422,7 @@ class MGFPrior:
 
     #: Whether :meth:`from_registry` built this prior. The module of a registry
     #: prior vouches for what the package checks on a prior built by hand: that
-    #: the density is normalised where ``max_finite_moment`` is positive, that
+    #: the density is normalised where ``is_proper`` is true, that
     #: ``support`` and ``breakpoints`` are declared, and that the MGF belongs to
     #: the density.
     _is_registered: ClassVar = False
@@ -393,7 +432,27 @@ class MGFPrior:
     _compared: ClassVar = None
 
     def __post_init__(self):
-        """Convert `support` and `breakpoints` to floats and check them."""
+        """Check the domain declarations, and convert the ends of intervals."""
+        if not self.is_proper:
+            # M(t) is finite at some t < 0, so the mass is finite on every bounded
+            # interval and infinite in the upper tail.
+            self.max_finite_moment = 0.0
+            self.mgf_finite_below = min(self.mgf_finite_below, 0.0)
+        elif self.max_finite_moment <= 0.0:
+            raise ValueError(
+                f"Prior '{self.name}': max_finite_moment must be positive, got "
+                f"{self.max_finite_moment!r}. A supremum of 0 does not say whether "
+                "E[Theta^0] is finite. Set is_proper=False for an improper prior. "
+                "For a proper prior with no finite moment of positive order, give a "
+                "tiny positive number such as 5e-324."
+            )
+        elif self.mgf_finite_below < 0.0:
+            raise ValueError(
+                f"Prior '{self.name}': mgf_finite_below must not be negative, got "
+                f"{self.mgf_finite_below!r}, because M(0) = 1 for a proper prior. "
+                "Set is_proper=False for an improper prior."
+            )
+
         lower, upper = 0.0, float("inf")
         if self.support is not None:
             lower, upper = (float(end) for end in self.support)
@@ -568,6 +627,53 @@ class MGFPrior:
         """
         return self.log_mgf_derivative
 
+    def unnormalized_laplace_transform(self, t_val):
+        r"""Integral of the density of an improper prior against an exponential.
+
+        .. math::
+
+           \int_0^\infty e^{t\theta}\, p(\theta)\, d\theta,
+
+        with :math:`p` as the prior declares it. The density of an improper prior
+        has an arbitrary constant factor, and so has this transform. The factor
+        cancels in a ratio of two values, or of two derivatives.
+
+        Parameters
+        ----------
+        t_val : float or array-like
+            Evaluation point(s) below ``mgf_finite_below``, which is 0 for most
+            improper priors.
+
+        Returns
+        -------
+        float or numpy.ndarray
+            The transform, in the shape of ``t_val``. It is ``inf`` or 0 where
+            it leaves the range of float64, and ``cgf`` gives its logarithm.
+
+        Raises
+        ------
+        ValueError
+            If the prior is proper, whose transform is its MGF, or if ``t_val``
+            is not below ``mgf_finite_below``.
+
+        Examples
+        --------
+        >>> flat = MGFPrior.from_registry("heaviside", params={"k": 0.0})
+        >>> flat.is_proper
+        False
+        >>> print(f"{flat.unnormalized_laplace_transform(-4.0):.6f}")   # 1 / 4
+        0.250000
+        """
+        if self.is_proper:
+            raise ValueError(
+                f"Prior '{self.name}' is proper, so its transform is normalised. "
+                "Use mgf(t)."
+            )
+        t_arr = np.asarray(t_val, dtype=float)[()]
+        check_integral_exists(0.0, t_arr, np.inf, self)
+        with np.errstate(over="ignore", under="ignore"):
+            return self.mgf(t_arr)
+
     def _mgf_source(self, t_val):
         """The prior whose density and MGF the caller gave, and `t` on its scale."""
         return self, t_val
@@ -668,6 +774,7 @@ class MGFPrior:
             mgf_sym=mgf_sym,
             pdf_sym=pdf_sym,
             params=params,
+            is_proper=spec.get("is_proper", True),
             max_finite_moment=float(spec.get("max_finite_moment", float("inf"))),
             mgf_finite_below=float(spec.get("mgf_finite_below", float("inf"))),
             support=spec.get("support"),

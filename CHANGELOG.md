@@ -28,6 +28,8 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **Lean proofs for models**: the evidence of observations in groups, the MGF and the moments of
+  the posterior, and the closed forms of the gamma and beta-prime priors, at whole orders.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
@@ -63,6 +65,15 @@ without a deprecation period.
 - **A built-in Burr XII prior, `"burr xii"`**, with shapes `c` and `k` and a `scale`. The package
   integrates its density for every result. The log-logistic distribution is `k = 1`. The docstring
   gives the scale for a mean of one.
+- **`MGFPrior.is_proper`**, which is `False` for the improper priors and which a prior built by
+  hand or a registry module can set to `False`. `MGFPrior.unnormalized_laplace_transform(t)` gives
+  the integral that takes the place of the MGF of an improper prior.
+- **Two improper reference priors.** `"power"` has density `theta**(power - 1)` on `theta > 0`, and
+  `"truncated log uniform"` has density `1 / theta` above `lower`. The derivatives of their
+  unnormalised transforms have a closed form at every real order. The evidence is refused.
+- **A built-in prior `"tempered stable"`**, with index `alpha`, tempering rate `lam` and scale
+  `delta`. The derivative of its MGF at every real order comes from a contour integral, and its
+  density from a table. `alpha = 1/2` is the inverse Gaussian prior.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -71,6 +82,8 @@ without a deprecation period.
   scripts in `docs/tutorials` that run while the site is built. The cake, ship and coal-mining
   tutorials download their data. `pip install -e ".[docs]"` now also installs `myst-nb`,
   `jupytext`, `matplotlib` and `dynesty`.
+- The coal-mining tutorial compares gamma, inverse Gaussian and beta-prime priors, each with prior
+  means of 0.1, 1 and 10 disasters a year.
 - **A new layout for the documentation**, with the Furo theme in the colours of the logo, a landing
   page with links to each part, the examples as an ordered series, a copy button on code, and a link
   from every page to its source. The page "Tutorial" is now "Core concepts". The `docs` extra
@@ -219,6 +232,13 @@ without a deprecation period.
 
 ### Changed
 
+- **The evidence of a model with an improper prior is refused.** `MGFDerivative.evidence()`, and
+  `evidence()`, `clusters` and `log_constant` of `MGFLinearModel`, raise a `ValueError` for the
+  `heaviside` prior. They returned a number that depended on the constant chosen for its density.
+  Posterior quantities do not change, and the evidence of later data after `update` is still given.
+  A posterior that is improper is refused by an error that says so. A prior built by hand with
+  `max_finite_moment=0` is refused. An improper one has to set `is_proper=False`, and a proper one
+  with no finite moment of positive order a tiny positive number such as `5e-324`.
 - **`method="auto"` uses a prior's closed form for `D^a M(t)` where the prior declares one**, in place
   of integrating the density. This applies to the `gamma` and `inverse gaussian` priors, to the
   priors with a closed form under "Added", and to posteriors that started from any of them. For
@@ -397,6 +417,12 @@ The entries of this first list change results. Each gives a value before and aft
 scale unless it says otherwise. The values after were checked against closed forms or independent
 quadrature.
 
+- **Posterior moments, MGF, CDF and predictive lost digits at a large order or rate.** Pareto with
+  `alpha = 2.5`, `xi = 3`, a Poisson count of 2 and `scale=1e12`: the posterior mean was 3.00006 and is
+  now 3 + 1.0e-12. `MGFLinearModel` and posteriors used as priors had the same defect. An explicit
+  method raises a `ValueError` where its estimated error exceeds 1e-5. The evidence of an update with
+  very large new counts still carries the rounding of `log c(y)`.
+- **`MGFLinearModel` raised an `IndexError` for a design matrix of zero columns.** It is now a `ValueError`.
 - **`method="auto"` found no mass for a prior with a narrow support.** Uniform(1.2, 1.5) with
   Poisson counts [1, 2, 3]: evidence `-inf` before, -4.738756 after.
 - **`method="auto"` missed the mass near zero of a Gamma prior with a small shape.** Gamma(0.001, 0.001) with one count

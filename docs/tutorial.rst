@@ -140,7 +140,13 @@ These fields describe the prior and are optional:
 
 ``max_finite_moment``
    The supremum of the orders :math:`a` for which :math:`E[\theta^a]` is finite.
-   It matters for a heavy-tailed prior when :math:`b(y) = 0`.
+   It matters for a heavy-tailed prior when :math:`b(y) = 0`. Give a tiny positive
+   number such as ``5e-324`` for a proper prior with no finite moment of positive order.
+
+``is_proper``
+   ``False`` for an improper prior, whose density has an infinite integral. The
+   two fields above are then limited to 0. A proper prior needs a positive
+   ``max_finite_moment`` and an ``mgf_finite_below`` that is not negative.
 
 ``log_mgf_derivative``
    A function ``f(order, t)`` that returns the logarithm of the derivative of the
@@ -152,6 +158,40 @@ Every posterior method works with such a prior under the default method. The met
 that differentiate, and ``post_cdf`` with a symbolic argument, need a formula for the
 MGF truncated at a point, which a prior supplied in this way does not have. With them
 ``post_cdf``, ``post_quantile``, ``post_interval`` and ``post_sample`` raise an error.
+
+Improper priors
+---------------
+
+The density of an improper prior has an infinite integral, so its constant factor is
+arbitrary. The built-in ``"heaviside"`` prior is 1 for :math:`\theta \ge k`. The
+``"power"`` prior is :math:`\theta^{c-1}`, where the hyperparameter ``power`` is
+:math:`c > 0`. The ``"truncated log uniform"`` prior is :math:`1/\theta` above
+``lower``. In place of an MGF such a prior has the unnormalised Laplace transform
+:math:`\int e^{t\theta} p(\theta)\, d\theta`, which is finite for :math:`t < 0`:
+
+.. code-block:: python
+
+   flat = MGFPrior.from_registry("heaviside", params={"k": 0.0})
+   flat.is_proper                               # False
+   flat.unnormalized_laplace_transform(-4.0)    # 0.25
+
+   first = MGFDerivative(flat, data=[1, 2, 3], likelihood="poisson")
+   first.post_raw_moment(1, log=False)          # 2.333333, the mean of Gamma(7, 3)
+
+The constant cancels in every posterior quantity. The evidence would contain it, so
+``first.evidence()`` raises an error, and so do ``evidence()``, ``clusters`` and
+``log_constant`` of an :class:`~jumufraktiv.MGFLinearModel` in which any prior is
+improper. A Bayes factor against a model with another prior would contain the constant
+too, so these priors cannot be used to compare models by their evidence. A posterior is
+proper, so the evidence of later data given the first is
+available:
+
+.. code-block:: python
+
+   first.update(new_data=[5, 7]).evidence()     # -6.385493, log p(new data | first data)
+
+The posterior is proper where the derivative at :math:`t = -b(y)` is finite. Where it
+is not, as for :math:`b(y) = 0` with this prior, the constructor raises an error.
 
 Observations with different rates
 ---------------------------------
@@ -253,9 +293,12 @@ Choosing a differentiation backend
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
 their MGF at every order. Every built-in prior has one except ``"burr xii"``,
 ``"lognormal"``, ``"truncated normal"`` and ``"weibull"``, and at a numeric
-evaluation point ``auto`` uses it. The formula of the ``"beta prime"`` prior
-contains Tricomi's function, which is computed by a trapezoidal rule with a fixed
-number of nodes. For a prior without a formula it computes
+evaluation point ``auto`` uses it. At a very large order or rate, posterior
+quantities integrate the density instead, which keeps their digits. The formula of
+the ``"beta prime"`` prior contains Tricomi's function, which is computed by a
+trapezoidal rule with a fixed number of nodes. That of the ``"tempered stable"`` prior
+is a contour integral, computed in a similar way. For a prior without a formula it
+computes
 
 .. math::
 
@@ -294,8 +337,8 @@ You can name a method:
 ``"symbolic"``    whole; fractional     SymPy; for a fractional order, only where it
                   for some priors       finds a closed form, as for the gamma prior
 ``"bell"``        whole                 Bell polynomials of the cumulants
-``"jax"``         whole                 JAX; not for the Pareto and broken power-law
-                                        priors
+``"jax"``         whole                 JAX; not for the Pareto, broken power-law and
+                                        truncated log-uniform priors
 ``"scipy"``       fractional            trapezoid rule for the fractional integral
 ``"mpmath"``      fractional            the same integral at higher precision, in
                                         seconds per point

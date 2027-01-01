@@ -275,6 +275,7 @@ def test_a_posterior_used_as_a_prior_inherits_a_power_law_form(name, params):
     ("name", "params", "t_value"),
     [
         ("heaviside", {"k": 1e-200}, -1e-121),
+        ("truncated log uniform", {"lower": 1e200}, -1e110),
         ("pareto", {"alpha": 1.0, "xi": 1e-200}, -1e-121),
         ("uniform", {"a": 1e-200, "b": 1e-100}, -1e-121),
         ("uniform", {"a": 0.0, "b": 1e200}, -1e110),

@@ -245,7 +245,9 @@ def test_an_offset_with_and_without_a_closed_form(
         epsrel=1e-12,
         points=[1.0, 1.9, 5.0] if high > 2 else None,
     )[0]
-    assert model.evidence() == pytest.approx(math.log(value), abs=1e-9)
+    # `evidence` refuses the improper prior. The ratios of the class use this number.
+    found = model.evidence() if prior.is_proper else model._log_evidence
+    assert found == pytest.approx(math.log(value), abs=1e-9)
 
 
 # ==========================================================================
@@ -572,6 +574,7 @@ def test_the_ratio_cdf_is_a_cdf(counts, ratios):
         ({"design": -BLOCK}, ValueError, "design contains a negative"),
         ({"offset": [0, 0, 0, -1.0]}, ValueError, "offset contains a negative"),
         ({"design": BLOCK[:3]}, ValueError, "one row per observation"),
+        ({"design": np.empty((4, 0))}, ValueError, "design has no columns"),
         ({"offset": [1.0, 2.0]}, ValueError, "one entry per observation"),
         ({"design": BLOCK * [[1], [1], [1], [0]]}, ValueError, r"\(s\) 3 is"),
         ({"likelihood": "possion"}, ValueError, "Unknown likelihood"),
