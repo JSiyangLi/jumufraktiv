@@ -25,4 +25,5 @@ REFERENCE = PriorReference(
         logpdf=lambda th: stats.pareto.logpdf(th, b=2.5, scale=0.8),
         log_support=(np.log(0.8), 6.0),
     ),
+    log_mgf_derivative=True,
 )
