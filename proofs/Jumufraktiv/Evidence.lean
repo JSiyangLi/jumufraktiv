@@ -58,7 +58,8 @@ theorem integral_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (c a : ℝ) {b : ℝ}
 /-- The evidence of several observations that share one parameter,
 $\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta)
 = \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i$. The
-prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$. -/
+prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$. If
+the evidence is infinite, Lean gives both sides the value 0. -/
 theorem integral_prod_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (c a b : ι → ℝ)
     (hint : Integrable (fun θ => exp (-(∑ i ∈ s, b i) * θ)) μ) :
     ∫ θ, ∏ i ∈ s, kernel (c i) (a i) (b i) θ ∂μ
@@ -83,7 +84,8 @@ theorem prod_poisson_ae_eq_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset �
 /-- The evidence of independent Poisson counts $y_i$ with means $E_i\theta$ is
 $\big(\prod_i E_i^{y_i} / y_i!\big)\, M^{(A)}\big(-\sum_i E_i\big)$ with the whole order
 $A = \sum_i y_i$. The prior has only positive values, and its moment-generating function is finite
-at $-\sum_i E_i$. A prior of finite mass always meets the second condition. -/
+at $-\sum_i E_i$. A prior of finite mass always meets the second condition. If the evidence is
+infinite, Lean gives both sides the value 0. -/
 theorem integral_prod_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (E : ι → ℝ≥0) (y : ι → ℕ)
     (hint : Integrable (fun θ => exp (-(∑ i ∈ s, (E i : ℝ)) * θ)) μ) :
     ∫ θ, ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i} ∂μ
@@ -113,7 +115,8 @@ theorem prod_gammaPDFReal_ae_eq (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι)
 $\alpha_i$ and the unknown rate $\theta$ is
 $\Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\Big)\, D^A M\big(-\sum_i y_i\big)$ with the
 order $A = \sum_i \alpha_i$, which need not be whole. The prior has only positive values, and its
-moment-generating function is finite at $-\sum_i y_i$. -/
+moment-generating function is finite at $-\sum_i y_i$. If the evidence is infinite, Lean gives both
+sides the value 0. -/
 theorem integral_prod_gammaPDFReal (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (α y : ι → ℝ)
     (hy : ∀ i ∈ s, 0 < y i)
     (hint : Integrable (fun θ => exp (-(∑ i ∈ s, y i) * θ)) μ) :
