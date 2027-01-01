@@ -132,8 +132,9 @@ them.
 | Beside the layers | Holds |
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
-| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split. `clusters` reports the parts |
-| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
+| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split, unless `approximation="laplace"` allows an approximation. `clusters` reports the parts |
+| `laplace_approximation.py` | the corrected Laplace approximation of one cluster, and the importance sampling that checks it. `docs/approximate_clusters.rst` states the errors, which `tests/benchmarks/laplace_errors.py` measures |
+| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets, the CDF of a ratio and the one-dimensional integrals of `laplace_approximation.py` |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
@@ -149,7 +150,10 @@ them.
   `numeric_expectation`. A central moment as a difference of raw moments, and an upper tail
   as `1 − CDF`, lose their digits, and no backend offers those integrals.
 - `MGFLinearModel` asks `mgfDerivative` for every derivative. It looks at whether a prior
-  declares a closed form only to choose between an expansion and one quadrature.
+  declares a closed form only to choose between an expansion and one quadrature. A cluster
+  that it approximates goes to `laplace_approximation`, which reads the prior's log density.
+  An approximation is never used without `approximation="laplace"`, always warns, is refused
+  where its estimated error exceeds `MAX_ERROR`, and gives the evidence alone.
 - `derivativeDispatch` reads priors through the `MGFPrior` interface only. It must not know
   which distribution it is handling.
 - Priors never import from the inference layer.
@@ -520,6 +524,7 @@ ruff check --no-cache .            # lint
 ruff format --check .              # formatting
 python -m sphinx -W -E -b html docs docs/_build/html      # needs ".[docs]", runs the tutorials
 python tests/benchmarks/bench_vectorisation.py            # timings, never collected
+python tests/benchmarks/laplace_errors.py                 # error tables, never collected
 ```
 
 `CONTRIBUTING.md` has the doctest and notebook commands and the reasons for the flags. Run
@@ -542,10 +547,11 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | the default route | `test_analytic_route`, `test_closed_form_derivatives`, `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
+| several latent parameters | `test_linear_model`, `test_laplace_approximation` |
 | priors | `test_prior_functions`, `test_broken_power_law`, `test_*_prior` and `test_*_priors` (one kind of prior each), `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
 | the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
-| shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `prior_references/` (one module per registry prior) |
+| shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `laplace_reference.py` (clusters and their integrals), `prior_references/` (one module per registry prior) |
 
 **The command that collects a fixture decides which `conftest.py` holds it.**
 `pytest --doctest-modules jumufraktiv` collects from the package directory and never

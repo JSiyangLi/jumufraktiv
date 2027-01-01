@@ -49,6 +49,7 @@ positive latent parameters.
 
    installation
    tutorial
+   approximate_clusters
 
 .. toctree::
    :hidden:

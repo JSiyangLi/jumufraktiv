@@ -22,6 +22,9 @@ Main Classes
 .. autoclass:: jumufraktiv.MGFLinearModel_class.Cluster
    :no-members:
 
+.. autoclass:: jumufraktiv.laplace_approximation.LaplaceFit
+   :no-members:
+
 .. autoclass:: MGFPrior
    :members:
    :undoc-members:

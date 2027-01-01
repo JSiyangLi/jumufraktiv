@@ -240,6 +240,23 @@ class PosteriorTable:
         # The ratio is 0 where Y lies beyond the largest float64.
         return min(float(np.sum(mass * below)) + other._above, 1.0)
 
+    @property
+    def log_edges(self):
+        """Cell boundaries in ``log(theta)``, shape (n_cells + 1,)."""
+        return self.edges + np.log(self._theta0)
+
+    def log_theta_moments(self):
+        """Log of the integral, and the mean and the variance of ``log(theta)``.
+
+        Mass beyond the table is left out of the mean and the variance.
+        """
+        log_integral = self._integrand.offset[0] + np.log(self._total)
+        z, mass = self._nodes(self._left, self._width, self._rows)
+        s = z + self._offset[self._rows]
+        mean = np.sum(mass * s)
+        variance = np.sum(mass * (s - mean) ** 2)
+        return log_integral, mean + np.log(self._theta0), variance
+
     def moments_about_mean(self, max_order):
         """Central moments of the posterior.
 

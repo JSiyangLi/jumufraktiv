@@ -36,9 +36,13 @@ therefore classified by how many terms ``beta_j`` contains:
   the same route when quadrature is cheaper than expansion.
 
 A fractional order on an observation involving two or more latent parameters
-(or an offset coupled to another parameter) is not implemented and raises
+(or an offset coupled to another parameter) has no exact method here and raises
 ``NotImplementedError``. Each univariate derivative comes from
 :func:`~jumufraktiv.derivativeDispatch.mgfDerivative`.
+
+With ``approximation="laplace"``, a group of latent parameters that would be
+refused, for that reason or because its expansion is too large, is approximated by
+:mod:`jumufraktiv.laplace_approximation`.
 """
 
 import itertools
@@ -61,6 +65,7 @@ from jumufraktiv.derivativeDispatch import (
     canonical_method,
     mgfDerivative,
 )
+from jumufraktiv.laplace_approximation import LaplaceFit, laplace_approximation
 from jumufraktiv.like_stats._common import _as_float_array
 from jumufraktiv.MGFDerivative_class import (
     LIKELIHOOD_REGISTRY,
@@ -85,6 +90,8 @@ MAX_COEFFICIENTS = 10_000_000
 #: The same for an expansion in one latent parameter, in updates. Past it one
 #: quadrature is faster.
 MAX_WORK_ALONE = 1_000_000
+
+_ADVICE = "approximation='laplace' approximates the evidence of such latent parameters."
 
 
 @dataclass(frozen=True)
@@ -118,15 +125,19 @@ class Cluster:
         - ``"quadrature"``: one integral over the density of one latent
           parameter, because a fractional order meets an offset or because the
           expansion costs more.
+        - ``"laplace"``: a corrected Laplace approximation of the integral. The
+          other methods are exact up to rounding and quadrature, and this one is
+          not.
     coefficients, updates : int or float
         Size of that expansion: the number of entries of the array that holds
         its coefficients, zeros included, and an upper bound on the number of
         floating-point updates that compute them. A model is refused where
         they exceed ``MAX_COEFFICIENTS`` or ``MAX_WORK`` of
-        ``jumufraktiv.MGFLinearModel_class`` and one quadrature cannot replace
-        the expansion. They are 1 and 0 for ``"derivative"``. For
-        ``"quadrature"`` they describe the expansion that was not made, and are
-        infinite where a fractional order leaves no finite one.
+        ``jumufraktiv.MGFLinearModel_class``, one quadrature cannot replace the
+        expansion and no approximation is allowed. They are 1 and 0 for
+        ``"derivative"``. For ``"quadrature"`` and ``"laplace"`` they describe
+        the expansion that was not made, and are infinite where a fractional
+        order leaves no finite one.
     log_contribution : float
         Logarithm of the marginal likelihood of ``rows``,
 
@@ -140,6 +151,13 @@ class Cluster:
         own latent parameters, and :math:`c_j e^{-b_j d_j}` is part of
         :attr:`MGFLinearModel.log_constant
         <jumufraktiv.MGFLinearModel.log_constant>`.
+    laplace : LaplaceFit or None
+        For ``"laplace"``, the maximum that the approximation was made at and an
+        estimate of its error, as a
+        :class:`~jumufraktiv.laplace_approximation.LaplaceFit`. The Laplace
+        approximation without the corrections is ``log_contribution -
+        laplace.log_correction``. It is defined where no entry of
+        ``laplace.at_edge`` is True.
     """
 
     columns: tuple[int, ...]
@@ -148,13 +166,15 @@ class Cluster:
     coefficients: float
     updates: float
     log_contribution: float
+    laplace: LaplaceFit | None = None
 
 
 class _Plan(NamedTuple):
     """How one cluster is computed.
 
     `rows` are its rows in `_several`, and `expansion` is the polynomial that
-    `_expansion` returns for them, or None where the cluster is integrated.
+    `_expansion` returns for them, or None where the cluster is integrated or
+    approximated.
     """
 
     columns: np.ndarray
@@ -201,6 +221,21 @@ class MGFLinearModel:
         large whole-number orders on one latent parameter.
     log : bool, default True
         Whether :meth:`evidence` returns ``log p(y)`` (default) or ``p(y)``.
+    approximation : {'error', 'laplace', 'saddlepoint'}, default 'error'
+        What to do with latent parameters that are coupled by observations of a
+        fractional order, or whose expansion is too large.
+
+        - ``"error"``: raise an error.
+        - ``"laplace"``: use a corrected Laplace approximation for each such
+          cluster of parameters and emit a ``UserWarning``. The other clusters
+          stay exact. A cluster with an estimated error above 0.5 in its log
+          contribution is refused. :doc:`/approximate_clusters` gives the
+          formula and its measured errors. This option is unrelated to
+          ``likelihood="laplace"``, the Laplace distribution.
+        - ``"saddlepoint"``: not implemented.
+    force_approximation : bool, default False
+        Whether ``"laplace"`` also applies to coupled clusters that have an exact
+        result, which measures the error of the approximation.
     **kwargs
         Known parameters of the likelihood (scalars or shape ``(m,)``) and
         derivative options accepted by
@@ -222,17 +257,22 @@ class MGFLinearModel:
         Requested derivative backend.
     log : bool
         Whether :meth:`evidence` returns the log marginal likelihood.
+    approximation : str
+        What is done with a cluster that has no exact result.
+    force_approximation : bool
+        Whether every coupled cluster is approximated.
 
     Raises
     ------
     ValueError
         If shapes disagree, if ``design`` or ``offset`` contains a negative or
         non-finite entry, if some ``beta[j]`` is identically zero, if the
-        evidence diverges, or if coupled whole-number orders are too large to
-        expand.
+        evidence diverges, if coupled whole-number orders are too large to
+        expand, or if a cluster cannot be approximated.
     NotImplementedError
         If a fractional order falls on an observation involving several latent
-        parameters, or if a prior has free hyperparameters.
+        parameters and no approximation is allowed, if ``approximation`` is
+        ``"saddlepoint"``, or if a prior has free hyperparameters.
 
     Notes
     -----
@@ -279,6 +319,8 @@ class MGFLinearModel:
         likelihood: str = "poisson",
         method: str = "auto",
         log: bool = True,
+        approximation: str = "error",
+        force_approximation: bool = False,
         **kwargs: Any,
     ) -> None:
         self.likelihood = likelihood.lower()
@@ -307,6 +349,21 @@ class MGFLinearModel:
             self._options = {k: v for k, v in self._options.items() if k not in unread}
         self.method = method
         self.log = log
+        if approximation == "saddlepoint":
+            raise NotImplementedError(
+                "approximation='saddlepoint' is not implemented, because the quantity "
+                "it would approximate and the conditions for it are not defined yet. "
+                "Use approximation='laplace'."
+            )
+        if approximation not in {"error", "laplace"}:
+            raise ValueError(
+                f"Invalid approximation '{approximation}'. Choose from 'error' and "
+                f"'laplace'."
+            )
+        if force_approximation and approximation == "error":
+            raise ValueError("force_approximation=True needs approximation='laplace'")
+        self.approximation = approximation
+        self.force_approximation = force_approximation
 
         stats = each_func(data, **self._known)
         self._a = np.asarray(stats["a"], dtype=float)
@@ -337,11 +394,35 @@ class MGFLinearModel:
         self._expand(int_tol)
 
         self._tables: dict[int, PosteriorTable] = {}
+        # By the first column of the cluster.
+        self._fits = {
+            int(plan.columns[0]): self._approximate(plan)
+            for plan in self._plan
+            if plan.method == "laplace"
+        }
 
         # Evaluated here, as `MGFDerivative` does, so that a model which
         # cannot be computed says so where it is built.
         self._log_factors = self._log_cluster_factors()
         self._log_evidence = self._log_total(self._log_factors)
+        if self._fits:
+            error = sum(fit.estimated_error for _, fit in self._fits.values())
+            warnings.warn(
+                f"the evidence is approximate: {len(self._fits)} of the "
+                f"{len(self._plan)} cluster(s) of latent parameters used a corrected "
+                f"Laplace approximation. The estimated error of the log evidence is "
+                f"{error:+.2f}, and the attribute `clusters` has that of each cluster.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+    def __repr__(self) -> str:
+        m, n = self.design.shape
+        return (
+            f"<MGFLinearModel: likelihood={self.likelihood!r}, {m} observation(s), "
+            f"{n} latent parameter(s), {len(self._plan)} cluster(s), "
+            f"{len(self._fits)} of them approximate>"
+        )
 
     # ========================================================
     # STRUCTURE
@@ -400,17 +481,24 @@ class MGFLinearModel:
             rows = self._rows_touching(self._several, columns)
             fractional = rows[~whole[rows]]
             alone = len(columns) == 1
-            if fractional.size and not alone:
-                blocked.extend(fractional)
-                continue
             coefficients, updates = (
                 (math.inf, math.inf)
                 if fractional.size
                 else self._expansion_size(columns, rows)
             )
+            too_large = coefficients > MAX_COEFFICIENTS or updates > MAX_WORK
             if alone and updates > self._limit_alone(columns[0], int_tol):
                 method, expansion = "quadrature", None
-            elif coefficients > MAX_COEFFICIENTS or updates > MAX_WORK:
+            elif (
+                self.approximation == "laplace"
+                and not alone
+                and (too_large or self.force_approximation)
+            ):
+                method, expansion = "laplace", None
+            elif fractional.size:
+                blocked.extend(fractional)
+                continue
+            elif too_large:
                 raise ValueError(
                     f"expanding the {len(rows)} observation(s) that couple the "
                     f"{len(columns)} latent parameters {_listed(columns)} is too "
@@ -420,7 +508,7 @@ class MGFLinearModel:
                     f"{_rounded(MAX_COEFFICIENTS)} and {_rounded(MAX_WORK)}. "
                     f"The size of the array is the product, over those "
                     f"parameters, of one plus the total derivative order "
-                    f"involving each."
+                    f"involving each. {_ADVICE}"
                 )
             else:
                 method = "expansion" if rows.size else "derivative"
@@ -435,7 +523,7 @@ class MGFLinearModel:
                 f"derivative order and a parameter tied to more than one latent "
                 f"parameter. (d + r1*Theta1 + r2*Theta2)**a has no finite expansion "
                 f"for a fractional a, so the evidence needs a mixed fractional "
-                f"derivative, which this class does not implement."
+                f"derivative, which this class does not implement. {_ADVICE}"
             )
         column, sizes = np.array(axes, dtype=int).reshape(-1, 2).T
         self._column, self._ends = np.repeat(column, sizes), np.cumsum(sizes)
@@ -495,15 +583,49 @@ class MGFLinearModel:
         pieces = iter(np.split(batch, self._ends[:-1]))
         factors = []
         for plan in self._plan:
-            log_terms = plan.expansion
+            log_terms, columns = plan.expansion, plan.columns
+            if plan.method == "laplace":
+                moved = (orders != self._orders) | (points != self._points)
+                if moved[columns].any():
+                    raise NotImplementedError(self._evidence_only(columns))
+                factors.append(self._fits[int(columns[0])][0])
+                continue
             if log_terms is None:
-                i = plan.columns[0]
+                i = columns[0]
                 factors.append(self._log_integral(i, orders[i], points[i], plan.rows))
                 continue
             for values in np.ix_(*(next(pieces) for _ in log_terms.shape)):
                 log_terms = log_terms + values
             factors.append(float(np.logaddexp.reduce(log_terms, axis=None)))
         return factors
+
+    def _approximate(self, plan: _Plan) -> tuple[float, LaplaceFit]:
+        """A corrected Laplace approximation of one cluster's factor in the evidence."""
+        columns, rows = plan.columns, plan.rows
+        orders, points = self._orders[columns], self._points[columns]
+        design, powers = self.design[np.ix_(rows, columns)], self._a[rows]
+        priors = [self.priors[column] for column in columns]
+        total = orders + powers @ (design > 0.0)
+        for prior, order, point in zip(priors, total, points, strict=True):
+            check_integral_exists(order, point, np.inf, prior)
+        try:
+            return laplace_approximation(
+                priors, orders, points, design, self.offset[rows], powers, self._b[rows]
+            )
+        except (ValueError, RuntimeError) as error:
+            raise ValueError(
+                f"the corrected Laplace approximation is not usable for the cluster of "
+                f"the {len(columns)} latent parameters {_listed(columns)}: {error}"
+            ) from error
+
+    @staticmethod
+    def _evidence_only(columns: np.ndarray) -> str:
+        """The message for a posterior result of an approximated cluster."""
+        return (
+            f"the cluster of the {len(columns)} latent parameters {_listed(columns)} "
+            f"is approximated, and only its evidence is: the posterior of these "
+            f"parameters is not available."
+        )
 
     def _log_total(self, factors: list[float]) -> float:
         """The log of the product of `factors` and the factor free of `Theta`."""
@@ -699,6 +821,7 @@ class MGFLinearModel:
                     coefficients=plan.coefficients,
                     updates=plan.updates,
                     log_contribution=float(factor + log_free[member & in_one].sum()),
+                    laplace=self._fits.get(int(plan.columns[0]), (0.0, None))[1],
                 )
             )
         return tuple(clusters), float(log_free[~in_one].sum())
@@ -720,6 +843,11 @@ class MGFLinearModel:
         -------
         float
             The joint raw moment, or its logarithm.
+
+        Raises
+        ------
+        NotImplementedError
+            If an order of a parameter in an approximate cluster is not 0.
 
         Notes
         -----
@@ -758,6 +886,8 @@ class MGFLinearModel:
         ------
         ValueError
             If any ``r[i]`` lies at or beyond the edge of the MGF's domain.
+        NotImplementedError
+            If ``r[i]`` is not 0 for a parameter in an approximate cluster.
 
         Examples
         --------
@@ -822,7 +952,7 @@ class MGFLinearModel:
             derivative order also has an offset or involves another latent
             parameter. The marginal posterior is then a mixture rather than a
             single tilted prior; :meth:`post_raw_moment` and :meth:`post_mgf`
-            remain available.
+            remain available, except in an approximate cluster.
         ValueError
             If no observation involves this parameter, so its posterior equals
             its prior.
@@ -852,6 +982,9 @@ class MGFLinearModel:
 
     def _refuse_mixture(self, column: int) -> None:
         """Raise if the posterior of `column` is not a single tilted prior."""
+        for plan in self._plan:
+            if plan.method == "laplace" and column in plan.columns:
+                raise NotImplementedError(self._evidence_only(plan.columns))
         mixed = self._rows_touching(self._several, np.array([column]))
         if mixed.size:
             raise NotImplementedError(

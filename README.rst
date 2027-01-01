@@ -262,6 +262,10 @@ Full documentation is hosted at
 - `Core concepts <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__:
   the calculation, posterior methods, custom priors, ``parameter_scale``,
   ``MGFLinearModel``, and differentiation backends.
+- `Approximate clusters
+  <https://jsiyangli.github.io/jumufraktiv/approximate_clusters.html>`__: a
+  corrected Laplace approximation for models that ``MGFLinearModel`` cannot
+  evaluate exactly.
 - Worked tutorials (`examples overview
   <https://jsiyangli.github.io/jumufraktiv/examples.html>`__):
   `1. Pump failure <https://jsiyangli.github.io/jumufraktiv/tutorials/pump_failure.html>`__,
