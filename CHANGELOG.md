@@ -409,6 +409,12 @@ The entries of this first list change results. Each gives a value before and aft
 scale unless it says otherwise. The values after were checked against closed forms or independent
 quadrature.
 
+- **Posterior moments, MGF, CDF and predictive lost digits at a large order or rate.** Pareto with
+  `alpha = 2.5`, `xi = 3`, a Poisson count of 2 and `scale=1e12`: the posterior mean was 3.00006 and is
+  now 3 + 1.0e-12. `MGFLinearModel` and posteriors used as priors had the same defect. An explicit
+  method raises a `ValueError` where its estimated error exceeds 1e-5. The evidence of an update with
+  very large new counts still carries the rounding of `log c(y)`.
+- **`MGFLinearModel` raised an `IndexError` for a design matrix of zero columns.** It is now a `ValueError`.
 - **`method="auto"` found no mass for a prior with a narrow support.** Uniform(1.2, 1.5) with
   Poisson counts [1, 2, 3]: evidence `-inf` before, -4.738756 after.
 - **`method="auto"` missed the mass near zero of a Gamma prior with a small shape.** Gamma(0.001, 0.001) with one count

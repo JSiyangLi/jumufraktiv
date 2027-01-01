@@ -170,7 +170,8 @@ def inverse_gaussian_log_mgf_derivative(
         Derivative order(s), non-negative and not necessarily integer.
     t_val : float or array-like
         Evaluation point(s), at most ``lam_val / (2 mu_val**2)``. The endpoint
-        itself is admissible only at order zero.
+        itself is admissible only at order zero. The derivative is finite there
+        for every order below 1/2, and is not computed.
     mu_val : float or array-like
         Mean.
     lam_val : float or array-like
@@ -198,8 +199,8 @@ def inverse_gaussian_log_mgf_derivative(
     edge = root == 0.0
     if np.any(edge & (order > 0.0)):
         raise ValueError(
-            "D^a M(t) diverges at the edge of the MGF's domain, "
-            "t = lam / (2 mu^2), for every order a > 0"
+            "at the edge of the MGF's domain, t = lam / (2 mu^2), D^a M(t) is "
+            "computed at order a = 0 only. It is infinite there for a >= 1/2"
         )
     # In units of the tilted mean, so that `psi` does not leave float64's range.
     mean = mu_arr / np.where(edge, 1.0, root)

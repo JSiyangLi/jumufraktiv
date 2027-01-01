@@ -173,7 +173,7 @@ def test_analytic_refuses_what_no_closed_form_covers(gamma):
 def test_the_domain_is_checked_before_the_closed_form_is_called(gamma, method):
     _without_closed_form(gamma)
     for order in (1.5, [0, 1.5]):
-        with pytest.raises(ValueError, match="finite only for t < 3"):
+        with pytest.raises(ValueError, match="not computed at t = 3"):
             mgfDerivative(order, gamma, method=method, t=3.0)
         with pytest.raises(ValueError, match="non-negative"):
             mgfDerivative(np.negative(order) - 1, gamma, method=method, t=-1.0)

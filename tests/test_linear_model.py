@@ -574,6 +574,7 @@ def test_the_ratio_cdf_is_a_cdf(counts, ratios):
         ({"design": -BLOCK}, ValueError, "design contains a negative"),
         ({"offset": [0, 0, 0, -1.0]}, ValueError, "offset contains a negative"),
         ({"design": BLOCK[:3]}, ValueError, "one row per observation"),
+        ({"design": np.empty((4, 0))}, ValueError, "design has no columns"),
         ({"offset": [1.0, 2.0]}, ValueError, "one entry per observation"),
         ({"design": BLOCK * [[1], [1], [1], [0]]}, ValueError, r"\(s\) 3 is"),
         ({"likelihood": "possion"}, ValueError, "Unknown likelihood"),

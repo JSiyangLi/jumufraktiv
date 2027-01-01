@@ -306,7 +306,7 @@ def test_the_end_of_the_domain():
         prior.log_mgf_derivative(0.5, lam)
     with pytest.raises(ValueError, match="finite only for t <= lam"):
         prior.log_mgf_derivative(0.0, math.nextafter(lam, 2.0))
-    with pytest.raises(ValueError, match=r"finite only for t < 1\.7"):
+    with pytest.raises(ValueError, match=r"finite only for t <= 1\.7"):
         mgfDerivative(1, prior, t=lam)
     below = math.nextafter(lam, 0.0)
     assert mgfDerivative(1, prior, t=below)[0] == pytest.approx(

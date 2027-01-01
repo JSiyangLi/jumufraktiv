@@ -82,7 +82,7 @@ def _uniform_log(order, t_value, a=0.5, b=2.0, u=None):
         ({"t": -1.0, "u": 0.7}, "u must be None"),
         ({"t": -1.0, "complete": False}, "u must be provided"),
         ({"t": -1.0, "u": math.nan, "complete": False}, "must not be nan"),
-        ({"t": 3.0}, "diverges at t = 3"),
+        ({"t": 3.0}, "is not computed at t = 3"),
         ({"t": [-1.0, 4.0]}, "diverges at t = 4"),
     ],
 )

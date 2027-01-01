@@ -98,7 +98,7 @@ def test_a_concentrated_prior_tends_to_a_point_mass():
 
 
 def test_the_edge_of_the_domain():
-    """M is finite at t = lam / (2 mu^2). The derivatives are refused.
+    """M is finite at t = lam / (2 mu^2). The derivatives are refused, finite or not.
 
     The point next to the edge has too few digits to be told from it.
     """
@@ -109,7 +109,7 @@ def test_the_edge_of_the_domain():
     )
     for order in (0.3, 1):
         for point in (edge, math.nextafter(edge, 0.0)):
-            with pytest.raises(ValueError, match="diverges at the edge"):
+            with pytest.raises(ValueError, match="infinite there for a >= 1/2"):
                 inverse_gaussian_log_mgf_derivative(order, point, MU, LAM)
 
 
@@ -129,7 +129,7 @@ def test_the_edge_is_found_whatever_the_rounding():
         assert inverse_gaussian_logimgf(edge, mu, lam, np.inf) == pytest.approx(
             lam / mu
         )
-        with pytest.raises(ValueError, match="diverges at the edge"):
+        with pytest.raises(ValueError, match="infinite there for a >= 1/2"):
             inverse_gaussian_log_mgf_derivative(1.5, edge, mu, lam)
 
 

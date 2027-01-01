@@ -291,10 +291,12 @@ Choosing a differentiation backend
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
 their MGF at every order. Every built-in prior has one except ``"burr xii"``,
 ``"lognormal"``, ``"truncated normal"`` and ``"weibull"``, and at a numeric
-evaluation point ``auto`` uses it. The formula of the ``"beta prime"`` prior
-contains Tricomi's function, which is computed by a trapezoidal rule with a fixed
-number of nodes. That of the ``"tempered stable"`` prior is a contour integral,
-computed in a similar way. For a prior without a formula it computes
+evaluation point ``auto`` uses it. At a very large order or rate, posterior
+quantities integrate the density instead, which keeps their digits. The formula of
+the ``"beta prime"`` prior contains Tricomi's function, which is computed by a
+trapezoidal rule with a fixed number of nodes. That of the ``"tempered stable"`` prior
+is a contour integral, computed in a similar way. For a prior without a formula it
+computes
 
 .. math::
 

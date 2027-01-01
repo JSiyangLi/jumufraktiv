@@ -154,7 +154,7 @@ def test_the_domain_ends_at_half_of_psi():
     for a, t_value in ((0.0, math.nextafter(edge, 1.0)), (2.2, edge), (3.0, edge)):
         with pytest.raises(ValueError, match=message):
             prior.log_mgf_derivative(a, t_value)
-    with pytest.raises(ValueError, match=r"finite only for t < 0\.3"):
+    with pytest.raises(ValueError, match=r"not computed at t = 0\.3"):
         mgfDerivative(1, prior, t=edge)
 
 
