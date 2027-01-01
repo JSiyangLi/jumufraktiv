@@ -5,4 +5,9 @@ import Jumufraktiv.Posterior
 import Jumufraktiv.Groups
 import Jumufraktiv.Priors.Gamma
 import Jumufraktiv.Priors.BetaPrime
+import Jumufraktiv.Priors.PowerLaw
+import Jumufraktiv.Priors.GeneralizedInverseGaussian
+import Jumufraktiv.Priors.Mixture
+import Jumufraktiv.Priors.TruncatedNormal
 import Jumufraktiv.Examples.Core
+import Jumufraktiv.Examples.Priors
