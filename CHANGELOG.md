@@ -63,6 +63,8 @@ without a deprecation period.
   scripts in `docs/tutorials` that run while the site is built. The cake, ship and coal-mining
   tutorials download their data. `pip install -e ".[docs]"` now also installs `myst-nb`,
   `jupytext`, `matplotlib` and `dynesty`.
+- The coal-mining tutorial compares gamma, inverse Gaussian and beta-prime priors, each with prior
+  means of 0.1, 1 and 10 disasters a year.
 - **A new layout for the documentation**, with the Furo theme in the colours of the logo, a landing
   page with links to each part, the examples as an ordered series, a copy button on code, and a link
   from every page to its source. The page "Tutorial" is now "Core concepts". The `docs` extra

@@ -12,6 +12,7 @@ import sys
 import types
 import urllib.error
 
+import mpmath
 import numpy as np
 import pytest
 from scipy import integrate, stats
@@ -289,43 +290,89 @@ def test_coal_mining(monkeypatch):
     assert (y.size, y.sum()) == (112, 191)
     T = y.size
 
-    # Direct sums over the years of each period, and the Gamma(1, 1) integral
-    # A! / (1 + B)^(1 + A), against the evidence of each candidate.
-    def gamma_period(counts, shape=1.0, rate=1.0, exposure=None):
-        a, b = sum(counts), len(counts) if exposure is None else exposure
-        return (
-            shape * np.log(rate)
-            - gammaln(shape)
-            + gammaln(shape + a)
-            - (shape + a) * np.log(rate + b)
-        )
-
+    # The reference: the log integral of rate**(count + extra) * exp(-length * rate)
+    # against a prior density, for periods of years from index start up to stop. It is a
+    # trapezoidal rule in the logarithm of the rate. Each density is written out here.
+    total = np.r_[0, np.cumsum(y)]
     log_factorials = gammaln(y + 1).sum()
-    exact = np.array([gamma_period(y[:k]) + gamma_period(y[k:]) for k in range(1, T)])
-    np.testing.assert_allclose(page.log_evidence, exact - log_factorials, atol=1e-10)
-    posterior = np.exp(exact - logsumexp(exact))
-    np.testing.assert_allclose(page.probability, posterior, atol=1e-12)
-    assert page.probability.sum() == pytest.approx(1.0, abs=1e-12)
-    assert page.probability_ig.sum() == pytest.approx(1.0, abs=1e-12)
-
-    # The inverse Gaussian prior, by quadrature over the logarithm of each rate.
-    log_rate = np.linspace(-12.0, 5.0, 20_001)
+    step = 0.05
+    log_rate = np.arange(-32.0, 5.0, step)
     rate = np.exp(log_rate)
-    log_prior = stats.invgauss(1.0).logpdf(rate) + log_rate
 
-    def quadrature(counts):
-        log_density = log_prior + sum(counts) * log_rate - len(counts) * rate
-        return logsumexp(log_density) + np.log(log_rate[1] - log_rate[0])
+    def log_density(name, mean):
+        x = rate / mean
+        return {
+            "gamma": -x,
+            "inverse Gaussian": -0.5 * np.log(2 * np.pi * x**3)
+            - (x - 1) ** 2 / (2 * x),
+            "beta-prime": np.log(2) - 3 * np.log1p(x),
+        }[name] - np.log(mean)
 
-    candidates = [0, 19, 40, 110]
-    by_quadrature = [
-        quadrature(y[: k + 1]) + quadrature(y[k + 1 :]) for k in candidates
-    ]
+    def periods(log_prior, start, stop, extra=0):
+        start, stop = np.broadcast_arrays(start, stop)
+        power = (total[stop] - total[start] + extra + 1)[..., None]
+        log_integrand = log_prior + power * log_rate - (stop - start)[..., None] * rate
+        return logsumexp(log_integrand, axis=-1) + np.log(step)
+
+    tau = np.arange(1, T)
+    i, j = np.triu_indices(T - 1, 1)
+    assert i.size == 6105
+    names = ["gamma", "inverse Gaussian", "beta-prime"]
+    table = page.comparison
+    assert list(table.index) == [(m, name) for m in (0.1, 1.0, 10.0) for name in names]
+    for mean, name in table.index:
+        prior = log_density(name, mean)
+        before, after = periods(prior, 0, tau), periods(prior, tau, T)
+        one = before + after
+        two = before[i] + periods(prior, tau[i], tau[j]) + after[j]
+        weights = np.exp(one - logsumexp(one))
+        one_average = logsumexp(one) - np.log(111)
+        two_average = logsumexp(two) - np.log(6105)
+        expected = {
+            "probable year": years[one.argmax()],
+            "rate before": weights @ np.exp(periods(prior, 0, tau, extra=1) - before),
+            "rate after": weights @ np.exp(periods(prior, tau, T, extra=1) - after),
+            "log BF, one vs none": one_average - periods(prior, 0, T),
+            "log BF, two vs one": two_average - one_average,
+        }
+        assert dict(table.loc[(mean, name)]) == pytest.approx(expected, rel=1e-9)
+        if mean == 1.0:
+            np.testing.assert_allclose(
+                page.log_evidence[name], one - log_factorials, atol=1e-9
+            )
+            np.testing.assert_allclose(page.probability[name], weights, atol=1e-11)
+            quantiles = np.searchsorted(np.cumsum(weights), [0.5, 0.025, 0.975])
+            assert list(page.change.loc[name]) == pytest.approx(
+                [expected["probable year"], weights.max(), *years[quantiles]]
+            )
+
+    # Closed forms, which also check the quadrature: the Gamma(1, 1) integral
+    # A! / (1 + B)^(1 + A), and 2 A! U(1 + A, A - 1, B) for the beta-prime prior.
+    def gamma_period(counts, exposure=None):
+        a, b = sum(counts), len(counts) if exposure is None else exposure
+        return gammaln(1 + a) - (1 + a) * np.log(1 + b)
+
+    def beta_prime_period(counts):
+        a = int(sum(counts))
+        value = 2 * mpmath.factorial(a) * mpmath.hyperu(1 + a, a - 1, len(counts))
+        return float(mpmath.log(value))
+
+    exact = np.array([gamma_period(y[:k]) + gamma_period(y[k:]) for k in range(1, T)])
     np.testing.assert_allclose(
-        page.one_change(page.inverse_gaussian)[candidates] + log_factorials,
-        by_quadrature,
-        atol=1e-8,
+        page.log_evidence["gamma"], exact - log_factorials, atol=1e-10
     )
+    for k in (1, 20, 41, 111):
+        assert page.log_evidence.loc[years[k - 1], "beta-prime"] == pytest.approx(
+            beta_prime_period(y[:k]) + beta_prime_period(y[k:]) - log_factorials,
+            abs=1e-10,
+        )
+    # Statements in the text: the medians, from log 2 and sqrt(2) - 1, and the factor of
+    # two between two evidences.
+    assert [round(x, 2) for x in (np.log(2), np.sqrt(2) - 1)] == [0.69, 0.41]
+    at_1891 = page.log_evidence.loc[1891]
+    assert np.exp(at_1891["gamma"] - at_1891["beta-prime"]) == pytest.approx(2, abs=0.3)
+    posterior = np.exp(exact - logsumexp(exact))
+    np.testing.assert_allclose(page.probability.sum(), 1.0, atol=1e-12)
 
     # The mean rate and the predictive probabilities, from the gamma posteriors.
     def by_year(function):
@@ -355,51 +402,31 @@ def test_coal_mining(monkeypatch):
     ratio = page.rates.loc["after / before", "median"]
     assert ratio == pytest.approx(0.30, abs=0.01)
 
-    # No change, and two of them, for every prior that is a gamma distribution.
-    shapes = {
-        "gamma, mean 1, sd 1": (1.0, 1.0),
-        "gamma, mean 1, sd 0.5": (4.0, 4.0),
-        "gamma, mean 10, sd 10": (1.0, 0.1),
-    }
-    table = page.comparison
-    for name, prior in shapes.items():
-        none = gamma_period(y, *prior)
-        one = [
-            gamma_period(y[:k], *prior) + gamma_period(y[k:], *prior)
-            for k in range(1, T)
-        ]
-        two = [
-            gamma_period(y[:j], *prior)
-            + gamma_period(y[j:k], *prior)
-            + gamma_period(y[k:], *prior)
-            for j in range(1, T)
-            for k in range(j + 1, T)
-        ]
-        assert len(two) == 6105
-        one_average = logsumexp(one) - np.log(111)
-        two_average = logsumexp(two) - np.log(6105)
-        assert table.loc[name, "log BF, one vs none"] == pytest.approx(
-            one_average - none, abs=1e-9
-        )
-        assert table.loc[name, "log BF, two vs one"] == pytest.approx(
-            two_average - one_average, abs=1e-9
-        )
-
-    # Statements in the text.
-    assert (page.low, page.high) == (1886, 1896)
-    in_interval = (years[:-1] >= 1886) & (years[:-1] <= 1896)
-    assert page.probability[in_interval].sum() == pytest.approx(0.98, abs=0.005)
-    assert page.probability.max() < 0.25
-    assert np.abs(page.probability - page.probability_ig).max() < 0.005
+    # Statements in the text about the three priors with mean one.
+    at_ten = {name: prior.pdf_func(10.0) for name, prior in page.priors.items()}
+    ratios = [at_ten["beta-prime"] / at_ten[name] for name in names[:2]]
+    assert ratios == pytest.approx([33, 7], abs=0.5)
+    assert np.all(page.change["most probable"] == 1891)
+    assert np.all(page.change["its probability"].between(0.24, 0.25))
+    assert np.all(page.change["95% low"] == 1886)
+    assert np.all(page.change["95% high"] == 1896)
+    in_interval = page.probability.loc[1886:1896].sum()
+    np.testing.assert_allclose(in_interval, 0.98, atol=0.005)
     assert page.rate_before.mean() / page.rate_after.mean() == pytest.approx(
         3.3, abs=0.3
     )
+
+    # Statements in the text about the other means.
     assert np.all(table["probable year"] == 1891)
-    assert np.all(table["log BF, one vs none"] > 27)
-    favoured = np.exp(table["log BF, two vs one"].iloc[:3])
-    assert favoured.min() > 3.0
-    assert favoured.max() < 5.5
-    assert -0.3 < table["log BF, two vs one"].iloc[3] < 0
+    assert np.all(table["log BF, one vs none"] > 13)
+    assert y[years <= 1891].mean() == pytest.approx(3.1, abs=0.05)
+    assert table.loc[(0.1, "gamma"), "rate before"] == pytest.approx(2.5, abs=0.05)
+    assert table.loc[(0.1, "beta-prime"), "rate before"] == pytest.approx(3.1, abs=0.05)
+    second_change = np.exp(table["log BF, two vs one"])
+    assert np.all(second_change.loc[1.0].between(4.0, 5.5))
+    others = second_change.drop(1.0)
+    assert others.min() == pytest.approx(0.2, abs=0.05)
+    assert others.max() == pytest.approx(1.7, abs=0.05)
     assert years[page.best] == 1947
     assert page.second_high - page.second_low == 62
     assert years[page.best + 1 :].size == 15
