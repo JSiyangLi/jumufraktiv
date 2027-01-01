@@ -20,22 +20,27 @@ open MeasureTheory Set Real
 
 variable {a t θ : ℝ}
 
-/-- The Liouville-Caputo derivative of order $a \ge 0$ with lower limit $-\infty$. For a whole
-number $a$ it is the ordinary derivative $f^{(a)}(t)$. For any other $a$ it is
-$D^a f(t) = \frac{1}{\Gamma(n - a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is the
-smallest whole number above $a$. The derivative is inside the integral. The Riemann-Liouville
-derivative, which has the derivative outside the integral, is a different operator. Lean gives the
-value 0 to a derivative that does not exist and to an integral that does not converge absolutely.
-For $a < 0$ the formula has $n = 0$ and is an integral of
-$f$, which the package does not use. -/
+/-- The derivative $D^a f(t)$ of order $a \ge 0$, as the package computes it. For a whole number $a$
+it is the ordinary $a$-th derivative, taken from the left. For any other $a$ it is the
+Liouville-Caputo derivative with lower limit $-\infty$,
+$D^a f(t) = \frac{1}{\Gamma(n - a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is
+the smallest whole number above $a$. Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to
+a derivative that does not exist and to an integral that does not converge absolutely. For $a < 0$
+the formula has $n = 0$ and is an integral of $f$, which the package does not use. -/
 noncomputable def caputoDeriv (a : ℝ) (f : ℝ → ℝ) (t : ℝ) : ℝ :=
-  if a = ⌈a⌉₊ then iteratedDeriv ⌈a⌉₊ f t
+  if a = ⌈a⌉₊ then iteratedDerivWithin ⌈a⌉₊ f (Iic t) t
   else 1 / Gamma (⌈a⌉₊ - a) * ∫ u in Ioi 0, u ^ (⌈a⌉₊ - a - 1) * iteratedDeriv ⌈a⌉₊ f (t - u)
 
-/-- At a whole order $n$ the Liouville-Caputo derivative is the ordinary $n$-th derivative. -/
 theorem caputoDeriv_natCast (n : ℕ) (f : ℝ → ℝ) (t : ℝ) :
-    caputoDeriv n f t = iteratedDeriv n f t := by
+    caputoDeriv n f t = iteratedDerivWithin n f (Iic t) t := by
   simp [caputoDeriv]
+
+/-- At a whole order $n$ the derivative is the ordinary $n$-th derivative of every function that has
+$n$ continuous derivatives around $t$. -/
+theorem caputoDeriv_natCast_of_contDiffAt {n : ℕ} {f : ℝ → ℝ} (hf : ContDiffAt ℝ n f t) :
+    caputoDeriv n f t = iteratedDeriv n f t := by
+  rw [caputoDeriv_natCast]
+  exact iteratedDerivWithin_eq_iteratedDeriv (uniqueDiffOn_Iic t) hf (mem_Iic.2 le_rfl)
 
 theorem caputoDeriv_of_not_whole (ha : ∀ n : ℕ, a ≠ n) (f : ℝ → ℝ) (t : ℝ) :
     caputoDeriv a f t = 1 / Gamma (⌈a⌉₊ - a)
@@ -47,7 +52,8 @@ theorem lt_natCeil_of_not_whole (ha : ∀ n : ℕ, a ≠ n) : a < ⌈a⌉₊ :=
 
 /-- The derivative of a constant function $c$ is 0 at every order $a > 0$. -/
 theorem caputoDeriv_const (ha : 0 < a) (c : ℝ) : caputoDeriv a (fun _ => c) t = 0 := by
-  simp [caputoDeriv, iteratedDeriv_const, (Nat.ceil_pos.2 ha).ne']
+  have hn := (Nat.ceil_pos.2 ha).ne'
+  simp [caputoDeriv, iteratedDeriv_const, iteratedDerivWithin_const, hn]
 
 /-- The integral in the Riemann-Liouville derivative of a constant function $c \ne 0$,
 $\int_0^\infty u^{\gamma-1}\, c\, du$, is infinite for every $\gamma$. The constant function
@@ -96,7 +102,7 @@ the constant 1, and both sides are 0 for $a > 0$ and 1 for $a = 0$. -/
 theorem caputoDeriv_exp (ha : 0 ≤ a) (hθ : 0 ≤ θ) :
     caputoDeriv a (fun s => exp (s * θ)) t = θ ^ a * exp (t * θ) := by
   obtain ⟨n, rfl⟩ | h := exists_or_forall_not fun n : ℕ => a = n
-  · rw [caputoDeriv_natCast, iteratedDeriv_exp_mul_const, rpow_natCast]
+  · rw [caputoDeriv_natCast_of_contDiffAt (by fun_prop), iteratedDeriv_exp_mul_const, rpow_natCast]
   obtain rfl | hθ := hθ.eq_or_lt
   · have ha : 0 < a := ha.lt_of_ne fun h0 => h 0 (by simp [← h0])
     simp [caputoDeriv_const ha, zero_rpow ha.ne']
