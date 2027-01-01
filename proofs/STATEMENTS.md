@@ -5,15 +5,16 @@ Written by `Statements.lean`. Edit the docstrings in the Lean files.
 ## Jumufraktiv.Derivative
 
 ### `Jumufraktiv.caputoDeriv`
-<!-- Jumufraktiv.caputoDeriv | 9718819511823597795 | 3087578915425473793 -->
+<!-- Jumufraktiv.caputoDeriv | 9718819511823597795 | 11144004839423215830 -->
 
 The derivative $D^a f(t)$ of order $a$, as the package computes it for $a \ge 0$. For a whole
 number $a$ it is the ordinary $a$-th derivative, taken from the left. For any other $a$ it is the
 Liouville-Caputo derivative with lower limit $-\infty$, $D^a f(t) = \frac{1}{\Gamma(n - a)}
 \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is the smallest whole number above $a$.
-Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a derivative that does not exist and
-to an integral that does not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an
-integral of $f$, called the fractional integral of order $-a$.
+Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a first derivative that does not
+exist, and a higher derivative is built from that value. Lean also gives 0 to an integral that does
+not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an integral of $f$, called the
+fractional integral of order $-a$.
 
 ```lean
 Jumufraktiv.caputoDeriv (a : ℝ) (f : ℝ → ℝ) (t : ℝ) : ℝ :=
@@ -292,12 +293,13 @@ Jumufraktiv.integral_kernel {μ : MeasureTheory.Measure ℝ} (hpos : ∀ᵐ (θ 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
 ### `Jumufraktiv.integral_prod_kernel`
-<!-- Jumufraktiv.integral_prod_kernel | 2867649011599078361 | 3717588275957230095 -->
+<!-- Jumufraktiv.integral_prod_kernel | 2867649011599078361 | 6551755716553774500 -->
 
 The evidence of several observations that share one parameter,
 $\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta)
 = \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i$. The
-prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$.
+prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$. If
+the evidence is infinite, Lean gives both sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_kernel.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
@@ -322,12 +324,13 @@ Jumufraktiv.poisson_eq_kernel (E : NNReal) (y : ℕ) (θ : NNReal) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.integral_prod_poisson`
-<!-- Jumufraktiv.integral_prod_poisson | 16950698686228351791 | 12858732523847310938 -->
+<!-- Jumufraktiv.integral_prod_poisson | 16950698686228351791 | 1971973666373325052 -->
 
 The evidence of independent Poisson counts $y_i$ with means $E_i\theta$ is
 $\big(\prod_i E_i^{y_i} / y_i!\big)\, M^{(A)}\big(-\sum_i E_i\big)$ with the whole order
 $A = \sum_i y_i$. The prior has only positive values, and its moment-generating function is finite
-at $-\sum_i E_i$. A prior of finite mass always meets the second condition.
+at $-\sum_i E_i$. A prior of finite mass always meets the second condition. If the evidence is
+infinite, Lean gives both sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
@@ -356,13 +359,14 @@ Jumufraktiv.gammaPDFReal_eq_kernel (α θ : ℝ) {y : ℝ} (hy : (0 : ℝ) ≤ y
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.integral_prod_gammaPDFReal`
-<!-- Jumufraktiv.integral_prod_gammaPDFReal | 6948336724203820078 | 2931863046681696798 -->
+<!-- Jumufraktiv.integral_prod_gammaPDFReal | 6948336724203820078 | 4306829849480327391 -->
 
 The evidence of independent observations $y_i > 0$ from gamma distributions with known shapes
 $\alpha_i$ and the unknown rate $\theta$ is
 $\Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\Big)\, D^A M\big(-\sum_i y_i\big)$ with the
 order $A = \sum_i \alpha_i$, which need not be whole. The prior has only positive values, and its
-moment-generating function is finite at $-\sum_i y_i$.
+moment-generating function is finite at $-\sum_i y_i$. If the evidence is infinite, Lean gives both
+sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1}
@@ -658,7 +662,7 @@ Jumufraktiv.group_factor_eq_one.{u_1, u_2} {ν : MeasureTheory.Measure ℝ} {ι 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
 ### `Jumufraktiv.integral_pi_poisson_regression`
-<!-- Jumufraktiv.integral_pi_poisson_regression | 11611089983898651589 | 13530781093016286297 -->
+<!-- Jumufraktiv.integral_pi_poisson_regression | 11611089983898651589 | 4605953236957125017 -->
 
 The evidence of a Poisson regression with groups. The counts $y_i$ are independent with means
 $E_i\, e^{x_i \cdot \beta}\, \theta_{g(i)}$, where $E_i \ge 0$ is an exposure, $x_i$ are covariates
@@ -671,6 +675,7 @@ moment-generating function $M_j$ is finite at $-B_j$. By `integrable_exp_of_nonp
 finite mass always meets this condition, because $-B_j \le 0$. An improper prior of a group with
 $A_j = 0$ can have $M_j(-B_j) = \infty$. Lean then gives both sides the value 0, and the formula
 says nothing about the evidence. An improper prior of a group without observations is such a case.
+The same happens if $M_j^{(A_j)}(-B_j)$ is infinite for a group with $A_j > 0$.
 
 ```lean
 Jumufraktiv.integral_pi_poisson_regression.{u_1, u_2, u_3} {ι : Type u_1} {G : Type u_2} {κ : Type u_3} [Fintype G]
@@ -919,12 +924,26 @@ Jumufraktiv.integrable_rpow_betaPrimeMeasure_iff {a b s : ℝ} (ha : (0 : ℝ) <
 
 Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
 
+### `Jumufraktiv.integrable_exp_betaPrimeMeasure_iff`
+<!-- Jumufraktiv.integrable_exp_betaPrimeMeasure_iff | 4697792633928707571 | 14915325147980938286 -->
+
+The moment-generating function of the beta-prime prior with shapes $a, b > 0$ and scale $s > 0$
+is finite at $t$ exactly when $t \le 0$. If it were finite at some $t > 0$, then every moment of
+order $q \ge 0$ would be finite. The moments of order $q \ge b$ are infinite.
+
+```lean
+Jumufraktiv.integrable_exp_betaPrimeMeasure_iff {a b s t : ℝ} (ha : (0 : ℝ) < a) (hb : (0 : ℝ) < b) (hs : (0 : ℝ) < s) :
+  MeasureTheory.Integrable (fun θ => Real.exp (t * θ)) (Jumufraktiv.betaPrimeMeasure a b s) ↔ t ≤ (0 : ℝ)
+```
+
+Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
+
 ### `Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero`
-<!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero | 13347070104431753629 | 10909596267967895399 -->
+<!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero | 13347070104431753629 | 14117653628094340233 -->
 
 The derivative of real order $-a < q < b$ of the moment-generating function of the beta-prime
-prior with shapes $a, b > 0$ and scale $s > 0$ at the last point where it is finite is the moment
-$D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$.
+prior with shapes $a, b > 0$ and scale $s > 0$ at 0, the last point where it is finite, is the
+moment $D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$.
 
 ```lean
 Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero {a b s : ℝ} (ha : (0 : ℝ) < a) (hb : (0 : ℝ) < b) (hs : (0 : ℝ) < s)

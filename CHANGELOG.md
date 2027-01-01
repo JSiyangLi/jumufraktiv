@@ -24,15 +24,11 @@ without a deprecation period.
   `post_interval` and `post_sample` work for every prior with a density, including one built by
   hand, under `method="auto"` and `method="expectation"`. A method that needs a missing formula
   raises an error that names the prior and `method='auto'`.
-- **Lean proofs of the exact identities**, in `proofs/`. The first ones cover derivatives of whole
-  order: the derivative of the MGF as an integral over the prior, and the evidence as such a
-  derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
-  ship the folder.
-- **Lean proofs for models**: the evidence of observations in groups, the MGF and the moments of
-  the posterior, and the closed forms of the gamma and beta-prime priors, at whole orders.
-- **Lean proofs for fractional orders**: the Liouville--Caputo derivative of the MGF as an integral
-  over the prior, and the results above for every real order of zero or more, including the gamma
-  likelihood.
+- **Lean proofs of the exact identities**, in `proofs/`: the derivative of the MGF of every real order
+  as an integral over the prior, the evidence, models with groups, the MGF and the moments of the
+  posterior, and the closed forms of the gamma and beta-prime priors. Each holds at every point where
+  the MGF is finite, for proper and improper priors. `proofs/THEOREM_MAP.md` gives each result in words
+  with its conditions, the Python code and the tests. An installed package does not contain the folder.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too

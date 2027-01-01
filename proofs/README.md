@@ -34,9 +34,9 @@ runs these commands when the folder changes.
   Its mass may be infinite, so improper priors are included. Working with measures covers
   densities, discrete priors and mixtures of both.
 - **The moment-generating function $M$ is finite at the points that a result uses**, such as $-b$.
-  The last point where $M$ is finite is included. A moment can be infinite there. Lean gives the
-  value 0 to an infinite integral and to a derivative that does not exist, so the formulas then have
-  0 on both sides.
+  The last point where $M$ is finite is included. A moment can be infinite there, and the derivative
+  of $M$ of the same order then does not exist. Lean gives both the value 0, so the formulas have 0
+  on both sides.
 - **The orders are real numbers**, and one definition, `caputoDeriv`, covers them. At a whole order
   it is the ordinary derivative, taken from the left because $M$ can be infinite on the right. At
   any other order $a > 0$ it is the Liouville-Caputo derivative with lower limit $-\infty$, which the

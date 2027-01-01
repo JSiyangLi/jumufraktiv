@@ -83,7 +83,7 @@ moment-generating function $M_j$ is finite at $-B_j$. By `integrable_exp_of_nonp
 finite mass always meets this condition, because $-B_j \le 0$. An improper prior of a group with
 $A_j = 0$ can have $M_j(-B_j) = \infty$. Lean then gives both sides the value 0, and the formula
 says nothing about the evidence. An improper prior of a group without observations is such a case.
--/
+The same happens if $M_j^{(A_j)}(-B_j)$ is infinite for a group with $A_j > 0$. -/
 theorem integral_pi_poisson_regression [∀ j, SigmaFinite (μ j)]
     (hpos : ∀ j, ∀ᵐ θ ∂μ j, 0 < θ) (s : Finset ι) (g : ι → G) (E : ι → ℝ≥0) (x : ι → κ → ℝ)
     (β : κ → ℝ) (y : ι → ℕ)
