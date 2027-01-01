@@ -116,43 +116,6 @@ end Clusters
 
 /-! ### The joint posterior -/
 
-section Posterior
-
-variable [MeasurableSpace Ω] {ν : Measure Ω} {L : Ω → ℝ}
-
--- TEMP from Posterior: `posterior` with any measurable space in place of the real line.
-/-- The posterior of one or several parameters under the prior $\nu$ and the likelihood $L$. It is
-the measure with the density $L(\theta) / \int L\, d\nu$ with respect to the prior. Lean divides by
-0 with the result 0, so it is the zero measure when the evidence is 0 or infinite. -/
-noncomputable def jointPosterior (ν : Measure Ω) (L : Ω → ℝ) : Measure Ω :=
-  ν.withDensity fun θ => ENNReal.ofReal (L θ / ∫ x, L x ∂ν)
-
--- TEMP from Posterior
-theorem jointPosterior_congr_ae {L' : Ω → ℝ} (h : L =ᵐ[ν] L') :
-    jointPosterior ν L = jointPosterior ν L' := by
-  rw [jointPosterior, integral_congr_ae h]
-  exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
-
--- TEMP from Posterior
-theorem isProbabilityMeasure_jointPosterior (hL : 0 ≤ᵐ[ν] L) (hne : ∫ θ, L θ ∂ν ≠ 0) :
-    IsProbabilityMeasure (jointPosterior ν L) := by
-  refine ⟨?_⟩
-  rw [jointPosterior, withDensity_apply _ .univ, Measure.restrict_univ,
-    ← ofReal_integral_eq_lintegral_ofReal ((Integrable.of_integral_ne_zero hne).div_const _)
-      (hL.mono fun θ hθ => div_nonneg hθ (integral_nonneg_of_ae hL)),
-    integral_div, div_self hne, ENNReal.ofReal_one]
-
--- TEMP from Posterior
-theorem integral_jointPosterior (hL : 0 ≤ᵐ[ν] L) (hm : AEMeasurable L ν) (f : Ω → ℝ) :
-    ∫ θ, f θ ∂jointPosterior ν L = (∫ θ, f θ * L θ ∂ν) / ∫ θ, L θ ∂ν := by
-  rw [jointPosterior, integral_withDensity_eq_integral_toReal_smul₀ (by fun_prop) (by simp),
-    ← integral_div]
-  refine integral_congr_ae (hL.mono fun θ hθ => ?_)
-  simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
-  ring
-
-end Posterior
-
 namespace LinearModel
 
 variable [Fintype ι] [DecidableEq ι] [Fintype G] [DecidableEq G] {m : LinearModel ι G}
@@ -192,7 +155,7 @@ theorem integral_tilt_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
     (hq : ∀ j, 0 ≤ q j + m.order j) (hint : Integrable m.likelihood (Measure.pi μ))
     (hintq : Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
       (Measure.pi μ)) :
-    ∫ θ, ∏ j, θ j ^ q j * exp (r j * θ j) ∂jointPosterior (Measure.pi μ) m.likelihood
+    ∫ θ, ∏ j, θ j ^ q j * exp (r j * θ j) ∂posterior (Measure.pi μ) m.likelihood
       = m.expansion μ (fun j => q j + m.order j) (fun j => r j - m.rate j)
         / m.expansion μ m.order (fun j => -m.rate j) := by
   have := fun j => sigmaFinite_of_integrable_exp (hM j)
@@ -200,7 +163,7 @@ theorem integral_tilt_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
     rw [Pi.zero_apply, likelihood_eq hm hθ]
     exact mul_nonneg (const_pos hm hc).le (sum_nonneg fun k _ => mul_nonneg (coeff_nonneg hm k)
       (prod_nonneg fun j _ => by have := hθ j; positivity))
-  rw [integral_jointPosterior hL measurable_likelihood.aemeasurable,
+  rw [integral_posterior hL measurable_likelihood.aemeasurable,
     integral_tilt hm hpos hMr hq hintq, integral_likelihood hm hpos hM hint,
     mul_div_mul_left _ _ (const_pos hm hc).ne']
 
@@ -212,7 +175,7 @@ theorem integral_rpow_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
     (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x) (hM : ∀ j, Integrable (fun x => exp (-m.rate j * x)) (μ j))
     (hq : ∀ j, 0 ≤ q j + m.order j) (hint : Integrable m.likelihood (Measure.pi μ))
     (hintq : Integrable (fun θ => (∏ j, θ j ^ q j) * m.likelihood θ) (Measure.pi μ)) :
-    ∫ θ, ∏ j, θ j ^ q j ∂jointPosterior (Measure.pi μ) m.likelihood
+    ∫ θ, ∏ j, θ j ^ q j ∂posterior (Measure.pi μ) m.likelihood
       = m.expansion μ (fun j => q j + m.order j) (fun j => -m.rate j)
         / m.expansion μ m.order (fun j => -m.rate j) := by
   simpa using integral_tilt_posterior (r := 0) hm hc hpos hM (by simpa using hM) hq hint
@@ -226,7 +189,7 @@ theorem integral_exp_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
     (hMr : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
     (hint : Integrable m.likelihood (Measure.pi μ))
     (hintr : Integrable (fun θ => exp (∑ j, r j * θ j) * m.likelihood θ) (Measure.pi μ)) :
-    ∫ θ, exp (∑ j, r j * θ j) ∂jointPosterior (Measure.pi μ) m.likelihood
+    ∫ θ, exp (∑ j, r j * θ j) ∂posterior (Measure.pi μ) m.likelihood
       = m.expansion μ m.order (fun j => r j - m.rate j)
         / m.expansion μ m.order (fun j => -m.rate j) := by
   have h := integral_tilt_posterior (q := 0) (r := r) hm hc hpos hM hMr
@@ -241,9 +204,9 @@ theorem isProbabilityMeasure_posterior [∀ j, SigmaFinite (μ j)] (hm : m.Valid
     (hc : ∀ i, 0 < m.c i) (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ 0)
     (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x) (hμ : ∀ j, μ j ≠ 0)
     (hint : Integrable m.likelihood (Measure.pi μ)) :
-    IsProbabilityMeasure (jointPosterior (Measure.pi μ) m.likelihood) := by
+    IsProbabilityMeasure (posterior (Measure.pi μ) m.likelihood) := by
   have h := (ae_pos hpos).mono fun θ hθ => likelihood_pos hm hc hterm hθ
-  refine isProbabilityMeasure_jointPosterior (h.mono fun θ hθ => hθ.le) ?_
+  refine isProbabilityMeasure_posterior (h.mono fun θ hθ => hθ.le) ?_
   rw [Ne, integral_eq_zero_iff_of_nonneg_ae (h.mono fun θ hθ => hθ.le) hint]
   intro h0
   have h1 : ∀ᵐ θ ∂Measure.pi μ, False := (h.and h0).mono fun θ hθ => hθ.1.ne' hθ.2
@@ -261,23 +224,23 @@ section Marginal
 
 variable [Fintype G] [DecidableEq G] {μ : G → Measure ℝ}
 
-theorem map_jointPosterior {Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω'] {ν : Measure Ω}
+theorem map_posterior {Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω'] {ν : Measure Ω}
     {ν' : Measure Ω'} {e : Ω → Ω'} {L : Ω' → ℝ} (he : MeasurePreserving e ν ν')
-    (hL : Measurable L) : (jointPosterior ν (L ∘ e)).map e = jointPosterior ν' L := by
+    (hL : Measurable L) : (posterior ν (L ∘ e)).map e = posterior ν' L := by
   ext s hs
   have h : ∫ x, L (e x) ∂ν = ∫ x, L x ∂ν' := by
     rw [← he.map_eq, integral_map he.aemeasurable hL.aestronglyMeasurable]
-  rw [Measure.map_apply he.measurable hs, jointPosterior, jointPosterior,
+  rw [Measure.map_apply he.measurable hs, posterior, posterior,
     withDensity_apply _ (he.measurable hs), withDensity_apply _ hs,
     ← he.setLIntegral_comp_preimage hs (by fun_prop)]
   simp only [Function.comp_apply, h]
 
-theorem jointPosterior_prod {Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
+theorem posterior_prod {Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
     {ν : Measure Ω} {ν' : Measure Ω'} [SFinite ν] [SFinite ν'] {F : Ω → ℝ} {H : Ω' → ℝ}
     (hF : Measurable F) (hH : Measurable H) (hF0 : 0 ≤ᵐ[ν] F) :
-    jointPosterior (ν.prod ν') (fun p => F p.1 * H p.2)
-      = (jointPosterior ν F).prod (jointPosterior ν' H) := by
-  rw [jointPosterior, jointPosterior, jointPosterior, prod_withDensity (by fun_prop) (by fun_prop),
+    posterior (ν.prod ν') (fun p => F p.1 * H p.2)
+      = (posterior ν F).prod (posterior ν' H) := by
+  rw [posterior, posterior, posterior, prod_withDensity (by fun_prop) (by fun_prop),
     integral_prod_mul]
   have h := (Measure.quasiMeasurePreserving_fst (μ := ν) (ν := ν')).ae hF0
   refine withDensity_congr_ae (h.mono fun p hp => ?_)
@@ -289,12 +252,12 @@ $F(\theta_j)$ times a function $H$ of the other latent parameters, for almost ev
 the prior. Both are nonnegative and measurable. The priors are independent and $\sigma$-finite, and
 the evidence is finite and not 0. Then the distribution of $\theta_j$ under the joint posterior is
 the posterior under its own prior and the likelihood $F$. -/
-theorem map_eval_jointPosterior [∀ j, SigmaFinite (μ j)] (j : G) {L : (G → ℝ) → ℝ} {F : ℝ → ℝ}
+theorem map_eval_posterior [∀ j, SigmaFinite (μ j)] (j : G) {L : (G → ℝ) → ℝ} {F : ℝ → ℝ}
     {H : ({l // l ≠ j} → ℝ) → ℝ} (hL : Measurable L) (hF : Measurable F) (hH : Measurable H)
     (hF0 : 0 ≤ᵐ[μ j] F) (hH0 : 0 ≤ᵐ[Measure.pi fun l : {l // l ≠ j} => μ l] H)
     (hLFH : ∀ᵐ θ ∂Measure.pi μ, L θ = F (θ j) * H fun l => θ l)
     (hne : ∫ θ, L θ ∂Measure.pi μ ≠ 0) :
-    (jointPosterior (Measure.pi μ) L).map (fun θ => θ j) = jointPosterior (μ j) F := by
+    (posterior (Measure.pi μ) L).map (fun θ => θ j) = posterior (μ j) F := by
   have he := measurePreserving_insertAt (μ := μ) j
   have h1 (p) : insertAt j p j = p.1 := by simp [insertAt]
   have h2 (p : ℝ × ({l // l ≠ j} → ℝ)) :
@@ -309,8 +272,8 @@ theorem map_eval_jointPosterior [∀ j, SigmaFinite (μ j)] (j : G) {L : (G → 
     rw [← integral_prod_mul, ← integral_congr_ae h3, ← he.map_eq,
       integral_map he.aemeasurable hL.aestronglyMeasurable]
     rfl
-  have := isProbabilityMeasure_jointPosterior hH0 (right_ne_zero_of_mul (h4 ▸ hne))
-  rw [← map_jointPosterior he hL, jointPosterior_congr_ae h3, jointPosterior_prod hF hH hF0,
+  have := isProbabilityMeasure_posterior hH0 (right_ne_zero_of_mul (h4 ▸ hne))
+  rw [← map_posterior he hL, posterior_congr_ae h3, posterior_prod hF hH hF0,
     Measure.map_map (by fun_prop) he.measurable]
   simp only [Function.comp_def, h1]
   exact (Measure.map_fst_prod ..).trans (by simp)
@@ -327,14 +290,14 @@ theorem LinearModel.map_eval_posterior [Fintype ι] [DecidableEq ι] {m : Linear
     [∀ j, SigmaFinite (μ j)] (hm : m.Valid) (hc : ∀ i, 0 < m.c i) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hne : ∫ θ, m.likelihood θ ∂Measure.pi μ ≠ 0) (j : G)
     (hj : ∀ i ∈ m.expanded, m.a i ≠ 0 → m.R i j = 0) :
-    (jointPosterior (Measure.pi μ) m.likelihood).map (fun θ => θ j)
-      = jointPosterior (μ j) (kernel 1 (m.order j) (m.rate j)) := by
+    (posterior (Measure.pi μ) m.likelihood).map (fun θ => θ j)
+      = posterior (μ j) (kernel 1 (m.order j) (m.rate j)) := by
   have hpow (k) (hk : k ∈ m.splits) (h0 : m.coeff k ≠ 0) : (power k j : ℝ) = 0 := by
     refine ((power_le_reach hm hk h0 j).trans_eq ?_).antisymm (Nat.cast_nonneg _)
     exact sum_eq_zero fun i hi => by
       rw [mem_filter] at hi
       exact not_not.1 fun h => hi.2 (hj i hi.1 h)
-  refine map_eval_jointPosterior j (H := fun y => m.const * ∑ k ∈ m.splits, m.coeff k
+  refine map_eval_posterior j (H := fun y => m.const * ∑ k ∈ m.splits, m.coeff k
       * ∏ l : {l // l ≠ j}, y l ^ (m.order l + power k l) * exp (-m.rate l * y l))
     measurable_likelihood (by unfold kernel; fun_prop) (by fun_prop)
     ((hpos j).mono fun x hx => by simp only [kernel, Pi.zero_apply]; positivity)

@@ -1,5 +1,6 @@
 import Jumufraktiv.Densities
 import Jumufraktiv.Distribution
+import Jumufraktiv.Examples.Core
 
 /-!
 # Updating, prediction and posterior summaries with numbers
@@ -12,31 +13,6 @@ namespace Jumufraktiv.Example
 
 open MeasureTheory ProbabilityTheory Set Real
 open scoped NNReal ENNReal Nat
-
--- TEMP from Examples.Core: start
-
-/-- The flat prior on the positive numbers, $\mu(d\theta) = d\theta$ for $\theta > 0$. -/
-noncomputable def flat : Measure ℝ := volume.restrict (Ioi 0)
-
-theorem flat_pos : ∀ᵐ θ ∂flat, 0 < θ := ae_restrict_mem measurableSet_Ioi
-
-theorem integrable_exp_flat {t : ℝ} (ht : t < 0) : Integrable (fun θ => exp (t * θ)) flat :=
-  integrableOn_exp_mul_Ioi ht 0
-
-/-- Under the flat prior, $D^a M(-b) = \Gamma(a + 1) / b^{a+1}$ for every $b > 0$ and every real
-$a \ge 0$. -/
-theorem caputoDeriv_flat {a b : ℝ} (ha : 0 ≤ a) (hb : 0 < b) :
-    caputoDeriv a (priorMgf flat) (-b) = Gamma (a + 1) / b ^ (a + 1) := by
-  have h := integral_rpow_mul_exp_neg_mul_Ioi (a := a + 1) (by positivity) hb
-  simp only [add_sub_cancel_right, ← neg_mul, one_div, inv_rpow hb.le] at h
-  rw [caputoDeriv_priorMgf flat_pos (integrable_exp_flat (by linarith)) ha, flat, h,
-    inv_mul_eq_div]
-
-theorem caputoDeriv_flat_natCast (n : ℕ) {b : ℝ} (hb : 0 < b) :
-    caputoDeriv n (priorMgf flat) (-b) = n ! / b ^ (n + 1) := by
-  rw [caputoDeriv_flat n.cast_nonneg hb, Gamma_nat_eq_factorial, ← Nat.cast_succ, rpow_natCast]
-
--- TEMP from Examples.Core: end
 
 theorem flat_ne_zero : flat ≠ 0 := by simp [flat]
 

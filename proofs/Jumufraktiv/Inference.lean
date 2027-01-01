@@ -1,4 +1,4 @@
-import Jumufraktiv.Evidence
+import Jumufraktiv.Posterior
 
 /-!
 # Updating, prediction, scales and improper priors
@@ -14,41 +14,6 @@ open MeasureTheory ProbabilityTheory Set Real Filter
 open scoped NNReal ENNReal Nat
 
 variable {μ : Measure ℝ} {L L₁ L₂ : ℝ → ℝ} {a a' b b' c c' : ℝ} {ι Y : Type*}
-
--- TEMP from Posterior: start
-
-/-- The posterior of the parameter under the prior $\mu$ and the likelihood $L$. It is the measure
-with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. Lean divides by 0 with the
-result 0, so it is the zero measure when the evidence is 0 or infinite. -/
-noncomputable def posterior (μ : Measure ℝ) (L : ℝ → ℝ) : Measure ℝ :=
-  μ.withDensity fun θ => ENNReal.ofReal (L θ / ∫ x, L x ∂μ)
-
-theorem posterior_congr_ae {L' : ℝ → ℝ} (h : L =ᵐ[μ] L') : posterior μ L = posterior μ L' := by
-  rw [posterior, integral_congr_ae h]
-  exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
-
-/-- When the evidence is finite and not 0, the posterior is a probability distribution. The
-likelihood is nonnegative. An integral that is not 0 in Lean is finite. -/
-theorem isProbabilityMeasure_posterior (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) :
-    IsProbabilityMeasure (posterior μ L) := by
-  refine ⟨?_⟩
-  rw [posterior, withDensity_apply _ .univ, Measure.restrict_univ,
-    ← ofReal_integral_eq_lintegral_ofReal ((Integrable.of_integral_ne_zero hne).div_const _)
-      (hL.mono fun θ hθ => div_nonneg hθ (integral_nonneg_of_ae hL)),
-    integral_div, div_self hne, ENNReal.ofReal_one]
-
-/-- Let the likelihood be nonnegative and measurable. The integral of $f$ over the posterior is
-$\int f(\theta)\, L(\theta)\, \mu(d\theta) / \int L\, d\mu$. Lean gives both sides the value 0 when
-the evidence is 0 or infinite, or when $f L$ has no finite integral. -/
-theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : ℝ → ℝ) :
-    ∫ θ, f θ ∂posterior μ L = (∫ θ, f θ * L θ ∂μ) / ∫ θ, L θ ∂μ := by
-  rw [posterior, integral_withDensity_eq_integral_toReal_smul₀ (by fun_prop) (by simp),
-    ← integral_div]
-  refine integral_congr_ae (hL.mono fun θ hθ => ?_)
-  simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
-  ring
-
--- Not in Posterior, or there with a whole order.
 
 theorem ae_posterior {p : ℝ → Prop} (h : ∀ᵐ θ ∂μ, p θ) : ∀ᵐ θ ∂posterior μ L, p θ :=
   (withDensity_absolutelyContinuous _ _).ae_le h
@@ -66,21 +31,14 @@ theorem integral_posterior_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 ≤ c
   integral_posterior (kernel_nonneg_ae hpos hc) (measurable_kernel c a b).aemeasurable f
 
 theorem integral_kernel_pos_of_pos (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) (hc : 0 < c)
-    (hint : Integrable (kernel c a b) μ) : 0 < ∫ θ, kernel c a b θ ∂μ := by
-  refine (integral_nonneg_of_ae (kernel_nonneg_ae hpos hc.le)).lt_of_ne' fun h => hμ ?_
-  rw [integral_eq_zero_iff_of_nonneg_ae (kernel_nonneg_ae hpos hc.le) hint] at h
-  rw [← ae_eq_bot, ← eventually_false_iff_eq_bot]
-  filter_upwards [h, hpos] with θ hθ hθ'
-  have : 0 < kernel c a b θ := by unfold kernel; positivity
-  exact this.ne' hθ
+    (hint : Integrable (kernel c a b) μ) : 0 < ∫ θ, kernel c a b θ ∂μ :=
+  (integral_kernel_pos_iff (hpos.mono fun _ => le_of_lt) (measure_Ioi_ne_zero hpos hμ) hc).2 hint
 
 theorem isProbabilityMeasure_posterior_of_integrable (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0)
     (hc : 0 < c) (hint : Integrable (kernel c a b) μ) :
     IsProbabilityMeasure (posterior μ (kernel c a b)) :=
   isProbabilityMeasure_posterior (kernel_nonneg_ae hpos hc.le)
     (integral_kernel_pos_of_pos hpos hμ hc hint).ne'
-
--- TEMP from Posterior: end
 
 /-! ## Updating in steps -/
 

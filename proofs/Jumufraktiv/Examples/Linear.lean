@@ -150,7 +150,7 @@ theorem evidence_coupled :
 /-- The posterior mean of $\theta_0$ given the counts 1 and 2 is 82/93. -/
 theorem mean_coupled :
     ∫ θ, ∏ j, θ j ^ (![1, 0] : Fin 2 → ℝ) j
-        ∂jointPosterior (Measure.pi fun _ => expPrior) coupled.likelihood = 82 / 93 := by
+        ∂posterior (Measure.pi fun _ => expPrior) coupled.likelihood = 82 / 93 := by
   rw [LinearModel.integral_rpow_posterior valid_coupled (by simp [Fin.forall_fin_two, coupled])
     (fun _ => expPrior_pos)
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
@@ -167,7 +167,7 @@ theorem mean_coupled :
 567/62 at $r = (1, 1)$. -/
 theorem mgf_coupled :
     ∫ θ, exp (∑ j, (![1, 1] : Fin 2 → ℝ) j * θ j)
-        ∂jointPosterior (Measure.pi fun _ => expPrior) coupled.likelihood = 567 / 62 := by
+        ∂posterior (Measure.pi fun _ => expPrior) coupled.likelihood = 567 / 62 := by
   rw [LinearModel.integral_exp_posterior valid_coupled (by simp [Fin.forall_fin_two, coupled])
     (fun _ => expPrior_pos)
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
@@ -278,7 +278,7 @@ theorem evidence_separate :
 /-- The posterior of $\theta_0$ given these counts is the posterior under the likelihood
 $\theta\, e^{-2\theta}$ of one parameter, and its mean is 2/3. -/
 theorem mean_separate :
-    ∫ x, x ∂(jointPosterior (Measure.pi fun _ => expPrior) separate.likelihood).map (fun θ => θ 0)
+    ∫ x, x ∂(posterior (Measure.pi fun _ => expPrior) separate.likelihood).map (fun θ => θ 0)
       = 2 / 3 := by
   have horder : separate.order 0 = 1 := by
     simp [separate, LinearModel.order, sum_filter, Fin.sum_univ_succ]
@@ -287,7 +287,7 @@ theorem mean_separate :
   rw [LinearModel.map_eval_posterior valid_separate (by simp [separate]) (fun _ => expPrior_pos)
     (by rw [evidence_separate]; positivity) 0
     (fun i hi h => by fin_cases i <;> simp_all [separate]), horder, hrate,
-    integral_jointPosterior
+    integral_posterior
       (expPrior_pos.mono fun x hx => by simp only [kernel, Pi.zero_apply]; positivity)
       (by unfold kernel; fun_prop)]
   have h1 := integral_expPrior 1 (t := -2) (by norm_num)
