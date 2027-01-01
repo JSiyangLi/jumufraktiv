@@ -194,22 +194,25 @@ theorem coeff_nonneg (hm : m.Valid) (k : ι → Option G → ℕ) : 0 ≤ m.coef
   prod_nonneg fun i _ => mul_nonneg (Nat.cast_nonneg _)
     (prod_nonneg fun o _ => pow_nonneg (hm.slope_nonneg i o) _)
 
+omit [Fintype G] in
+theorem order_nonneg (hm : m.Valid) (j : G) : 0 ≤ m.order j :=
+  sum_nonneg fun i _ => hm.order_nonneg i
+
 /-- The product of the likelihood with $\prod_j \theta_j^{q_j} e^{r_j \theta_j}$, integrated over
-the independent priors. It is
-$C\, S(q + A, r - B) = C \sum_k w(k) \prod_j D^{q_j + A_j + |k|_j} M_j(r_j - B_j)$.
-The orders $q_j$ and the rates $r_j$ are any real numbers with $q_j + A_j \ge 0$. Each prior has
-only positive values and may be improper, and its moment-generating function $M_j$ is finite at
-$r_j - B_j$. The integral on the left is finite. This last condition is needed, because Lean gives
-the value 0 to an infinite integral and to an infinite term of the sum, which would leave the other
-terms on the right. The theorem `integrable_tilt_iff` gives it as a condition on each prior. -/
-theorem integral_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
-    (hM : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
-    (hq : ∀ j, 0 ≤ q j + m.order j)
+the independent priors, is
+$C \sum_k w(k) \prod_j \int \theta^{q_j + A_j + |k|_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$. The
+numbers $q_j$ and $r_j$ are any real numbers. Each prior is $\sigma$-finite and has only positive
+values. The integral on the left is finite, and then so is each integral on the right whose
+coefficient $w(k)$ is not 0. The moment-generating function of a prior can be infinite at
+$r_j - B_j$. An example is the improper density $1/\theta$, for which the integral is finite at
+positive powers of $\theta$. -/
+theorem integral_tilt_eq_sum [∀ j, SigmaFinite (μ j)] (hm : m.Valid)
+    (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hint : Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
       (Measure.pi μ)) :
     ∫ θ, (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ ∂Measure.pi μ
-      = m.const * m.expansion μ (fun j => q j + m.order j) (fun j => r j - m.rate j) := by
-  have := fun j => sigmaFinite_of_integrable_exp (hM j)
+      = m.const * ∑ k ∈ m.splits, m.coeff k
+        * ∏ j, ∫ x, x ^ (q j + m.order j + power k j) * exp ((r j - m.rate j) * x) ∂μ j := by
   have hae := (ae_pos hpos).mono fun θ hθ => tilt_likelihood_eq hm q r hθ
   obtain hC | hC := eq_or_ne m.const 0
   · simp only [hC, zero_mul] at hae ⊢
@@ -224,18 +227,36 @@ theorem integral_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
       mul_nonneg (coeff_nonneg hm k) (prod_nonneg fun j _ => by have := hθ j; positivity)
     rw [inv_mul_cancel_left₀ hC, norm_of_nonneg (h0 k)]
     exact single_le_sum (fun k _ => h0 k) hk
-  rw [integral_congr_ae hae, integral_const_mul, integral_finsetSum _ hterm, expansion]
+  rw [integral_congr_ae hae, integral_const_mul, integral_finsetSum _ hterm]
   congr 1
   refine sum_congr rfl fun k _ => ?_
   rw [integral_const_mul, integral_fintype_prod_eq_prod
     (fun j x => x ^ (q j + m.order j + power k j) * exp ((r j - m.rate j) * x))]
-  simp only [caputoDeriv_priorMgf (hpos _) (hM _) (add_nonneg (hq _) (Nat.cast_nonneg _))]
+
+/-- The sum in `integral_tilt_eq_sum` in terms of derivatives. The integral of
+$\prod_j \theta_j^{q_j} e^{r_j \theta_j}$ times the likelihood is
+$C\, S(q + A, r - B) = C \sum_k w(k) \prod_j D^{q_j + A_j + |k|_j} M_j(r_j - B_j)$.
+The orders $q_j$ and the rates $r_j$ are any real numbers with $q_j + A_j \ge 0$. Each prior has
+only positive values and may be improper, and its moment-generating function $M_j$ is finite at
+$r_j - B_j$. The integral on the left is finite. This last condition is needed, because Lean gives
+the value 0 to an infinite integral and to an infinite term of the sum, which would leave the other
+terms on the right. The theorem `integrable_tilt_iff` gives it as a condition on each prior. -/
+theorem integral_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
+    (hM : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
+    (hq : ∀ j, 0 ≤ q j + m.order j)
+    (hint : Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
+      (Measure.pi μ)) :
+    ∫ θ, (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ ∂Measure.pi μ
+      = m.const * m.expansion μ (fun j => q j + m.order j) (fun j => r j - m.rate j) := by
+  have := fun j => sigmaFinite_of_integrable_exp (hM j)
+  simp only [integral_tilt_eq_sum hm hpos hint, expansion, caputoDeriv_priorMgf (hpos _) (hM _)
+    (add_nonneg (hq _) (Nat.cast_nonneg _))]
 
 /-- The evidence of a model with several latent parameters,
 $\int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta)
 = C \sum_k w(k) \prod_j D^{A_j + |k|_j} M_j(-B_j)$. Each prior has only positive values and may be
 improper, and its moment-generating function $M_j$ is finite at $-B_j$, where
-$B_j = \sum_i b_i R_{ij}$. The evidence is finite. The sum has no negative terms and no integral. An
+$B_j = \sum_i b_i R_{ij}$. The evidence is finite. The sum has no negative terms. An
 observation with one term enters $A_j$ with its real order, and only the orders of the observations
 in `expanded` have to be whole numbers. -/
 theorem integral_likelihood (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
@@ -244,7 +265,7 @@ theorem integral_likelihood (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < 
     ∫ θ, m.likelihood θ ∂Measure.pi μ
       = m.const * m.expansion μ m.order (fun j => -m.rate j) := by
   have h := integral_tilt (q := 0) (r := 0) hm hpos (by simpa using hM)
-    (fun j => by simpa [order] using sum_nonneg fun i _ => hm.order_nonneg i) (by simpa using hint)
+    (by simpa using order_nonneg hm) (by simpa using hint)
   simpa using h
 
 end LinearModel
