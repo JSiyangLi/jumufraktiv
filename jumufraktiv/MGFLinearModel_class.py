@@ -663,11 +663,12 @@ class MGFLinearModel:
         first = over_first_prior(prior, order, point)[0]
         log_density = log_prior_density(first)
 
+        slope = None if theta0 is None else self._slope(column, rows, theta0)
+
         def log_factors(theta):
             if theta0 is None:
                 return np.log(d + r * theta[..., None]) @ a
             change = r * (theta - theta0)[..., None] / (d + r * theta0)
-            slope = self._slope(column, rows, theta0)
             return np.log1p(change) @ a - slope * _log_ratio(theta, theta0)
 
         return MGFPrior(
