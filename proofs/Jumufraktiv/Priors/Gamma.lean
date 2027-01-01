@@ -126,7 +126,7 @@ theorem posterior_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a b c : ℝ} (hc :
     simp only [kernel, mul_assoc, integral_const_mul,
       integral_rpow_mul_exp_gammaMeasure hα hβ ha (neg_lt_iff_pos_add.2 hb), sub_neg_eq_add]
   rw [posterior, hN, gammaMeasure, gammaMeasure,
-    ← withDensity_mul _ (measurable_gammaPDF α β) (by unfold kernel; fun_prop)]
+    ← withDensity_mul _ (measurable_gammaPDF α β) (by have := measurable_kernel c a b; fun_prop)]
   refine withDensity_congr_ae ?_
   filter_upwards [Measure.ae_ne volume 0] with θ hθ
   obtain hθ | hθ := lt_or_gt_of_ne hθ

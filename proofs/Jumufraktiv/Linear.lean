@@ -547,28 +547,45 @@ $E_i \big(d_i + \sum_j R_{ij}\, \theta_j\big)$. It is
 $\prod_i \frac{E_i^{y_i}}{y_i!} e^{-E_i d_i} \sum_k w(k) \prod_j M_j^{(|k|_j)}(-B_j)$ with
 $B_j = \sum_i E_i R_{ij}$. For count $i$, $k_i$ says how many of its $y_i$ events come from the
 offset and from each latent parameter, and the sum is over all ways to divide the events. The
-exposures, the offsets and the entries of the design matrix are not negative. Each prior has finite
-mass on positive values. There is no other condition, since every probability is at most 1. -/
-theorem integral_poisson [∀ j, IsFiniteMeasure (μ j)] (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
-    (E d : ι → ℝ≥0) (R : ι → G → ℝ≥0) (y : ι → ℕ) :
+exposures, the offsets and the entries of the design matrix are not negative. Each prior has only
+positive values and may be improper, its moment-generating function $M_j$ is finite at $-B_j$, and
+the evidence is finite. -/
+theorem integral_poisson (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x) (E d : ι → ℝ≥0) (R : ι → G → ℝ≥0)
+    (y : ι → ℕ) (hM : ∀ j, Integrable (fun x => exp (-(∑ i, (E i * R i j : ℝ)) * x)) (μ j))
+    (hint : Integrable (fun θ : G → ℝ => ∏ i,
+      (poissonMeasure (E i * (d i + ∑ j, R i j * (θ j).toNNReal))).real {y i}) (Measure.pi μ)) :
     ∫ θ, ∏ i, (poissonMeasure (E i * (d i + ∑ j, R i j * (θ j).toNNReal))).real {y i}
         ∂Measure.pi μ
       = (∏ i, (E i : ℝ) ^ y i / (y i) ! * exp (-E i * d i))
         * (poisson E d R y).expansion μ 0 (fun j => -∑ i, (E i * R i j : ℝ)) := by
+  have := fun j => sigmaFinite_of_integrable_exp (hM j)
   have hae := (ae_pos hpos).mono fun θ hθ => likelihood_poisson E d R y hθ
-  have hmeas : Measurable (poisson E d R y).likelihood := by
-    unfold likelihood kernel param
-    fun_prop
-  rw [← integral_congr_ae hae, integral_likelihood (valid_poisson E d R y) hpos]
+  rw [← integral_congr_ae hae, integral_likelihood (valid_poisson E d R y) hpos hM
+    ((integrable_congr hae).2 hint)]
+  congr 1
+  · simp [const, poisson]
   · congr 1
-    · simp [const, poisson]
-    · congr 1
-      ext j
-      simp [order, poisson]
-  · exact fun j => integrable_exp_of_nonpos (hpos j) (neg_nonpos.2
-      (sum_nonneg fun i _ => by simp only [poisson]; positivity))
-  · refine (integrable_const (1 : ℝ)).mono' hmeas.aestronglyMeasurable (hae.mono fun θ hθ => ?_)
-    rw [hθ, norm_of_nonneg (prod_nonneg fun i _ => measureReal_nonneg)]
+    ext j
+    simp [order, poisson]
+
+/-- The same formula for priors of finite mass on positive values, such as probability
+distributions. No other condition is needed, since $-B_j \le 0$ and every probability is at
+most 1. -/
+theorem integral_poisson_of_isFiniteMeasure [∀ j, IsFiniteMeasure (μ j)]
+    (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x) (E d : ι → ℝ≥0) (R : ι → G → ℝ≥0) (y : ι → ℕ) :
+    ∫ θ, ∏ i, (poissonMeasure (E i * (d i + ∑ j, R i j * (θ j).toNNReal))).real {y i}
+        ∂Measure.pi μ
+      = (∏ i, (E i : ℝ) ^ y i / (y i) ! * exp (-E i * d i))
+        * (poisson E d R y).expansion μ 0 (fun j => -∑ i, (E i * R i j : ℝ)) := by
+  refine integral_poisson hpos E d R y (fun j => integrable_exp_of_nonpos (hpos j)
+    (neg_nonpos.2 (sum_nonneg fun i _ => by positivity)))
+    ((integrable_const (1 : ℝ)).mono' ?_ (.of_forall fun θ => ?_))
+  · have h : Measurable (poisson E d R y).likelihood := by
+      unfold likelihood kernel param
+      fun_prop
+    exact h.aestronglyMeasurable.congr
+      ((ae_pos hpos).mono fun θ hθ => likelihood_poisson E d R y hθ)
+  · rw [norm_of_nonneg (prod_nonneg fun i _ => measureReal_nonneg)]
     exact prod_le_one₀ (fun i _ => measureReal_nonneg) fun i _ => measureReal_le_one
 
 end LinearModel

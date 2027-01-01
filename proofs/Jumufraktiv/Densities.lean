@@ -51,7 +51,7 @@ theorem integral_kernel_deriv {b b' : ℝ → ℝ} {l : ℝ} (hcont : Continuous
       convert! (((hderiv y hy).neg.mul_const θ).exp).neg using 1
       simp only [kernel, rpow_one, Pi.neg_apply]
       ring)
-    (fun y hy => by have := hnonneg y hy; unfold kernel; positivity) ?_
+    (fun y hy => kernel_nonneg (hnonneg y hy) _ _ hθ.le) ?_
   · simpa [h₀] using h
   · rw [← neg_zero]
     refine (tendsto_exp_atBot.comp ?_).neg
@@ -202,7 +202,7 @@ theorem integral_dagum_eq_one {r s : ℝ} (hr : 0 < r) (hs : 0 < s) (hθ : 0 < �
     (g' := fun y => kernel (r / y / (1 + (y / s) ^ r)) 1 (log (1 + (s / y) ^ r)) θ)
     (((hcont.continuousAt.div (hcont.const_add 1).continuousAt (by simp [hr.ne'])).rpow_const
       (.inr hθ.le)).continuousWithinAt) (fun y (hy : 0 < y) => ?_)
-    (fun y (hy : 0 < y) => by unfold kernel; positivity) ?_
+    (fun y (hy : 0 < y) => kernel_nonneg (by positivity) _ _ hθ.le) ?_
   · simpa [hr.ne', hθ.ne'] using h
   · have hd : HasDerivAt (fun y => exp (-log (1 + (s / y) ^ r) * θ))
         (kernel (r / y / (1 + (y / s) ^ r)) 1 (log (1 + (s / y) ^ r)) θ) y := by

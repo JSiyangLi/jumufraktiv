@@ -405,9 +405,6 @@ theorem inverseGaussianPrior_eq_gigPrior (hμ : 0 < μ) (hl : 0 < lam) :
       field_simp; ring, exp_add]
   ring
 
-theorem inverseGaussianPrior_pos : ∀ᵐ θ ∂inverseGaussianPrior μ lam, 0 < θ :=
-  densityMeasure_pos measurableSet_Ioi Subset.rfl
-
 /-- The inverse Gaussian prior is a probability distribution for $\mu, \lambda > 0$. -/
 theorem isProbabilityMeasure_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) :
     IsProbabilityMeasure (inverseGaussianPrior μ lam) := by

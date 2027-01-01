@@ -181,7 +181,7 @@ theorem evidence_offset :
     simp only [LinearModel.splits, LinearModel.poisson, Finset.mem_univ, ite_true, Pi.one_apply,
       Nat.cast_one, Nat.floor_one]
     decide +kernel
-  have h := LinearModel.integral_poisson (ι := Fin 1) (G := Fin 1)
+  have h := LinearModel.integral_poisson_of_isFiniteMeasure (ι := Fin 1) (G := Fin 1)
     (μ := fun _ => expPrior) (fun _ => gammaMeasure_pos) 1 1 1 1
   simp only [Pi.one_apply] at h
   rw [h, LinearModel.expansion, hs, sum_image (by decide +kernel)]

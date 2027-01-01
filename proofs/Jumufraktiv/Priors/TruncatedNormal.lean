@@ -71,6 +71,8 @@ noncomputable def truncatedNormalPDF (μ σ ℓ θ : ℝ) : ℝ :=
 noncomputable def truncatedNormalPrior (μ σ ℓ : ℝ) : Measure ℝ :=
   densityMeasure (Ioi ℓ) (truncatedNormalPDF μ σ ℓ)
 
+/-- The truncated normal prior with a lower limit $\ell \ge 0$ has only positive values, so the
+general results for priors apply to it. -/
 theorem truncatedNormalPrior_pos (hℓ : 0 ≤ ℓ) : ∀ᵐ θ ∂truncatedNormalPrior μ σ ℓ, 0 < θ :=
   densityMeasure_pos measurableSet_Ioi (Ioi_subset_Ioi hℓ)
 

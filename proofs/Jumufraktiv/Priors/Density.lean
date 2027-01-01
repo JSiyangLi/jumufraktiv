@@ -73,12 +73,11 @@ theorem isProbabilityMeasure_densityMeasure (hS : MeasurableSet S) (hp0 : ∀ θ
     ← ofReal_integral_eq_lintegral_ofReal (.of_integral_ne_zero (by simp [h1]))
       ((ae_restrict_mem hS).mono hp0), h1, ENNReal.ofReal_one]
 
-theorem densityMeasure_univ_eq_top (hS : MeasurableSet S) (hp : Measurable p)
-    (hp0 : ∀ θ ∈ S, 0 ≤ p θ) (h : ¬ IntegrableOn p S) : densityMeasure S p univ = ⊤ := by
-  by_contra hne
-  have : IsFiniteMeasure (densityMeasure S p) := ⟨lt_top_iff_ne_top.2 hne⟩
-  exact h (by simpa using
-    (integrable_densityMeasure_iff hS hp hp0 fun _ => 1).1 (integrable_const 1))
+theorem densityMeasure_univ_eq_top_iff (hS : MeasurableSet S) (hp : Measurable p)
+    (hp0 : ∀ θ ∈ S, 0 ≤ p θ) : densityMeasure S p univ = ⊤ ↔ ¬ IntegrableOn p S := by
+  have h := integrable_densityMeasure_iff hS hp hp0 fun _ => 1
+  rw [integrable_const_iff, isFiniteMeasure_iff, lt_top_iff_ne_top] at h
+  simpa using (not_congr h)
 
 /-- The moment-generating function of an improper prior is infinite at every $t \ge 0$. The prior
 has only positive values, and its total mass is infinite. -/

@@ -85,14 +85,6 @@ theorem integrable_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (f
   unfold kernel
   simpa only [mul_assoc] using (integrable_rpow_mul_exp hpos hint hb ha).const_mul c
 
-theorem measurable_kernel (c a b : ℝ) : Measurable (kernel c a b) := by
-  unfold kernel
-  fun_prop
-
-theorem kernel_nonneg (hc : 0 ≤ c) (a b : ℝ) {θ : ℝ} (hθ : 0 ≤ θ) : 0 ≤ kernel c a b θ := by
-  unfold kernel
-  positivity
-
 theorem kernel_nonneg_ae (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 ≤ c) : 0 ≤ᵐ[μ] kernel c a b :=
   hpos.mono fun _ hθ => kernel_nonneg hc a b hθ.le
 
@@ -118,7 +110,7 @@ the value 0, so the result has its usual meaning for a prior without mass at 0. 
 theorem integral_kernel_pos_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
     0 < ∫ θ, kernel c a b θ ∂μ ↔ Integrable (kernel c a b) μ :=
   integral_pos_iff_integrable hnonneg hμ (fun _ => kernel_nonneg hc.le a b)
-    fun θ hθ => by unfold kernel; positivity
+    fun _ => kernel_pos hc a b
 
 /-- A prior with all of its mass at 0 gives the evidence 0 for every order $a \ne 0$. For an order
 $a > 0$ a prior without negative values has a positive evidence only if it gives mass to positive
@@ -189,9 +181,7 @@ theorem integrable_rpow_posterior_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 <
   have hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ := hpos.mono fun _ => le_of_lt
   rw [integrable_posterior_iff (kernel_nonneg_ae hpos hc.le)
     ((integral_kernel_pos_iff hnonneg (measure_Ioi_ne_zero hpos hμ) hc).2 hev).ne',
-    integrable_congr (hpos.mono fun _ => rpow_mul_kernel q c a b)]
-  unfold kernel
-  simpa only [mul_assoc] using integrable_const_mul_iff hc.ne'.isUnit _
+    integrable_congr (hpos.mono fun _ => rpow_mul_kernel q c a b), integrable_kernel_iff hc.ne']
 
 /-- The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and

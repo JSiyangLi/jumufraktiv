@@ -29,6 +29,23 @@ theorem prod_kernel (s : Finset ι) (c a b : ι → ℝ) {θ : ℝ} (hθ : 0 < �
   simp only [kernel, Finset.prod_mul_distrib, ← rpow_sum_of_pos hθ, ← exp_sum,
     Finset.sum_neg_distrib, Finset.sum_mul, neg_mul]
 
+theorem measurable_kernel (c a b : ℝ) : Measurable (kernel c a b) := by
+  unfold kernel
+  fun_prop
+
+theorem kernel_nonneg {c : ℝ} (hc : 0 ≤ c) (a b : ℝ) {θ : ℝ} (hθ : 0 ≤ θ) : 0 ≤ kernel c a b θ := by
+  unfold kernel
+  positivity
+
+theorem kernel_pos {c : ℝ} (hc : 0 < c) (a b : ℝ) {θ : ℝ} (hθ : 0 < θ) : 0 < kernel c a b θ := by
+  unfold kernel
+  positivity
+
+theorem integrable_kernel_iff {a b c : ℝ} (hc : c ≠ 0) :
+    Integrable (kernel c a b) μ ↔ Integrable (fun θ => θ ^ a * exp (-b * θ)) μ := by
+  unfold kernel
+  simpa only [mul_assoc] using integrable_const_mul_iff hc.isUnit _
+
 /-- The evidence of the likelihood $c\, \theta^a e^{-b\theta}$ is $\int c\, \theta^a e^{-b\theta}\,
 \mu(d\theta) = c\, D^a M(-b)$ for every real $a$. The prior has only positive values and may be
 improper, and its moment-generating function $M$ is finite at $-b$. If the evidence is infinite,

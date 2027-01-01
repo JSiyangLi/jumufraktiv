@@ -167,9 +167,7 @@ theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ �
     · simp [h]
     · rw [integral_kernel (hpos k hk h) c a (hint k hk h), mul_left_comm]
   rw [posterior_mixture (fun k hk h => kernel_nonneg_ae (hpos k hk h) hc.le)
-    fun k hk h => by
-      unfold kernel
-      simpa only [mul_assoc] using (hmom k hk h).const_mul c, mixture, mixture]
+    fun k hk h => (integrable_kernel_iff hc.ne').2 (hmom k hk h), mixture, mixture]
   refine Finset.sum_congr rfl fun k hk => ?_
   rw [Finset.sum_congr rfl hZ, hZ k hk, ← Finset.mul_sum, mul_div_mul_left _ _ hc.ne']
 

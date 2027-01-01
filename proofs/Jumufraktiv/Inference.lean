@@ -169,7 +169,7 @@ theorem integral_predictive_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ �
     (hpos.mono fun _ => le_of_lt) (measure_Ioi_ne_zero hpos hμ) hc).2 hevid
   rw [← integral_integral_density (P := posterior μ (kernel c a b)) (ν := ν)
     (f := fun y θ => kernel (c' y) (a' y) (b' y) θ) (by unfold kernel; fun_prop)
-    ((ae_posterior hpos).mono fun θ hθ => hc'.mono fun y hy => by unfold kernel; positivity)
+    ((ae_posterior hpos).mono fun θ hθ => hc'.mono fun y hy => kernel_nonneg hy _ _ hθ.le)
     ((ae_posterior hpos).mono hdens)]
   refine integral_congr_ae ?_
   filter_upwards [hb'] with y hy

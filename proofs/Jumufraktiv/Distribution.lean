@@ -22,6 +22,8 @@ variable {μ P : Measure ℝ} {a b c u : ℝ}
 $M(t; u) = \int_{\theta \le u} e^{t\theta}\, \mu(d\theta)$. -/
 noncomputable def incompleteMgf (μ : Measure ℝ) (u t : ℝ) : ℝ := ∫ θ in Iic u, exp (t * θ) ∂μ
 
+/-- A prior with only positive values has finite mass on $\theta \le u$, for every $u$, if its
+moment-generating function is finite at some $t$. -/
 theorem measure_Iic_ne_top (hpos : ∀ᵐ θ ∂μ, 0 < θ) {t : ℝ}
     (hint : Integrable (fun θ => exp (t * θ)) μ) (u : ℝ) : μ (Iic u) ≠ ∞ := by
   refine ((measure_mono_ae ?_).trans_lt
@@ -120,7 +122,7 @@ theorem existsUnique_quantile (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) 
   have hge : μ ≪ posterior μ (kernel c a b) := by
     refine withDensity_absolutelyContinuous' (by have := measurable_kernel c a b; fun_prop) ?_
     filter_upwards [hpos] with θ hθ
-    have : 0 < kernel c a b θ := by unfold kernel; positivity
+    have := kernel_pos hc a b hθ
     exact (ENNReal.ofReal_pos.2 (by positivity)).ne'
   have key (u v : ℝ) (huv : u < v) (hu : (posterior μ (kernel c a b)).real (Iic u) = p)
       (hv : (posterior μ (kernel c a b)).real (Iic v) = p) : False := by

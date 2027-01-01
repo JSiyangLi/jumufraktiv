@@ -151,14 +151,17 @@ theorem isProbabilityMeasure_powerLawMeasure (hC : 0 ≤ C) (hS : MeasurableSet 
 
 end General
 
-/-- The power-law prior on $\theta > \ell$ with the density $C\, \theta^{p-1}$ is improper for
-$C > 0$, $\ell \ge 0$ and $p \ge 0$. Its total mass is infinite. -/
-theorem powerLawMeasure_Ioi_univ (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hp : 0 ≤ p) :
-    powerLawMeasure C p (Ioi ℓ) univ = ⊤ := by
-  refine densityMeasure_univ_eq_top measurableSet_Ioi (by fun_prop)
-    (powerLaw_nonneg hC.le (Ioi_subset_Ioi hℓ) p) ?_
-  rw [IntegrableOn, integrable_const_mul_iff hC.ne'.isUnit]
-  exact not_integrableOn_Ioi_rpow_of_neg_one_le (by linarith)
+/-- When a power-law prior without an upper limit is improper. Let the density be
+$C\, \theta^{p-1}$ on $\theta > \ell$ with $C > 0$ and $\ell \ge 0$. The total mass is infinite
+exactly when $\ell = 0$ or $p \ge 0$. -/
+theorem powerLawMeasure_Ioi_univ_eq_top_iff (hC : 0 < C) (hℓ : 0 ≤ ℓ) :
+    powerLawMeasure C p (Ioi ℓ) univ = ⊤ ↔ ℓ = 0 ∨ 0 ≤ p := by
+  rw [powerLawMeasure, densityMeasure_univ_eq_top_iff measurableSet_Ioi (by fun_prop)
+    (powerLaw_nonneg hC.le (Ioi_subset_Ioi hℓ) p), IntegrableOn,
+    integrable_const_mul_iff hC.ne'.isUnit, ← IntegrableOn]
+  obtain rfl | hℓ := hℓ.eq_or_lt
+  · simpa using not_integrableOn_Ioi_rpow (p - 1)
+  · simp [integrableOn_Ioi_rpow_iff hℓ, hℓ.ne']
 
 theorem not_integrableOn_Ioi_rpow_mul_exp (ht : 0 < t) (hℓ : 0 ≤ ℓ) (p : ℝ) :
     ¬ IntegrableOn (fun θ => θ ^ (p - 1) * exp (t * θ)) (Ioi ℓ) := by
@@ -269,9 +272,6 @@ variable {α ξ : ℝ}
 $\alpha\, \xi^\alpha\, \theta^{-\alpha-1}$ for $\theta > \xi$. -/
 noncomputable def paretoPrior (α ξ : ℝ) : Measure ℝ := powerLawMeasure (α * ξ ^ α) (-α) (Ioi ξ)
 
-theorem paretoPrior_pos (hξ : 0 < ξ) : ∀ᵐ θ ∂paretoPrior α ξ, 0 < θ :=
-  powerLawMeasure_pos measurableSet_Ioi (Ioi_subset_Ioi hξ.le)
-
 /-- The Pareto prior is a probability distribution for $\alpha > 0$ and $\xi > 0$. -/
 theorem isProbabilityMeasure_paretoPrior (hα : 0 < α) (hξ : 0 < ξ) :
     IsProbabilityMeasure (paretoPrior α ξ) := by
@@ -336,15 +336,15 @@ noncomputable def logUniformPrior (ℓ : ℝ) : Measure ℝ := powerLawMeasure 1
 
 /-- The heaviside prior is improper: its total mass is infinite. -/
 theorem heavisidePrior_univ (hk : 0 ≤ k) : heavisidePrior k univ = ⊤ :=
-  powerLawMeasure_Ioi_univ one_pos hk zero_le_one
+  (powerLawMeasure_Ioi_univ_eq_top_iff one_pos hk).2 (.inr zero_le_one)
 
-/-- The power prior is improper: its total mass is infinite. -/
-theorem powerPrior_univ (hc : 0 < c) : powerPrior c univ = ⊤ :=
-  powerLawMeasure_Ioi_univ one_pos le_rfl hc.le
+/-- The power prior is improper: its total mass is infinite. This holds for every real $c$. -/
+theorem powerPrior_univ (c : ℝ) : powerPrior c univ = ⊤ :=
+  (powerLawMeasure_Ioi_univ_eq_top_iff one_pos le_rfl).2 (.inl rfl)
 
 /-- The truncated log-uniform prior is improper: its total mass is infinite. -/
 theorem logUniformPrior_univ (hℓ : 0 < ℓ) : logUniformPrior ℓ univ = ⊤ :=
-  powerLawMeasure_Ioi_univ one_pos hℓ.le le_rfl
+  (powerLawMeasure_Ioi_univ_eq_top_iff one_pos hℓ.le).2 (.inr le_rfl)
 
 /-- The derivative of real order $a$ of the Laplace transform of the heaviside prior with threshold
 $k \ge 0$ is, at every $t < 0$, $D^a M(t) = (-t)^{-(a+1)}\, \Gamma(a + 1, -tk)$. For $k = 0$ and
@@ -393,6 +393,14 @@ theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ a) (h : a < b) :
     (Ioc_subset_Ioi_zero h0) ?_
   rw [integral_Ioc_rpow h.le (.inl one_pos)]
   simp [this.ne']
+
+/-- The moment-generating function of the uniform prior is finite at every real $t$. -/
+theorem integrable_exp_uniformPrior (h0 : 0 ≤ a) (h : a < b) (t : ℝ) :
+    Integrable (fun θ => exp (t * θ)) (uniformPrior a b) := by
+  rw [uniformPrior]
+  simpa using (integrable_powerLawMeasure_iff (p := 1) (one_div_pos.2 (sub_pos.2 h))
+    measurableSet_Ioc (Ioc_subset_Ioi_zero h0) 0 t).2
+      (integrableOn_Ioc_rpow_mul_exp (.inr (by simp)) b t)
 
 /-- The derivative of real order $q > -1$ of the moment-generating function of the uniform prior
 on the interval from $a$ to $b$ with $0 \le a < b$ is, at every $t < 0$ and with $s = -t$,
