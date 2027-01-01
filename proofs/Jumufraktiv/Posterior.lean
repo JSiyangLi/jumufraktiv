@@ -1,11 +1,11 @@
-import Jumufraktiv.Marginal
+import Jumufraktiv.Evidence
 
 /-!
 # The posterior
 
 The posterior is the prior weighted by the likelihood and divided by the evidence. Its
 moment-generating function and its moments are ratios of derivatives of the moment-generating
-function of the prior.
+function of the prior, at every point where that function is finite.
 -/
 
 namespace Jumufraktiv
@@ -13,7 +13,7 @@ namespace Jumufraktiv
 open MeasureTheory ProbabilityTheory Set Real
 open scoped NNReal Nat
 
-variable {μ : Measure ℝ} {t t₀ : ℝ} {L : ℝ → ℝ} {ι : Type*}
+variable {μ : Measure ℝ} {a b c t₀ : ℝ} {L : ℝ → ℝ} {ι : Type*}
 
 /-- The posterior of the parameter under the prior $\mu$ and the likelihood $L$. It is the measure
 with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. Lean divides by 0 with the
@@ -47,147 +47,110 @@ theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : �
   ring
 
 theorem integrable_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t₀ * θ)) μ)
-    (c : ℝ) (a : ℕ) {b : ℝ} (hb : -b < t₀) : Integrable (kernel c a b) μ := by
+    (c : ℝ) (ha : 0 ≤ a) (hb : -b < t₀) : Integrable (kernel c a b) μ := by
   unfold kernel
-  simpa only [mul_assoc] using (integrable_pow_mul_exp hpos hint hb a).const_mul c
+  simpa only [mul_assoc] using (integrable_rpow_mul_exp hpos hint hb ha).const_mul c
 
-theorem kernel_nonneg {c : ℝ} (hc : 0 < c) (a : ℕ) (b : ℝ) {θ : ℝ} (hθ : 0 ≤ θ) :
-    0 ≤ kernel c a b θ := by
+theorem kernel_nonneg (hc : 0 < c) (a b : ℝ) {θ : ℝ} (hθ : 0 ≤ θ) : 0 ≤ kernel c a b θ := by
   unfold kernel
   positivity
 
-theorem exp_mul_kernel (r c : ℝ) (a : ℕ) (b θ : ℝ) :
-    exp (r * θ) * kernel c a b θ = kernel c a (b - r) θ := by
+theorem exp_mul_kernel (r c a b θ : ℝ) : exp (r * θ) * kernel c a b θ = kernel c a (b - r) θ := by
   rw [kernel, kernel, mul_left_comm, ← exp_add]
   ring_nf
 
-theorem pow_mul_kernel (q : ℕ) (c : ℝ) (a : ℕ) (b θ : ℝ) :
+theorem rpow_mul_kernel (q c a b : ℝ) {θ : ℝ} (hθ : 0 < θ) :
     θ ^ q * kernel c a b θ = kernel c (a + q) b θ := by
-  unfold kernel
+  rw [kernel, kernel, rpow_add hθ]
   ring
 
-theorem integral_posterior_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) {c : ℝ} (hc : 0 < c) (a : ℕ) (b : ℝ)
-    (f : ℝ → ℝ) :
-    ∫ θ, f θ ∂posterior μ (kernel c a b)
-      = (∫ θ, f θ * kernel c a b θ ∂μ) / ∫ θ, kernel c a b θ ∂μ :=
-  integral_posterior (hpos.mono fun _ hθ => kernel_nonneg hc a b hθ.le)
-    (by unfold kernel; fun_prop) f
+/-- The evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ is positive exactly when it is
+finite. The prior has no negative values and gives positive mass to the positive numbers, and it may
+have mass at 0. The number $c$ is positive, and $a$ and $b$ are any real numbers. If the evidence is
+infinite, Lean gives the integral the value 0. For $a < 0$ Lean gives the likelihood at $\theta = 0$
+the value 0, so the result has its usual meaning for a prior without mass at 0. -/
+theorem integral_kernel_pos_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
+    0 < ∫ θ, kernel c a b θ ∂μ ↔ Integrable (kernel c a b) μ :=
+  integral_pos_iff_integrable hnonneg hμ (fun _ => kernel_nonneg hc a b)
+    fun θ hθ => by unfold kernel; positivity
 
-theorem measure_Ioi_ne_zero (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) : μ (Ioi 0) ≠ 0 := by
-  have h : Ioi 0 =ᵐ[μ] univ := Filter.eventuallyEqSet_univ.2 hpos
-  rwa [measure_congr h, Measure.measure_univ_ne_zero]
-
-theorem integral_pos_of_pos (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0)
-    (hL : ∀ θ, 0 ≤ θ → 0 ≤ L θ) (hL' : ∀ θ, 0 < θ → L θ ≠ 0) (hint : Integrable L μ) :
-    0 < ∫ θ, L θ ∂μ := by
-  rw [integral_pos_iff_support_of_nonneg_ae (hnonneg.mono hL) hint]
-  exact (pos_iff_ne_zero.2 hμ).trans_le (measure_mono hL')
-
-/-- The evidence is positive. Let the prior have no negative values and give positive mass to the
-positive numbers, let $c > 0$, and let $c\, \theta^a e^{-b\theta}$ have a finite integral. Then
-$\int c\, \theta^a e^{-b\theta}\, \mu(d\theta) > 0$. The prior may have mass at 0. -/
-theorem integral_kernel_pos (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0) {c : ℝ} (hc : 0 < c)
-    {a : ℕ} {b : ℝ} (hint : Integrable (kernel c a b) μ) : 0 < ∫ θ, kernel c a b θ ∂μ :=
-  integral_pos_of_pos hnonneg hμ (fun _ => kernel_nonneg hc a b)
-    (fun θ hθ => by unfold kernel; positivity) hint
-
-/-- A prior with all of its mass at 0 gives the evidence 0 for every order $a > 0$. For these orders
-a prior without negative values has a positive evidence only if it gives mass to positive numbers.
-The order 0 is different, because $\theta^0 = 1$ at $\theta = 0$. -/
-theorem integral_kernel_dirac_zero (c : ℝ) {a : ℕ} (ha : a ≠ 0) (b : ℝ) :
+/-- A prior with all of its mass at 0 gives the evidence 0 for every order $a \ne 0$. For an order
+$a > 0$ a prior without negative values has a positive evidence only if it gives mass to positive
+numbers. The order 0 is different, because $\theta^0 = 1$ at $\theta = 0$. For $a < 0$ the
+likelihood is infinite at $\theta = 0$, where Lean gives $\theta^a$ the value 0. -/
+theorem integral_kernel_dirac_zero (c : ℝ) (ha : a ≠ 0) (b : ℝ) :
     ∫ θ, kernel c a b θ ∂Measure.dirac 0 = 0 := by
-  simp [kernel, ha]
-
-/-- The derivatives of the moment-generating function are positive. Let the prior have only positive
-values and not be the zero measure, and let its moment-generating function be finite at $t_0$. Then
-$M^{(n)}(t) > 0$ for every $t < t_0$ and every whole $n$. -/
-theorem iteratedDeriv_priorMgf_pos (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0)
-    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (n : ℕ) :
-    0 < iteratedDeriv n (priorMgf μ) t := by
-  have h := integral_kernel hpos hint 1 n (b := -t) (by simpa)
-  rw [neg_neg, one_mul] at h
-  exact h ▸ integral_kernel_pos (hpos.mono fun _ => le_of_lt) (measure_Ioi_ne_zero hpos hμ)
-    one_pos (integrable_kernel hpos hint 1 n (by simpa))
+  simp [kernel, zero_rpow ha]
 
 /-- The posterior under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ is a probability
-distribution. The prior has only positive values, is not the zero measure, and may be improper. Its
-moment-generating function is finite at some $t_0 > -b$. -/
-theorem isProbabilityMeasure_posterior_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0)
-    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) {c : ℝ} (hc : 0 < c) (a : ℕ) {b : ℝ}
-    (hb : -b < t₀) : IsProbabilityMeasure (posterior μ (kernel c a b)) :=
-  have hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ := hpos.mono fun _ => le_of_lt
-  isProbabilityMeasure_posterior (hnonneg.mono fun _ => kernel_nonneg hc a b)
-    (integral_kernel_pos hnonneg (measure_Ioi_ne_zero hpos hμ) hc
-      (integrable_kernel hpos hint c a hb)).ne'
+distribution exactly when the evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ is finite.
+The prior has no negative values, gives positive mass to the positive numbers, and may be improper.
+For $a \ge 0$ the evidence is finite if the moment-generating function of the prior is finite at
+some $t_0 > -b$. If the evidence is infinite, the posterior in Lean is the zero measure. For $a < 0$
+the result has its usual meaning for a prior without mass at 0. -/
+theorem isProbabilityMeasure_posterior_kernel_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ)
+    (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
+    IsProbabilityMeasure (posterior μ (kernel c a b)) ↔ Integrable (kernel c a b) μ := by
+  rw [← integral_kernel_pos_iff hnonneg hμ hc]
+  refine ⟨fun h => (integral_nonneg_of_ae (hnonneg.mono fun _ => kernel_nonneg hc a b)).lt_of_ne'
+    fun h0 => ?_, fun h => isProbabilityMeasure_posterior
+      (hnonneg.mono fun _ => kernel_nonneg hc a b) h.ne'⟩
+  exact IsProbabilityMeasure.ne_zero (posterior μ (kernel c a b)) (by simp [posterior, h0])
 
-/-- The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
-with $c > 0$ is $M^{(a)}(r - b) / M^{(a)}(-b)$ at every $r$ with $r - b < t_0$. The prior has only
-positive values, and its moment-generating function $M$ is finite at $t_0 > -b$. The denominator is
-positive when the prior is not the zero measure. -/
-theorem priorMgf_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t₀ * θ)) μ)
-    {c : ℝ} (hc : 0 < c) (a : ℕ) {b r : ℝ} (hb : -b < t₀) (hr : r - b < t₀) :
-    priorMgf (posterior μ (kernel c a b)) r
-      = iteratedDeriv a (priorMgf μ) (r - b) / iteratedDeriv a (priorMgf μ) (-b) := by
-  rw [priorMgf, integral_posterior_kernel hpos hc]
-  simp only [exp_mul_kernel, integral_kernel hpos hint c a hb,
-    integral_kernel hpos hint c a (b := b - r) (by linarith), neg_sub, mul_div_mul_left _ _ hc.ne']
-
-/-- The $q$-th moment of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$
-is $M^{(a + q)}(-b) / M^{(a)}(-b)$ for every whole $q$. The prior has only positive values, and its
-moment-generating function $M$ is finite at some $t_0 > -b$. The denominator is positive when the
-prior is not the zero measure. -/
-theorem integral_pow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ)
-    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) {c : ℝ} (hc : 0 < c) (a q : ℕ) {b : ℝ}
-    (hb : -b < t₀) :
-    ∫ θ, θ ^ q ∂posterior μ (kernel c a b)
-      = iteratedDeriv (a + q) (priorMgf μ) (-b) / iteratedDeriv a (priorMgf μ) (-b) := by
-  simp only [integral_posterior_kernel hpos hc, pow_mul_kernel, integral_kernel hpos hint c _ hb,
+theorem integral_posterior_eq_div (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) {f : ℝ → ℝ} {a' b' N D : ℝ}
+    (hf : ∀ θ, 0 < θ → f θ * kernel c a b θ = kernel c a' b' θ)
+    (hN : ∫ θ, kernel c a' b' θ ∂μ = c * N) (hD : ∫ θ, kernel c a b θ ∂μ = c * D) :
+    ∫ θ, f θ ∂posterior μ (kernel c a b) = N / D := by
+  rw [integral_posterior (hpos.mono fun _ hθ => kernel_nonneg hc a b hθ.le)
+    (by unfold kernel; fun_prop) f, integral_congr_ae (hpos.mono hf), hN, hD,
     mul_div_mul_left _ _ hc.ne']
 
 /-- The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
-with $c > 0$, up to the last finite point. Let the prior have only positive values, and let the
-integrals of $e^{t_0\theta}$ and $\theta^a e^{t_0\theta}$ over it be finite. Then for $-b \le t_0$
-and $r - b \le t_0$ the value at $r$ is $M^{(a)}(r - b) / M^{(a)}(-b)$, where a derivative at $t_0$
-is the derivative from the left. The denominator is $\int \theta^a e^{-b\theta}\, \mu(d\theta)$. It
-is positive when the prior is not the zero measure. For a heavy-tailed prior and $t_0 = 0$ this
-covers $r = b$. -/
-theorem priorMgf_posterior_boundary (hpos : ∀ᵐ θ ∂μ, 0 < θ)
-    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) {c : ℝ} (hc : 0 < c) (a : ℕ) {b r : ℝ}
-    (hmom : Integrable (fun θ => θ ^ a * exp (t₀ * θ)) μ) (hb : -b ≤ t₀) (hr : r - b ≤ t₀) :
+with $c > 0$ and a real $a \ge 0$ is $D^a M(r - b) / D^a M(-b)$ at $r$. The prior has only positive
+values, and its moment-generating function $M$ is finite at $-b$ and at $r - b$. The denominator is
+the evidence divided by $c$. It is positive when the evidence is finite and the prior is not the
+zero measure. Lean gives an infinite integral the value 0, so the formula describes the posterior
+only when $D^a M(-b)$ is not 0. -/
+theorem priorMgf_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a) {r : ℝ}
+    (hb : Integrable (fun θ => exp (-b * θ)) μ) (hr : Integrable (fun θ => exp ((r - b) * θ)) μ) :
     priorMgf (posterior μ (kernel c a b)) r
-      = iteratedDerivWithin a (priorMgf μ) (Iic t₀) (r - b)
-        / iteratedDerivWithin a (priorMgf μ) (Iic t₀) (-b) := by
-  have h {s : ℝ} (hs : -s ≤ t₀) :
-      ∫ θ, kernel c a s θ ∂μ = c * iteratedDerivWithin a (priorMgf μ) (Iic t₀) (-s) := by
-    simp only [kernel, mul_assoc, integral_const_mul,
-      iteratedDerivWithin_priorMgf hpos hint hmom hs]
-  rw [priorMgf, integral_posterior_kernel hpos hc]
-  simp only [exp_mul_kernel, h hb, h (s := b - r) (by linarith), neg_sub,
-    mul_div_mul_left _ _ hc.ne']
+      = caputoDeriv a (priorMgf μ) (r - b) / caputoDeriv a (priorMgf μ) (-b) := by
+  rw [← neg_sub b r] at hr ⊢
+  exact integral_posterior_eq_div hpos hc (fun θ _ => exp_mul_kernel r c a b θ)
+    (integral_kernel hpos c ha hr) (integral_kernel hpos c ha hb)
 
-/-- Let the prior have only positive values, and let $e^{-b\theta}$ and $\theta^{a+q} e^{-b\theta}$
-have finite integrals. Then the $q$-th moment of the posterior under the likelihood
-$c\, \theta^a e^{-b\theta}$ with $c > 0$ is $M^{(a + q)}(-b) / M^{(a)}(-b)$ with derivatives from
-the left. The denominator is $\int \theta^a e^{-b\theta}\, \mu(d\theta)$. It is positive when the
-prior is not the zero measure. This covers $b = 0$ under a heavy-tailed prior. -/
-theorem integral_pow_posterior_boundary (hpos : ∀ᵐ θ ∂μ, 0 < θ) {c : ℝ} (hc : 0 < c) (a q : ℕ)
-    {b : ℝ} (hint : Integrable (fun θ => exp (-b * θ)) μ)
-    (hmom : Integrable (fun θ => θ ^ (a + q) * exp (-b * θ)) μ) :
+/-- The moment of real order $q$ of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
+with $c > 0$ and a real $a \ge 0$ is
+$\int \theta^q\, \mathrm{post}(d\theta) = D^{a+q} M(-b) / D^a M(-b)$ for every $q \ge -a$. The order
+$q$ may be negative. The prior has only positive values, and its moment-generating function $M$ is
+finite at $-b$. This includes $b = 0$ under a heavy-tailed prior, where a moment can be infinite.
+Lean gives an infinite integral the value 0. The denominator is the evidence divided by $c$. It is
+positive when the evidence is finite and the prior is not the zero measure. -/
+theorem integral_rpow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a) {q : ℝ}
+    (hq : 0 ≤ a + q) (hint : Integrable (fun θ => exp (-b * θ)) μ) :
     ∫ θ, θ ^ q ∂posterior μ (kernel c a b)
-      = iteratedDerivWithin (a + q) (priorMgf μ) (Iic (-b)) (-b)
-        / iteratedDerivWithin a (priorMgf μ) (Iic (-b)) (-b) := by
-  simp only [integral_posterior_kernel hpos hc, pow_mul_kernel,
-    integral_kernel_boundary hpos c _ hint hmom,
-    integral_kernel_boundary hpos c a hint (integrable_pow_of_le hpos hint hmom (by simp) le_rfl),
-    mul_div_mul_left _ _ hc.ne']
+      = caputoDeriv (a + q) (priorMgf μ) (-b) / caputoDeriv a (priorMgf μ) (-b) :=
+  integral_posterior_eq_div hpos hc (fun _ => rpow_mul_kernel q c a b)
+    (integral_kernel hpos c hq hint) (integral_kernel hpos c ha hint)
 
 /-- The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and
 $b = \sum_i E_i$. The prior has only positive values. -/
 theorem posterior_prod_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (E : ι → ℝ≥0) (y : ι → ℕ) :
     posterior μ (fun θ => ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i})
-      = posterior μ (kernel (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !) (∑ i ∈ s, y i)
+      = posterior μ (kernel (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !) (∑ i ∈ s, (y i : ℝ))
           (∑ i ∈ s, (E i : ℝ))) :=
   posterior_congr_ae (prod_poisson_ae_eq_kernel hpos s E y)
+
+/-- The posterior given observations $y_i > 0$ from gamma distributions with known shapes
+$\alpha_i$ and the unknown rate $\theta$ is the posterior under the likelihood
+$c\, \theta^a e^{-b\theta}$ with $c = \prod_i y_i^{\alpha_i-1} / \Gamma(\alpha_i)$,
+$a = \sum_i \alpha_i$ and $b = \sum_i y_i$. The prior has only positive values. -/
+theorem posterior_prod_gammaPDFReal (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (α y : ι → ℝ)
+    (hy : ∀ i ∈ s, 0 < y i) :
+    posterior μ (fun θ => ∏ i ∈ s, gammaPDFReal (α i) θ (y i))
+      = posterior μ (kernel (∏ i ∈ s, y i ^ (α i - 1) / Gamma (α i)) (∑ i ∈ s, α i)
+          (∑ i ∈ s, y i)) :=
+  posterior_congr_ae (prod_gammaPDFReal_ae_eq hpos s α y hy)
 
 end Jumufraktiv

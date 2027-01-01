@@ -194,10 +194,10 @@ theorem differentiableWithinAt_iteratedDerivWithin_priorMgf_iff (hpos : ∀ᵐ �
       ↔ Integrable (fun θ => θ ^ (n + 1) * exp (t * θ)) μ := by
   have h : EqOn (iteratedDerivWithin n (priorMgf μ) (Iic t)) (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ)
       (Iic t) := fun s hs => iteratedDerivWithin_priorMgf hpos hint n hs
-  refine ⟨fun hd => integrable_of_hasDerivWithinAt hpos hint (DifferentiableWithinAt.congr_of_mem hd
-    h.symm self_mem_Iic).hasDerivWithinAt, fun hm => ?_⟩
-  exact .congr_of_mem (hasDerivWithinAt_integral_pow_mul_exp hpos hint hm).differentiableWithinAt
-    h self_mem_Iic
+  refine ⟨fun hd => integrable_of_hasDerivWithinAt hpos hint (DifferentiableWithinAt.congr hd
+    h.symm (h self_mem_Iic).symm).hasDerivWithinAt, fun hm => ?_⟩
+  exact .congr (hasDerivWithinAt_integral_pow_mul_exp hpos hint hm).differentiableWithinAt
+    h (h self_mem_Iic)
 
 theorem sigmaFinite_of_integrable_exp (hint : Integrable (fun θ => exp (t₀ * θ)) μ) :
     SigmaFinite μ := by
