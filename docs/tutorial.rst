@@ -92,7 +92,8 @@ be given again.
 Supplying a prior of your own
 -----------------------------
 
-A prior that is not built in needs its MGF and its density. Write them in the
+:doc:`tutorials/choosing_prior` describes the built-in priors and when each one suits. A
+prior that is not built in needs its MGF and its density. Write them in the
 package's symbols :data:`~jumufraktiv.symbols.t` and
 :data:`~jumufraktiv.symbols.theta`. This example is an exponential prior
 shifted to start at 0.5:
@@ -309,21 +310,9 @@ integrand is positive, so no digits are lost to cancellation. The posterior CDF,
 quantiles, intervals and samples need an integral over part of the range, which
 ``auto`` computes in this way for every prior.
 
-A posterior says which of the two gave its evidence. ``"analytic"`` requires the
-formula, and ``"numeric"`` integrates whether or not there is one, which gives an
-independent check of the formula:
-
-.. code-block:: python
-
-   prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
-   post = MGFDerivative(prior, data=[1, 2, 3])
-   post.derivative_route                     # 'analytic'
-   post.fractional_derivative_shortcut       # the formula, or None without one
-   post.evidence()                           # -6.096596
-
-   check = MGFDerivative(prior, data=[1, 2, 3], method="numeric")
-   check.derivative_route                    # 'expectation'
-   check.evidence()                          # -6.096596
+``post.derivative_route`` says which of the two gave the evidence: ``'analytic'`` for the
+formula and ``'expectation'`` for the integral. :doc:`tutorials/derivative_routes` shows
+how to inspect the formula of a prior, and compares the accuracy and the time of the two.
 
 You can name a method:
 

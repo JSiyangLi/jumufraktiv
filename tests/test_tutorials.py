@@ -5,6 +5,7 @@ These tests compare what the tutorials compute with closed forms and quadrature 
 out here, and check the statements that the text makes about the results.
 """
 
+import itertools
 import os
 import pathlib
 import re
@@ -15,8 +16,12 @@ import urllib.error
 import mpmath
 import numpy as np
 import pytest
-from scipy import integrate, stats
+from prior_references import PRIOR_REFERENCES
+from scipy import integrate, special, stats
 from scipy.special import gammaln, logsumexp
+
+from jumufraktiv import MGFPrior, mgfDerivative
+from jumufraktiv.registry import get_prior, list_priors
 
 TUTORIALS = pathlib.Path(__file__).resolve().parent.parent / "docs" / "tutorials"
 
@@ -28,9 +33,10 @@ def run(name, monkeypatch):
     # `show` warns under Agg on a machine with a display, and warnings are errors.
     monkeypatch.setattr("matplotlib.pyplot.show", lambda: None)
     # The test suite does not install IPython, and Matplotlib inspects a stand-in for
-    # it, so the import goes and the tutorial gets a `display` that does nothing.
+    # it, so the import goes. The tutorial gets a `display` that does nothing, and a
+    # `Markdown` that returns its text.
     source = (TUTORIALS / f"{name}.py").read_text(encoding="utf-8")
-    source = source.replace("from IPython.display import display\n", "")
+    source = re.sub(r"^from IPython\.display import .*\n", "", source, flags=re.M)
     monkeypatch.chdir(TUTORIALS)
     variables = {"__name__": name, "display": lambda _: None}
     try:
@@ -47,9 +53,14 @@ def run(name, monkeypatch):
 
 
 @pytest.mark.parametrize("path", sorted(TUTORIALS.glob("*.py")), ids=lambda p: p.stem)
-def test_every_tutorial_is_listed_on_the_examples_page(path):
-    listing = (TUTORIALS.parent / "examples.rst").read_text(encoding="utf-8")
-    assert re.search(rf"^   tutorials/{path.stem}$", listing, re.M)
+def test_every_tutorial_is_in_one_toctree(path):
+    """The guides are in the sidebar's first part, and the others under Examples."""
+    lists = [
+        (TUTORIALS.parent / name).read_text(encoding="utf-8")
+        for name in ("index.rst", "examples.rst")
+    ]
+    entry = re.compile(rf"^   tutorials/{path.stem}$", re.M)
+    assert sum(len(entry.findall(text)) for text in lists) == 1
 
 
 def test_pump_failure(monkeypatch):
@@ -455,6 +466,337 @@ def test_coal_mining(monkeypatch):
     partial = np.exp(partial - logsumexp(partial))
     assert 0.5 * np.abs(partial - posterior).sum() == pytest.approx(0.015, abs=0.001)
     assert years[partial.argmax()] == 1891
+
+
+def panels(edges):
+    """Gauss-Legendre nodes and weights in log(theta), on panels between the edges."""
+    node, weight = np.polynomial.legendre.leggauss(20)
+    logs = [
+        np.linspace(a, b, int(8 * (b - a)) + 2) for a, b in itertools.pairwise(edges)
+    ]
+    ends = np.unique(np.concatenate(logs))
+    half = np.diff(ends)[:, None] / 2
+    log_theta = (ends[:-1, None] + half * (node + 1)).ravel()
+    return np.exp(log_theta), (half * weight).ravel() * np.exp(log_theta)
+
+
+def prior_mean(prior):
+    """The mean and the total probability, by quadrature over the density."""
+    lower, upper = prior.support
+    inner = [lower if lower > 0 else 1e-25, *prior.breakpoints, min(upper, 1e40)]
+    theta, weight = panels(np.log(inner))
+    density = weight * np.exp(prior.logpdf_func(theta))
+    return theta @ density, density.sum()
+
+
+def evaluate(expression, params):
+    """The value of a Python expression that one of the tables shows."""
+    values = {key: np.array(v) if np.ndim(v) else v for key, v in params.items()}
+    return eval(expression, {"special": special, **values})
+
+
+def code(cell):
+    """The expressions in code style in a cell of a table."""
+    return re.findall(r"`([^`]+)`", cell)
+
+
+GUIDE = (TUTORIALS / "choosing_prior.py").read_text(encoding="utf-8")
+
+
+def guide_table(header):
+    """The cells of each row of a table of the prior guide, by the prior's name."""
+    lines = GUIDE[GUIDE.index(f"# | Prior | {header}") :].split("\n#\n")[0].splitlines()
+    rows = [line.strip("#| ").split(" | ") for line in lines[2:]]
+    assert len(rows) == len(list_priors())
+    return {code(name)[0]: cells for name, *cells in rows}
+
+
+def test_the_prior_guide_covers_every_prior():
+    """A new prior needs a sentence in one group, and a row in both tables."""
+    groups = GUIDE[GUIDE.index("## The priors by group") :]
+    groups = groups[: groups.index("## What the tail does")]
+    described = re.findall(r'^# - `"([^"]+)"` ', groups, re.M)
+    assert sorted(described) == sorted(list_priors())
+    assert "The package has sixteen priors" in GUIDE
+    assert len(list_priors()) == 16
+    improper = groups[groups.index("### Improper") :]
+    for name, reference in PRIOR_REFERENCES.items():
+        assert (f'"{name}"' not in improper) == reference.proper
+
+
+@pytest.mark.parametrize("name", list_priors())
+def test_the_tables_of_the_prior_guide(name):
+    hyperparameters, support, moments, domain = guide_table("Hyperparameters")[name]
+    reference = PRIOR_REFERENCES[name]
+    assert set(code(hyperparameters)) == set(reference.params)
+    words = {"every $t$": np.inf, "$t \\le 0$": 0.0, "$t < 0$": 0.0}
+    bound = words.get(domain)
+    if bound is None:
+        bound = evaluate(code(domain)[0], reference.params)
+    assert bound == pytest.approx(reference.mgf_finite_below, rel=1e-12)
+    assert (domain == "$t < 0$") == (not reference.proper)
+
+    params, declared, _ = reference.declared
+    ends = re.fullmatch(r"(?:above (.+)|(.+) to (.+))", support).groups("inf")
+    lower = ends[0] if ends[1] == "inf" else ends[1]
+    values = {**params, "inf": np.inf}
+    assert evaluate(lower.strip("`"), values) == declared[0]
+    assert evaluate(ends[2].strip("`"), values) == declared[1]
+
+    # A moment just below the stated order is finite, and just above it is not.
+    prior = MGFPrior.from_registry(name, params)
+    if moments.startswith("$q <$"):
+        slope = np.diff(prior.logpdf_func(np.array([1e30, 1e31]))) / np.log(10.0)
+        order = evaluate(code(moments)[0], params)
+        assert slope[0] == pytest.approx(-order - 1, rel=1e-6)
+    else:
+        assert moments == ("all" if reference.proper else "none")
+
+    formula, derivatives, _ = guide_table("$M(t)$")[name]
+    spec = get_prior(name)(params)
+    has_mgf = any(spec.get(key) for key in ("mgf", "cgf", "log_mgf_derivative"))
+    assert formula == ("formula" if has_mgf else "integral")
+    for shortcut in ("integer_derivative_shortcut", "fractional_derivative_shortcut"):
+        assert derivatives == ("formula" if getattr(prior, shortcut) else "integral")
+
+
+@pytest.mark.parametrize("shape, bound", [(0.7, 0.0), (1.0, 1 / 1.3), (1.7, np.inf)])
+def test_what_the_prior_guide_says_about_the_weibull_prior(shape, bound):
+    prior = MGFPrior.from_registry("weibull", {"shape": shape, "scale": 1.3})
+    assert prior.mgf_finite_below == pytest.approx(bound)
+
+
+@pytest.mark.parametrize(
+    "name", [name for name, prior in PRIOR_REFERENCES.items() if prior.proper]
+)
+def test_the_mean_one_forms_of_the_prior_guide(name):
+    """The last column of the second table gives every proper prior the mean 1."""
+    form, _, condition = guide_table("$M(t)$")[name][-1].partition(", for ")
+    assignments = dict(text.split(" = ") for text in code(form))
+    reference = PRIOR_REFERENCES[name]
+    for params in (reference.params, reference.declared[0]):
+        prior = MGFPrior.from_registry(name, params)
+        limited = np.isfinite(prior.max_finite_moment) or name == "uniform"
+        assert bool(condition) == limited
+        assert not limited or evaluate(code(condition)[0], params)
+        mean, total = prior_mean(prior)
+        assert total == pytest.approx(1.0, rel=1e-9)
+        changed = {
+            key: evaluate(text, {**params, "mean": mean})
+            for key, text in assignments.items()
+        }
+        prior = MGFPrior.from_registry(name, {**params, **changed})
+        assert prior_mean(prior) == pytest.approx((1.0, 1.0), rel=1e-9)
+
+
+def poisson_posterior(y, exposure, log_density):
+    """Log evidence, mean and distribution function of one rate, by quadrature."""
+    theta, weight = panels([np.log(1e-12), np.log(1e3)])
+    log_mass = np.log(weight) + log_density(theta)
+    for count, e in zip(y, exposure, strict=True):
+        log_mass = log_mass + stats.poisson.logpmf(count, e * theta)
+    total = logsumexp(log_mass)
+    mass = np.exp(log_mass - total)
+    return total, mass @ theta, lambda x: mass[theta <= x].sum()
+
+
+def test_choosing_prior(monkeypatch):
+    page = run("choosing_prior", monkeypatch)
+    sigma = np.sqrt(np.log(2))
+    exact = {
+        "truncated normal": stats.halfnorm(scale=np.sqrt(np.pi / 2)),
+        "gamma": stats.expon(),
+        "lognormal": stats.lognorm(sigma, scale=np.exp(-np.log(2) / 2)),
+        "beta-prime": stats.betaprime(2, 2, scale=0.5),
+    }
+    # The first figure, and the sentences about it.
+    assert list(page.priors) == list(exact)
+    for name, density in exact.items():
+        assert density.mean() == pytest.approx(1.0)
+        shown = page.priors[name].pdf_func(page.theta)
+        np.testing.assert_allclose(shown, density.pdf(page.theta), rtol=1e-9)
+    assert exact["gamma"].std() == pytest.approx(1.0)
+    assert exact["lognormal"].std() == pytest.approx(1.0)
+    near = np.array([each.pdf(np.linspace(1 / 3, 3, 200)) for each in exact.values()])
+    assert np.all(near.max(axis=0) < 3 * near.min(axis=0))
+    at_ten = {name: density.pdf(10.0) for name, density in exact.items()}
+    assert round(at_ten["beta-prime"] / at_ten["gamma"]) == 27
+    assert at_ten["gamma"] / at_ten["truncated normal"] > 1e9
+
+    # The second figure.
+    for name, density in exact.items():
+        means = [poisson_posterior([y], [1.0], density.logpdf)[1] for y in page.counts]
+        np.testing.assert_allclose(page.posterior_mean[name], means, rtol=1e-9)
+    means = page.posterior_mean
+    np.testing.assert_allclose(means["gamma"], (page.counts + 1) / 2, rtol=1e-12)
+    assert means["truncated normal"][30] == pytest.approx(6, abs=0.25)
+    assert means["gamma"][30] < means["lognormal"][30] < means["beta-prime"][30]
+    for y, allowed in [(30, 0.1), (300, 0.01)]:
+        _, mean, _ = poisson_posterior([y], [1.0], exact["beta-prime"].logpdf)
+        assert y - mean == pytest.approx(2, abs=allowed)
+
+    # The small model: three priors with a density in SciPy.
+    y, exposure = [4, 6, 5], [2.1, 2.4, 2.0]
+    assert (page.cases, page.expected_cases) == (y, exposure)
+    scale = page.shape["mu"] / page.truncated.params["mu"]
+    densities = {
+        "beta-prime": stats.betaprime(2, 3, scale=1.0),
+        "lognormal": stats.lognorm(0.6, scale=np.exp(-0.18)),
+        "truncated normal": stats.truncnorm(
+            -1 / 0.6, np.inf, loc=1 / scale, scale=0.6 / scale
+        ),
+    }
+    for name, density in densities.items():
+        assert density.mean() == pytest.approx(1.0, rel=1e-9)
+        log_evidence, mean, below = poisson_posterior(y, exposure, density.logpdf)
+        result = page.summaries[name]
+        assert result["log evidence"] == pytest.approx(log_evidence, abs=1e-8)
+        assert result["posterior mean"] == pytest.approx(mean, rel=1e-8)
+        interval = below(result["95% low"]), below(result["95% high"])
+        assert interval == pytest.approx((0.025, 0.975), abs=5e-3)
+
+    # The tempered stable prior, from the derivatives of its MGF.
+    alpha, lam = mpmath.mpf(0.3), mpmath.mpf(2)
+    with mpmath.workdps(40):
+        delta = lam ** (1 - alpha) / alpha
+
+        def mgf(t):
+            return mpmath.exp(-delta * ((lam - t) ** alpha - lam**alpha))
+
+        coefficients = mpmath.taylor(mgf, -6.5, 16)
+        order_15, order_16 = (coefficients[k] * mpmath.factorial(k) for k in (15, 16))
+    constant = np.sum(np.array(y) * np.log(exposure) - gammaln(np.array(y) + 1))
+    result = page.summaries["tempered stable"]
+    assert result["log evidence"] == pytest.approx(
+        constant + float(mpmath.log(order_15)), abs=1e-9
+    )
+    assert result["posterior mean"] == pytest.approx(
+        float(order_16 / order_15), rel=1e-9
+    )
+    for value, expected in [(1.0, 1.0), (2.0, 1.0 + 0.7 / 2)]:
+        moment = mgfDerivative(value, page.tempered, t=0.0, log=False)
+        assert moment == pytest.approx(expected, rel=1e-9)
+
+    # Sentences about the four results.
+    table = {key: [s[key] for s in page.summaries.values()] for key in result}
+    assert sum(y) / sum(exposure) == pytest.approx(2.3, abs=0.01)
+    assert min(table["posterior mean"]) > 1.0
+    assert max(table["posterior mean"]) < 2.3
+    smallest = min(page.summaries, key=lambda k: page.summaries[k]["posterior mean"])
+    assert smallest == "truncated normal"
+    assert min(table["95% low"]) > 1.0
+    assert np.ptp(table["log evidence"]) < 0.25
+
+    # The flat prior, whose posterior is Gamma(16, 6.5).
+    flat = stats.gamma(16, scale=1 / 6.5)
+    assert page.mean == pytest.approx(flat.mean(), rel=1e-12)
+    assert [page.low, page.high] == pytest.approx(flat.ppf([0.025, 0.975]), rel=1e-8)
+    assert page.refusal.startswith("Prior 'heaviside' is improper: ")
+
+
+def test_what_the_prior_guide_says_about_shapes():
+    """The sentences about the limits and the tails of the tempered stable prior."""
+
+    def tempered(alpha, variance):
+        lam = (1 - alpha) / variance
+        params = {"alpha": alpha, "lam": lam, "delta": lam ** (1 - alpha) / alpha}
+        return MGFPrior.from_registry("tempered stable", params)
+
+    theta = np.array([0.3, 1.0, 3.0])
+    gamma = stats.gamma(2, scale=0.5).pdf(theta)
+    np.testing.assert_allclose(tempered(0.01, 0.5).pdf_func(theta), gamma, rtol=0.05)
+    far = [
+        tempered(alpha, 0.5).pdf_func(np.array([12.0]))[0] for alpha in (0.1, 0.5, 0.9)
+    ]
+    assert far[0] < far[1] < far[2]
+
+
+def test_derivative_routes(monkeypatch):
+    page = run("derivative_routes", monkeypatch)
+    densities = {
+        "gamma": stats.gamma(2, scale=0.5),
+        "beta prime": stats.betaprime(2, 3),
+        "lognormal": stats.lognorm(0.5, scale=np.exp(-0.125)),
+    }
+    for name, density in densities.items():
+        assert density.mean() == pytest.approx(1.0)
+        shown = page.priors[name].pdf_func(np.array([0.3, 2.0]))
+        np.testing.assert_allclose(shown, density.pdf([0.3, 2.0]), rtol=1e-12)
+
+    # What the properties and the routes say.
+    assert page.available.loc[["gamma", "beta prime"]].to_numpy().all()
+    assert not page.available.loc["lognormal"].to_numpy().any()
+    assert list(page.routes.columns) == ["order 6", "order 4.5"]
+    assert np.all(page.routes.loc[["gamma", "beta prime"]] == "analytic")
+    assert np.all(page.routes.loc["lognormal"] == "expectation")
+    assert page.formula(1, 0.0) == pytest.approx(0.0, abs=1e-14)
+    exact = gammaln(4.5) + 2 * np.log(2) - 4.5 * np.log(5)
+    assert page.formula(2.5, -3.0) == pytest.approx(exact, rel=1e-13)
+    for text in ("'lognormal'", "closed form", "method='auto'"):
+        assert text in page.refusal
+
+    # The evidence of the gamma data, by quadrature.
+    theta, weight = panels([np.log(1e-12), np.log(1e3)])
+    log_mass = np.log(weight) + densities["beta prime"].logpdf(theta)
+    for y in (0.8, 2.1, 1.4):
+        log_mass = log_mass + stats.gamma.logpdf(y, 1.5, scale=1 / theta)
+    for method, route in [("analytic", "analytic"), ("numeric", "expectation")]:
+        posterior = page.fractional(page.beta_prime, method=method)
+        assert posterior.derivative_route == route
+        assert posterior.evidence() == pytest.approx(logsumexp(log_mass), abs=1e-9)
+
+    # The reference of the figure, by quadrature, and the sentences about the errors.
+    for name in ("gamma", "beta prime"):
+        for order in (0.5, 12.5, 200.5):
+            terms = np.log(weight) + densities[name].logpdf(theta)
+            expected = logsumexp(terms + order * np.log(theta) - 3 * theta)
+            assert page.reference(name, order, -3.0) == pytest.approx(
+                expected, abs=1e-9
+            )
+        assert 540 < page.reference(name, 200.5, -3.0) < 640
+        for method in ("analytic", "numeric"):
+            assert np.all(page.errors[name, method] < 1e-11)
+    assert np.spacing(600.0) == pytest.approx(1e-13, rel=0.2)
+
+    # The timings depend on the machine, so only the table's shape is checked.
+    assert page.times.shape == (4, 3)
+    assert np.all(page.times > 0)
+
+    # The pumps of the pump tutorial: the evidence by quadrature, and its maximum.
+    pump_source = (TUTORIALS / "pump_failure.py").read_text(encoding="utf-8")
+    for name in ("hours", "failures"):
+        values = re.search(rf"^{name} = np.array\(\[(.*)\]\)$", pump_source, re.M)
+        assert list(getattr(page, name)) == [float(x) for x in values[1].split(",")]
+
+    def log_evidence(mean):
+        prior = stats.betaprime(2, 3, scale=mean)
+        pumps = zip(page.failures, page.hours, strict=True)
+        return sum(poisson_posterior([y], [h], prior.logpdf)[0] for y, h in pumps)
+
+    for mean, value in page.best.values():
+        assert value == pytest.approx(log_evidence(mean), abs=1e-7)
+        assert value > max(log_evidence(mean * 0.99), log_evidence(mean * 1.01))
+    (mean, value), (other_mean, other_value) = page.best.values()
+    assert other_mean == pytest.approx(mean, rel=1e-4)
+    assert other_value == pytest.approx(value, abs=1e-8)
+    assert page.curve.max() == pytest.approx(value, abs=0.01)
+    rates = page.failures / page.hours
+    assert rates.min() < mean < rates.max()
+
+    # The last section: what each way serves.
+    posterior = page.fractional(page.beta_prime, method="analytic")
+    default = page.fractional(page.beta_prime)
+    for quantity, argument in [
+        ("post_raw_moment", 1),
+        ("post_mgf", 0.1),
+        ("post_predictive", 1.0),
+    ]:
+        assert getattr(posterior, quantity)(argument) == pytest.approx(
+            getattr(default, quantity)(argument), abs=1e-9
+        )
+    with pytest.raises(RuntimeError, match="no incomplete MGF"):
+        posterior.post_cdf(1.0)
+    assert 0.0 < default.post_cdf(1.0, log=False) < 1.0
 
 
 #: Slopes and log10 fluxes near the medians of the fitted population.

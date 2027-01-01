@@ -140,7 +140,7 @@ them.
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
 | `numeric_symbolic_decision.py` | whether SymPy or JAX supplies the cumulants for `bell` |
-| `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake, ship and coal-mining tutorials download their data |
+| `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake, ship and coal-mining tutorials download their data. `choosing_prior.py` and `derivative_routes.py` are guides, listed in `docs/index.rst`. The others are listed in `docs/examples.rst` |
 | `examples/`, `notebooks/` | a longer script for the NGC 2516 counts, the two notebooks |
 | `proofs/` | Lean proofs of the exact identities. `proofs/THEOREM_MAP.md` names the Python code of each. Not shipped |
 
@@ -422,7 +422,8 @@ result.
   underflows, and take arrays.
 - Freeze a SciPy distribution once in the factory. `pdf_func` and `logpdf_func` are called
   at every quadrature node, and building an `rv_frozen` takes longer than evaluating it.
-- Add the prior to the README's table and its reference data to `tests/prior_references/`,
+- Add the prior to the README's table, to the groups and the tables of
+  `docs/tutorials/choosing_prior.py`, and its reference data to `tests/prior_references/`,
   from which the suite takes its prior cases.
 
 **An improper prior** declares `is_proper=False`. Its density has an infinite integral, so

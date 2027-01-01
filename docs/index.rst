@@ -49,6 +49,8 @@ positive latent parameters.
 
    installation
    tutorial
+   tutorials/choosing_prior
+   tutorials/derivative_routes
    approximate_clusters
 
 .. toctree::
@@ -84,11 +86,23 @@ Where to go next
 
       Understand MGF marginalisation, custom priors, ``parameter_scale``, and backends.
 
+   .. grid-item-card:: Choosing a prior
+      :link: tutorials/choosing_prior
+      :link-type: doc
+
+      Find a built-in prior by its tail, its limits and its moments.
+
+   .. grid-item-card:: Derivatives by formula and by integral
+      :link: tutorials/derivative_routes
+      :link-type: doc
+
+      See how a derivative was computed, and compare the two ways.
+
    .. grid-item-card:: Examples
       :link: examples
       :link-type: doc
 
-      Work through four end-to-end tutorials, two notebooks, and an astronomy script.
+      Work through five end-to-end tutorials, two notebooks, and an astronomy script.
 
    .. grid-item-card:: API reference
       :link: api

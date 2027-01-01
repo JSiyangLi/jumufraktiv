@@ -519,6 +519,8 @@ def test_the_documentation_toctree_resolves():
     assert set(pages) == {
         "installation",
         "tutorial",
+        "tutorials/choosing_prior",
+        "tutorials/derivative_routes",
         "approximate_clusters",
         "examples",
         "api",
@@ -526,7 +528,8 @@ def test_the_documentation_toctree_resolves():
     }
 
     for name in pages:
-        assert (REPO / "docs" / f"{name}.rst").exists(), (
+        suffix = ".py" if name.startswith("tutorials/") else ".rst"
+        assert (REPO / "docs" / f"{name}{suffix}").exists(), (
             f"toctree references '{name}', which does not exist"
         )
 

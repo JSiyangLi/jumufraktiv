@@ -333,9 +333,16 @@ def gamma_factory(params):
         # a >= 0, so no order is inadmissible at t = 0.
         max_finite_moment=float("inf"),
         support=(0.0, float("inf")),
-        mgf=lambda t_val: (beta_val / (beta_val - t_val)) ** alpha_val,
-        cgf=lambda t_val: alpha_val * (np.log(beta_val) - np.log(beta_val - t_val)),
-        mgf_jax=lambda t_val: (beta_val / (beta_val - t_val)) ** alpha_val,
+        mgf=lambda t_val: np.exp(
+            gamma_log_mgf_derivative(0.0, t_val, alpha_val, beta_val)
+        ),
+        cgf=lambda t_val: gamma_log_mgf_derivative(0.0, t_val, alpha_val, beta_val),
+        # Beyond the domain a negative base to a whole power would give a number.
+        mgf_jax=lambda t_val: jnp.where(
+            t_val < beta_val,
+            (beta_val / (beta_val - jnp.asarray(t_val))) ** alpha_val,
+            jnp.nan,
+        ),
         cgf_jax=lambda t_val: (
             alpha_val * (jnp.log(beta_val) - jnp.log(beta_val - t_val))
         ),
