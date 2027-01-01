@@ -52,8 +52,8 @@ behind them.
 
       When did disasters in coal mines become less frequent?
 
-      Averaging over 111 models, the year of a change, Bayes factors, prior
-      sensitivity.
+      Averaging over 111 models, the year of a change, Bayes factors, sensitivity to
+      three priors.
 
    .. grid-item-card:: 5. X-ray sources
       :link: tutorials/xray_sources
