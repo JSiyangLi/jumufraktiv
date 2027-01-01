@@ -31,7 +31,7 @@ def _logpdf(theta, lam=0.7, delta=1.9):
     z = 2.0 / np.sqrt(27.0 * theta / delta**3)
     log_stable = np.log(kve(1.0 / 3.0, z) / (3.0 * np.pi)) - z
     log_stable -= 1.5 * np.log(theta) - 1.5 * math.log(delta)
-    return delta * math.cbrt(lam) - lam * theta + log_stable
+    return delta * np.cbrt(lam) - lam * theta + log_stable
 
 
 REFERENCE = PriorReference(
