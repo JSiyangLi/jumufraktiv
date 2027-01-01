@@ -44,6 +44,18 @@ def registry_prior(name, **params):
     return MGFPrior.from_registry(name, params=params or PRIOR_PARAMS[name])
 
 
+def log_evidence(posterior):
+    """``log c(y) + log D^a M(-b)`` of a numeric posterior.
+
+    ``evidence()`` gives this number under a proper prior, which is asserted, and
+    refuses under an improper one, where it depends on the constant of the density.
+    """
+    value = posterior.log_c + posterior.log_abs
+    if posterior.prior.is_proper:
+        assert posterior.evidence() == value
+    return value
+
+
 def gamma_expressions():
     """The Gamma prior's MGF and density, with `alpha` and `beta` as symbols."""
     alpha, beta = param("alpha"), param("beta")
