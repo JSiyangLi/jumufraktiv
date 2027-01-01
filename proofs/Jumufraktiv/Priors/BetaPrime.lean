@@ -1,4 +1,4 @@
-import Jumufraktiv.Marginal
+import Jumufraktiv.Fractional.Mgf
 import Mathlib.Probability.Distributions.Beta
 
 /-!
@@ -36,7 +36,8 @@ theorem integrableOn_tricomiU (ha : 0 < a) (hz : 0 < z) (b : ℝ) :
       (m.choose k : ℝ) * (x ^ (a + k - 1) * exp (-(z * x)))) (Ioi 0) :=
     integrable_finsetSum _ fun k _ =>
       (integrableOn_rpow_mul_exp (a := a + k) (by positivity) hz).const_mul _
-  refine h.mono' (by fun_prop) ((ae_restrict_mem measurableSet_Ioi).mono fun x (hx : 0 < x) => ?_)
+  refine h.mono' (Measurable.aestronglyMeasurable (by fun_prop))
+    ((ae_restrict_mem measurableSet_Ioi).mono fun x (hx : 0 < x) => ?_)
   have hle : (1 + x) ^ (b - a - 1) ≤ (1 + x) ^ m := by
     rw [← rpow_natCast]
     exact rpow_le_rpow_of_exponent_le (by linarith) hm
@@ -124,6 +125,36 @@ theorem integral_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (f : �
   simp only [smul_eq_mul]
   rw [ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity)]
 
+/-- The derivative of real order $q \ge 0$ of the moment-generating function of the beta-prime prior
+with shapes $a, b > 0$ and scale $s > 0$ is, at every $t < 0$, $D^q M(t)
+= s^q\, \frac{\Gamma(a + b)\, \Gamma(a + q)}{\Gamma(a)\, \Gamma(b)}\, U(a + q,\, 1 + q - b,\, -st)$.
+-/
+theorem caputoDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht : t < 0) {q : ℝ}
+    (hq : 0 ≤ q) :
+    caputoDeriv q (priorMgf (betaPrimeMeasure a b s)) t
+      = s ^ q * (Gamma (a + b) * Gamma (a + q) / (Gamma a * Gamma b))
+        * tricomiU (a + q) (1 + q - b) (-s * t) := by
+  have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
+  have hsub : ∫ θ in Ioi 0, betaPrimePDF a b s θ * (θ ^ q * exp (t * θ))
+      = s * ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ q * exp (t * (s * x))) := by
+    simpa using (integral_comp_mul_left_Ioi'
+      (fun θ => betaPrimePDF a b s θ * (θ ^ q * exp (t * θ))) 0 hs).symm
+  have hint : ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ q * exp (t * (s * x)))
+      = ∫ x in Ioi 0, s ^ q / (beta a b * s) * (exp (-(-s * t) * x) * x ^ (a + q - 1)
+          * (1 + x) ^ (1 + q - b - (a + q) - 1)) := by
+    refine setIntegral_congr_fun measurableSet_Ioi fun x (hx : 0 < x) => ?_
+    simp only [betaPrimePDF, mul_div_cancel_left₀ _ hs.ne', mul_rpow hs.le hx.le,
+      show a + q - 1 = a - 1 + q by ring, rpow_add hx,
+      show 1 + q - b - (a + q) - 1 = -a - b by ring, show t * (s * x) = -(-s * t) * x by ring]
+    ring
+  have h1 := (Gamma_pos_of_pos ha).ne'
+  have h2 := (Gamma_pos_of_pos hb).ne'
+  have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
+  have h4 := (Gamma_pos_of_pos (show 0 < a + q by positivity)).ne'
+  rw [caputoDeriv_priorMgf_of_neg betaPrimeMeasure_pos ht hq, integral_betaPrimeMeasure ha hb hs,
+    hsub, hint, integral_const_mul, tricomiU, beta]
+  field_simp
+
 /-- The $n$-th derivative of the moment-generating function of the beta-prime prior with shapes
 $a, b > 0$ and scale $s > 0$ is, at every $t < 0$ and for every whole $n$, $M^{(n)}(t)
 = s^n\, \frac{\Gamma(a + b)\, \Gamma(a + n)}{\Gamma(a)\, \Gamma(b)}\, U(a + n,\, 1 + n - b,\, -st)$.
@@ -133,25 +164,6 @@ theorem iteratedDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (h
     iteratedDeriv n (priorMgf (betaPrimeMeasure a b s)) t
       = s ^ n * (Gamma (a + b) * Gamma (a + n) / (Gamma a * Gamma b))
         * tricomiU (a + n) (1 + n - b) (-s * t) := by
-  have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
-  have hsub : ∫ θ in Ioi 0, betaPrimePDF a b s θ * (θ ^ n * exp (t * θ))
-      = s * ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ n * exp (t * (s * x))) := by
-    simpa using (integral_comp_mul_left_Ioi'
-      (fun θ => betaPrimePDF a b s θ * (θ ^ n * exp (t * θ))) 0 hs).symm
-  have hint : ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ n * exp (t * (s * x)))
-      = ∫ x in Ioi 0, s ^ n / (beta a b * s) * (exp (-(-s * t) * x) * x ^ (a + n - 1)
-          * (1 + x) ^ (1 + n - b - (a + n) - 1)) := by
-    refine setIntegral_congr_fun measurableSet_Ioi fun x (hx : 0 < x) => ?_
-    simp only [betaPrimePDF, mul_div_cancel_left₀ _ hs.ne', mul_pow,
-      show a + n - 1 = a - 1 + n by ring, rpow_add_natCast hx.ne',
-      show 1 + n - b - (a + n) - 1 = -a - b by ring, show t * (s * x) = -(-s * t) * x by ring]
-    ring
-  have h1 := (Gamma_pos_of_pos ha).ne'
-  have h2 := (Gamma_pos_of_pos hb).ne'
-  have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
-  have h4 := (Gamma_pos_of_pos (show 0 < a + n by positivity)).ne'
-  rw [iteratedDeriv_priorMgf_of_neg betaPrimeMeasure_pos ht, integral_betaPrimeMeasure ha hb hs,
-    hsub, hint, integral_const_mul, tricomiU, beta]
-  field_simp
+  rw [← caputoDeriv_natCast, caputoDeriv_betaPrimeMeasure ha hb hs ht n.cast_nonneg, rpow_natCast]
 
 end Jumufraktiv

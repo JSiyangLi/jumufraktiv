@@ -532,7 +532,515 @@ Jumufraktiv.posterior_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : 
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
+## Jumufraktiv.Fractional.Derivative
+
+### `Jumufraktiv.caputoDeriv`
+<!-- Jumufraktiv.caputoDeriv | 6429324827672103637 | 10369749802549519913 -->
+
+The Liouville-Caputo derivative of order $a \ge 0$ with lower limit $-\infty$. For a whole
+number $a$ it is the ordinary derivative $f^{(a)}(t)$. For any other $a$ it is
+$D^a f(t) = \frac{1}{\Gamma(n - a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is the
+smallest whole number above $a$. The derivative is inside the integral. The Riemann-Liouville
+derivative, which has the derivative outside the integral, is a different operator. Lean gives the
+value 0 to a derivative that does not exist and to an integral that does not converge absolutely.
+For $a < 0$ the formula has $n = 0$ and is an integral of
+$f$, which the package does not use.
+
+```lean
+Jumufraktiv.caputoDeriv (a : ℝ) (f : ℝ → ℝ) (t : ℝ) : ℝ :=
+  if a = ↑⌈a⌉₊ then iteratedDeriv ⌈a⌉₊ f t
+else
+  (1 : ℝ) / Real.Gamma (↑⌈a⌉₊ - a) *
+    ∫ (u : ℝ) in Set.Ioi (0 : ℝ), u ^ (↑⌈a⌉₊ - a - (1 : ℝ)) * iteratedDeriv ⌈a⌉₊ f (t - u)
+```
+
+### `Jumufraktiv.caputoDeriv_natCast`
+<!-- Jumufraktiv.caputoDeriv_natCast | 15918340499332557147 | 18262943319614143358 -->
+
+At a whole order $n$ the Liouville-Caputo derivative is the ordinary $n$-th derivative.
+
+```lean
+Jumufraktiv.caputoDeriv_natCast (n : ℕ) (f : ℝ → ℝ) (t : ℝ) : Jumufraktiv.caputoDeriv (↑n) f t = iteratedDeriv n f t
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`
+
+### `Jumufraktiv.caputoDeriv_const`
+<!-- Jumufraktiv.caputoDeriv_const | 7880086136327925556 | 14323116612613888248 -->
+
+The derivative of a constant function $c$ is 0 at every order $a > 0$.
+
+```lean
+Jumufraktiv.caputoDeriv_const {a t : ℝ} (ha : (0 : ℝ) < a) (c : ℝ) : Jumufraktiv.caputoDeriv a (fun x => c) t = (0 : ℝ)
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`
+
+### `Jumufraktiv.not_integrableOn_const`
+<!-- Jumufraktiv.not_integrableOn_const | 3548763482 | 9110928788809591485 -->
+
+The integral in the Riemann-Liouville derivative of a constant function $c \ne 0$,
+$\int_0^\infty u^{\gamma-1}\, c\, du$, is infinite for every $\gamma$. The constant function
+therefore has no Riemann-Liouville derivative with lower limit $-\infty$ at an order that is not
+whole. Its Liouville-Caputo derivative is 0 at every order $a > 0$.
+
+```lean
+Jumufraktiv.not_integrableOn_const {c : ℝ} (hc : c ≠ (0 : ℝ)) (γ : ℝ) :
+  ¬MeasureTheory.IntegrableOn (fun u => u ^ (γ - (1 : ℝ)) * c) (Set.Ioi (0 : ℝ)) MeasureTheory.volume
+```
+
+### `Jumufraktiv.integrableOn_iteratedDeriv_exp`
+<!-- Jumufraktiv.integrableOn_iteratedDeriv_exp | 394714262 | 8920780026986710932 -->
+
+The integral in the derivative of $t \mapsto e^{t\theta}$ is finite for $\theta \ge 0$ and every
+whole $n > a \ge 0$.
+
+```lean
+Jumufraktiv.integrableOn_iteratedDeriv_exp {a t θ : ℝ} (ha : (0 : ℝ) ≤ a) (hθ : (0 : ℝ) ≤ θ) {n : ℕ} (hn : a < ↑n) :
+  MeasureTheory.IntegrableOn (fun u => u ^ (↑n - a - (1 : ℝ)) * iteratedDeriv n (fun s => Real.exp (s * θ)) (t - u))
+    (Set.Ioi (0 : ℝ)) MeasureTheory.volume
+```
+
+### `Jumufraktiv.caputoDeriv_exp`
+<!-- Jumufraktiv.caputoDeriv_exp | 18289613750288924018 | 10062389763683528326 -->
+
+The function $t \mapsto e^{t\theta}$ with $\theta \ge 0$ is an eigenfunction of the derivative:
+$D^a e^{t\theta} = \theta^a e^{t\theta}$ for every real $a \ge 0$. At $\theta = 0$ the function is
+the constant 1, and both sides are 0 for $a > 0$ and 1 for $a = 0$.
+
+```lean
+Jumufraktiv.caputoDeriv_exp {a t θ : ℝ} (ha : (0 : ℝ) ≤ a) (hθ : (0 : ℝ) ≤ θ) :
+  Jumufraktiv.caputoDeriv a (fun s => Real.exp (s * θ)) t = θ ^ a * Real.exp (t * θ)
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`
+
+## Jumufraktiv.Fractional.Mgf
+
+### `Jumufraktiv.integrable_rpow_mul_exp`
+<!-- Jumufraktiv.integrable_rpow_mul_exp | 2694638728 | 16839116531360210964 -->
+
+Let the prior have only positive values and let $\int e^{t_0\theta}\, \mu(d\theta)$ be finite.
+Then $\theta^a e^{t\theta}$ has a finite integral for every $t < t_0$ and every real $a \ge 0$.
+
+```lean
+Jumufraktiv.integrable_rpow_mul_exp {μ : MeasureTheory.Measure ℝ} {a t t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (ht : t < t₀) (ha : (0 : ℝ) ≤ a) :
+  MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (t * θ)) μ
+```
+
+### `Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff`
+<!-- Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff | 6084836526683698830 | 15322842151922873533 -->
+
+The integral in the derivative of order $a$ of the moment-generating function. Let the prior
+have only positive values, let $\int e^{t_0\theta}\, \mu(d\theta)$ be finite, and let $n > a$ be a
+whole number. For $t \le t_0$ the integral $\int_0^\infty u^{n-a-1}\, M^{(n)}(t - u)\, du$ is finite
+exactly when $\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite. The case $n = 0$ and $a < 0$ is
+the integral of $M$ itself in the Riemann-Liouville derivative. It needs a finite integral of a
+negative power of $\theta$, which depends on the mass of the prior close to 0.
+
+```lean
+Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff {μ : MeasureTheory.Measure ℝ} {a t t₀ : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (ht : t ≤ t₀)
+  {n : ℕ} (hn : a < ↑n) :
+  MeasureTheory.IntegrableOn (fun u => u ^ (↑n - a - (1 : ℝ)) * iteratedDeriv n (Jumufraktiv.priorMgf μ) (t - u))
+      (Set.Ioi (0 : ℝ)) MeasureTheory.volume ↔
+    MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (t * θ)) μ
+```
+
+Rests on: `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.integral_iteratedDeriv_priorMgf`
+<!-- Jumufraktiv.integral_iteratedDeriv_priorMgf | 14481625640454778514 | 12142826646649070017 -->
+
+The formula for the derivative of order $a$ with any whole $n > a$. Let the prior have only
+positive values, and let the integrals of $e^{t_0\theta}$ and of $\theta^a e^{t\theta}$ over it be
+finite, with $t \le t_0$. Then
+$\frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, M^{(n)}(t - u)\, du
+= \int \theta^a e^{t\theta}\, \mu(d\theta)$. This covers a whole $a$ with $n = a + 1$.
+
+```lean
+Jumufraktiv.integral_iteratedDeriv_priorMgf {μ : MeasureTheory.Measure ℝ} {a t t₀ : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (ht : t ≤ t₀)
+  (hmom : MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (t * θ)) μ) {n : ℕ} (hn : a < ↑n) :
+  (1 : ℝ) / Real.Gamma (↑n - a) *
+      ∫ (u : ℝ) in Set.Ioi (0 : ℝ), u ^ (↑n - a - (1 : ℝ)) * iteratedDeriv n (Jumufraktiv.priorMgf μ) (t - u) =
+    ∫ (θ : ℝ), θ ^ a * Real.exp (t * θ) ∂μ
+```
+
+Rests on: `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.caputoDeriv_priorMgf`
+<!-- Jumufraktiv.caputoDeriv_priorMgf | 238914512231926000 | 511309287043067068 -->
+
+Let the prior have only positive values and let $\int e^{t_0\theta}\, \mu(d\theta)$ be finite.
+Then for every $t < t_0$ and every real $a \ge 0$, the derivative of order $a$ of the
+moment-generating function is $D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta)$.
+
+```lean
+Jumufraktiv.caputoDeriv_priorMgf {μ : MeasureTheory.Measure ℝ} {a t t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (ht : t < t₀) (ha : (0 : ℝ) ≤ a) :
+  Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) t = ∫ (θ : ℝ), θ ^ a * Real.exp (t * θ) ∂μ
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.caputoDeriv_priorMgf_boundary`
+<!-- Jumufraktiv.caputoDeriv_priorMgf_boundary | 2637649902352879088 | 5174952722832087093 -->
+
+The formula $D^a M(t_0) = \int \theta^a e^{t_0\theta}\, \mu(d\theta)$ at the last point $t_0$,
+for an $a$ that is not whole. The prior has only positive values, and the integrals of
+$e^{t_0\theta}$ and of $\theta^a e^{t_0\theta}$ over it are finite. The derivative uses $M$ on
+$(-\infty, t_0)$ only, so $M$ may be infinite at every $t > t_0$. At a whole order the corresponding
+result is `iteratedDerivWithin_priorMgf`.
+
+```lean
+Jumufraktiv.caputoDeriv_priorMgf_boundary {μ : MeasureTheory.Measure ℝ} {a t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ)
+  (hmom : MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (t₀ * θ)) μ) (ha : ∀ (n : ℕ), a ≠ ↑n) :
+  Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) t₀ = ∫ (θ : ℝ), θ ^ a * Real.exp (t₀ * θ) ∂μ
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.caputoDeriv_priorMgf_of_neg`
+<!-- Jumufraktiv.caputoDeriv_priorMgf_of_neg | 8479978092886197268 | 3251357177980630846 -->
+
+For a prior of finite mass on positive values, such as a probability distribution, the formula
+$D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta)$ holds at every $t < 0$ and for every real
+$a \ge 0$ without a further condition.
+
+```lean
+Jumufraktiv.caputoDeriv_priorMgf_of_neg {μ : MeasureTheory.Measure ℝ} {a t : ℝ} [MeasureTheory.IsFiniteMeasure μ]
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (ht : t < (0 : ℝ)) (ha : (0 : ℝ) ≤ a) :
+  Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) t = ∫ (θ : ℝ), θ ^ a * Real.exp (t * θ) ∂μ
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+## Jumufraktiv.Fractional.Marginal
+
+### `Jumufraktiv.realKernel`
+<!-- Jumufraktiv.realKernel | 16291662809834261767 | 5531377375345728142 -->
+
+The likelihood $c\, \theta^a e^{-b\theta}$ of the parameter $\theta > 0$ for a real number
+$a$.
+
+```lean
+Jumufraktiv.realKernel (c a b θ : ℝ) : ℝ :=
+  c * θ ^ a * Real.exp (-b * θ)
+```
+
+### `Jumufraktiv.realKernel_natCast`
+<!-- Jumufraktiv.realKernel_natCast | 7555266579540384756 | 12339206602136857748 -->
+
+At a whole order $a$ this is the likelihood `kernel`.
+
+```lean
+Jumufraktiv.realKernel_natCast (c : ℝ) (a : ℕ) (b θ : ℝ) :
+  Jumufraktiv.realKernel c (↑a) b θ = Jumufraktiv.kernel c a b θ
+```
+
+Rests on: `Jumufraktiv.realKernel`, `Jumufraktiv.kernel`
+
+### `Jumufraktiv.prod_realKernel`
+<!-- Jumufraktiv.prod_realKernel | 12948362062071753009 | 10652800441933250667 -->
+
+The likelihood of several observations is the product of theirs. For $\theta > 0$ it has the
+same form, with the product of the $c_i$, the sum of the $a_i$ and the sum of the $b_i$.
+
+```lean
+Jumufraktiv.prod_realKernel.{u_1} {ι : Type u_1} (s : Finset ι) (c a b : ι → ℝ) {θ : ℝ} (hθ : (0 : ℝ) < θ) :
+  ∏ i ∈ s, Jumufraktiv.realKernel (c i) (a i) (b i) θ =
+    Jumufraktiv.realKernel (∏ i ∈ s, c i) (∑ i ∈ s, a i) (∑ i ∈ s, b i) θ
+```
+
+Rests on: `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.integral_realKernel`
+<!-- Jumufraktiv.integral_realKernel | 2696271700729899555 | 12157687231538507569 -->
+
+Let the prior have only positive values and let its moment-generating function be finite at some
+$t_0 > -b$. Then the evidence of the likelihood $c\, \theta^a e^{-b\theta}$ is
+$\int c\, \theta^a e^{-b\theta}\, \mu(d\theta) = c\, D^a M(-b)$ for every real $a \ge 0$.
+
+```lean
+Jumufraktiv.integral_realKernel {μ : MeasureTheory.Measure ℝ} {t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (c : ℝ) {a b : ℝ} (ha : (0 : ℝ) ≤ a) (hb : -b < t₀) :
+  ∫ (θ : ℝ), Jumufraktiv.realKernel c a b θ ∂μ = c * Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.integral_realKernel_boundary`
+<!-- Jumufraktiv.integral_realKernel_boundary | 835325305723966253 | 17671577392451650099 -->
+
+The evidence of the likelihood $c\, \theta^a e^{-b\theta}$ when $-b$ is the last point where the
+moment-generating function is finite and $a$ is not whole. Let the prior have only positive values,
+and let $e^{-b\theta}$ and $\theta^a e^{-b\theta}$ have finite integrals. Then the evidence is
+$c\, D^a M(-b)$. This covers $b = 0$ under a heavy-tailed prior.
+
+```lean
+Jumufraktiv.integral_realKernel_boundary {μ : MeasureTheory.Measure ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (c : ℝ)
+  {a b : ℝ} (hint : MeasureTheory.Integrable (fun θ => Real.exp (-b * θ)) μ)
+  (hmom : MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (-b * θ)) μ) (ha : ∀ (n : ℕ), a ≠ ↑n) :
+  ∫ (θ : ℝ), Jumufraktiv.realKernel c a b θ ∂μ = c * Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.integral_prod_realKernel`
+<!-- Jumufraktiv.integral_prod_realKernel | 4722759123794539512 | 1640805973415900296 -->
+
+The evidence of several observations that share one parameter,
+$\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta)
+= \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i \ge 0$. The
+prior has only positive values and its moment-generating function is finite at some
+$t_0 > -\sum_i b_i$.
+
+```lean
+Jumufraktiv.integral_prod_realKernel.{u_1} {μ : MeasureTheory.Measure ℝ} {t₀ : ℝ} {ι : Type u_1}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (s : Finset ι)
+  (c a b : ι → ℝ) (ha : (0 : ℝ) ≤ ∑ i ∈ s, a i) (hb : -∑ i ∈ s, b i < t₀) :
+  ∫ (θ : ℝ), ∏ i ∈ s, Jumufraktiv.realKernel (c i) (a i) (b i) θ ∂μ =
+    (∏ i ∈ s, c i) * Jumufraktiv.caputoDeriv (∑ i ∈ s, a i) (Jumufraktiv.priorMgf μ) (-∑ i ∈ s, b i)
+```
+
+Rests on: `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.integral_pi_prod_realKernel`
+<!-- Jumufraktiv.integral_pi_prod_realKernel | 6383798708183954347 | 11252969997996681973 -->
+
+The evidence of observations in groups with independent priors, for real orders $a_i$.
+Observation $i$ has the likelihood $c_i\, \theta_{g(i)}^{a_i} e^{-b_i\theta_{g(i)}}$. For each group
+$j$ let $c_j$ be the product of the $c_i$ over its observations, and $A_j \ge 0$ and $B_j$ the sums
+of the $a_i$ and $b_i$. Then the evidence is $\prod_j c_j\, D^{A_j} M_j(-B_j)$, where $M_j$ is the
+moment-generating function of the prior of group $j$. Each prior is $\sigma$-finite, has only
+positive values, and may be improper. For a group of positive order $A_j$, $M_j$ is finite at some
+$t_0 > -B_j$. When $M_j(-B_j)$ is infinite for a group of order 0, Lean gives both sides the value
+0, and the formula says nothing about the evidence.
+
+```lean
+Jumufraktiv.integral_pi_prod_realKernel.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [Fintype G] [DecidableEq G]
+  {μ : G → MeasureTheory.Measure ℝ} [∀ (j : G), MeasureTheory.SigmaFinite (μ j)]
+  (hpos : ∀ (j : G), ∀ᵐ (θ : ℝ) ∂μ j, (0 : ℝ) < θ) (s : Finset ι) (g : ι → G) (c a b : ι → ℝ)
+  (ha : ∀ (j : G), (0 : ℝ) ≤ ∑ i ∈ s with g i = j, a i)
+  (h :
+    ∀ (j : G),
+      ∑ i ∈ s with g i = j, a i ≠ (0 : ℝ) →
+        ∃ t₀, -∑ i ∈ s with g i = j, b i < t₀ ∧ MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) (μ j)) :
+  ∫ (θ : G → ℝ), ∏ i ∈ s, Jumufraktiv.realKernel (c i) (a i) (b i) (θ (g i)) ∂MeasureTheory.Measure.pi μ =
+    ∏ j,
+      (∏ i ∈ s with g i = j, c i) *
+        Jumufraktiv.caputoDeriv (∑ i ∈ s with g i = j, a i) (Jumufraktiv.priorMgf (μ j)) (-∑ i ∈ s with g i = j, b i)
+```
+
+Rests on: `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.gammaPDFReal_eq_realKernel`
+<!-- Jumufraktiv.gammaPDFReal_eq_realKernel | 9372080784850711220 | 7124761602150500487 -->
+
+The density of the gamma distribution with the known shape $\alpha$ and the rate $\theta$ at
+$y \ge 0$ is the likelihood above with $c = y^{\alpha-1} / \Gamma(\alpha)$, $a = \alpha$ and
+$b = y$. For $\alpha < 1$ the density is infinite at $y = 0$, where Lean gives it the value 0. The
+package requires $y > 0$.
+
+```lean
+Jumufraktiv.gammaPDFReal_eq_realKernel (α θ : ℝ) {y : ℝ} (hy : (0 : ℝ) ≤ y) :
+  ProbabilityTheory.gammaPDFReal α θ y = Jumufraktiv.realKernel (y ^ (α - (1 : ℝ)) / Real.Gamma α) α y θ
+```
+
+Rests on: `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.integral_prod_gammaPDFReal`
+<!-- Jumufraktiv.integral_prod_gammaPDFReal | 13264435905192231792 | 16551075920485564517 -->
+
+The evidence of independent observations $y_i > 0$ from gamma distributions with known shapes
+$\alpha_i > 0$ and the unknown rate $\theta$ is
+$\Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\Big)\, D^A M\big(-\sum_i y_i\big)$ with the
+order $A = \sum_i \alpha_i$, which need not be whole. The prior has only positive values and its
+moment-generating function is finite at some $t_0 > -\sum_i y_i$.
+
+```lean
+Jumufraktiv.integral_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {t₀ : ℝ} {ι : Type u_1}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (s : Finset ι)
+  (α y : ι → ℝ) (hα : ∀ i ∈ s, (0 : ℝ) < α i) (hy : ∀ i ∈ s, (0 : ℝ) < y i) (hb : -∑ i ∈ s, y i < t₀) :
+  ∫ (θ : ℝ), ∏ i ∈ s, ProbabilityTheory.gammaPDFReal (α i) θ (y i) ∂μ =
+    (∏ i ∈ s, y i ^ (α i - (1 : ℝ)) / Real.Gamma (α i)) *
+      Jumufraktiv.caputoDeriv (∑ i ∈ s, α i) (Jumufraktiv.priorMgf μ) (-∑ i ∈ s, y i)
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+## Jumufraktiv.Fractional.Posterior
+
+### `Jumufraktiv.integral_realKernel_pos`
+<!-- Jumufraktiv.integral_realKernel_pos | 6961920389150756405 | 12454488599592352253 -->
+
+The evidence of the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and a real $a \ge 0$ is
+positive. The prior has only positive values and is not the zero measure, and its moment-generating
+function is finite at some $t_0 > -b$.
+
+```lean
+Jumufraktiv.integral_realKernel_pos {μ : MeasureTheory.Measure ℝ} {a b c t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hμ : μ ≠ (0 : MeasureTheory.Measure ℝ)) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ)
+  (hc : (0 : ℝ) < c) (ha : (0 : ℝ) ≤ a) (hb : -b < t₀) : (0 : ℝ) < ∫ (θ : ℝ), Jumufraktiv.realKernel c a b θ ∂μ
+```
+
+Rests on: `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.caputoDeriv_priorMgf_pos`
+<!-- Jumufraktiv.caputoDeriv_priorMgf_pos | 14005821528918471308 | 3691469917520766766 -->
+
+The derivatives of the moment-generating function of every real order $a \ge 0$ are positive.
+Let the prior have only positive values and not be the zero measure, and let its moment-generating
+function be finite at $t_0$. Then $D^a M(t) > 0$ for every $t < t_0$.
+
+```lean
+Jumufraktiv.caputoDeriv_priorMgf_pos {μ : MeasureTheory.Measure ℝ} {a t t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hμ : μ ≠ (0 : MeasureTheory.Measure ℝ)) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ)
+  (ha : (0 : ℝ) ≤ a) (ht : t < t₀) : (0 : ℝ) < Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) t
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.isProbabilityMeasure_posterior_realKernel`
+<!-- Jumufraktiv.isProbabilityMeasure_posterior_realKernel | 14911417903052749508 | 10649029016988269855 -->
+
+The posterior under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and a real $a \ge 0$
+is a probability distribution. The prior has only positive values, is not the zero measure, and may
+be improper. Its moment-generating function is finite at some $t_0 > -b$.
+
+```lean
+Jumufraktiv.isProbabilityMeasure_posterior_realKernel {μ : MeasureTheory.Measure ℝ} {a b c t₀ : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hμ : μ ≠ (0 : MeasureTheory.Measure ℝ))
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (hc : (0 : ℝ) < c) (ha : (0 : ℝ) ≤ a)
+  (hb : -b < t₀) : MeasureTheory.IsProbabilityMeasure (Jumufraktiv.posterior μ (Jumufraktiv.realKernel c a b))
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.priorMgf_posterior_realKernel`
+<!-- Jumufraktiv.priorMgf_posterior_realKernel | 5267550779114947199 | 17417916563524336367 -->
+
+The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
+with $c > 0$ and a real $a \ge 0$ is $D^a M(r - b) / D^a M(-b)$ at every $r$ with $r - b < t_0$. The
+prior has only positive values, and its moment-generating function $M$ is finite at $t_0 > -b$. The
+denominator is positive when the prior is not the zero measure.
+
+```lean
+Jumufraktiv.priorMgf_posterior_realKernel {μ : MeasureTheory.Measure ℝ} {a b c r t₀ : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ)
+  (hc : (0 : ℝ) < c) (ha : (0 : ℝ) ≤ a) (hb : -b < t₀) (hr : r - b < t₀) :
+  Jumufraktiv.priorMgf (Jumufraktiv.posterior μ (Jumufraktiv.realKernel c a b)) r =
+    Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (r - b) / Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`
+
+### `Jumufraktiv.integral_rpow_posterior`
+<!-- Jumufraktiv.integral_rpow_posterior | 16119595770577010767 | 7214396392485926281 -->
+
+The moment of real order $q$ of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
+with $c > 0$ and a real $a \ge 0$ is
+$\int \theta^q\, \mathrm{post}(d\theta) = D^{a+q} M(-b) / D^a M(-b)$ for every $q \ge -a$. The order
+$q$ may be negative. The prior has only positive values, and its moment-generating function $M$ is
+finite at some $t_0 > -b$. The denominator is positive when the prior is not the zero measure.
+
+```lean
+Jumufraktiv.integral_rpow_posterior {μ : MeasureTheory.Measure ℝ} {a b c t₀ : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ) (hc : (0 : ℝ) < c) (ha : (0 : ℝ) ≤ a) {q : ℝ}
+  (hq : (0 : ℝ) ≤ a + q) (hb : -b < t₀) :
+  ∫ (θ : ℝ), θ ^ q ∂Jumufraktiv.posterior μ (Jumufraktiv.realKernel c a b) =
+    Jumufraktiv.caputoDeriv (a + q) (Jumufraktiv.priorMgf μ) (-b) /
+      Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.priorMgf_posterior_realKernel_boundary`
+<!-- Jumufraktiv.priorMgf_posterior_realKernel_boundary | 5645842784565790932 | 16681836158409446140 -->
+
+The moment-generating function of the posterior up to the last finite point, for an $a$ that is
+not whole. The likelihood is $c\, \theta^a e^{-b\theta}$ with $c > 0$. Let the prior have only
+positive values, and let the integrals of $e^{t_0\theta}$ and of $\theta^a e^{t_0\theta}$ over it be
+finite. Then for $-b \le t_0$ and $r - b \le t_0$ the value at $r$ is $D^a M(r - b) / D^a M(-b)$.
+For a heavy-tailed prior and $t_0 = 0$ this covers $r = b$. The denominator is
+$\int \theta^a e^{-b\theta}\, \mu(d\theta)$. It is positive when the prior is not the zero
+measure.
+
+```lean
+Jumufraktiv.priorMgf_posterior_realKernel_boundary {μ : MeasureTheory.Measure ℝ} {a b c r t₀ : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hint : MeasureTheory.Integrable (fun θ => Real.exp (t₀ * θ)) μ)
+  (hmom : MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (t₀ * θ)) μ) (hc : (0 : ℝ) < c) (ha : ∀ (n : ℕ), a ≠ ↑n)
+  (hb : -b ≤ t₀) (hr : r - b ≤ t₀) :
+  Jumufraktiv.priorMgf (Jumufraktiv.posterior μ (Jumufraktiv.realKernel c a b)) r =
+    Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (r - b) / Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`
+
+### `Jumufraktiv.integral_rpow_posterior_boundary`
+<!-- Jumufraktiv.integral_rpow_posterior_boundary | 5751306758550664392 | 3101515928268203592 -->
+
+The moment of real order $q$ of the posterior when $-b$ is the last finite point, for orders $a$
+and $a + q$ that are not whole. Let the prior have only positive values, and let $e^{-b\theta}$,
+$\theta^a e^{-b\theta}$ and $\theta^{a+q} e^{-b\theta}$ have finite integrals. Then the moment under
+the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ is $D^{a+q} M(-b) / D^a M(-b)$. This covers
+$b = 0$ under a heavy-tailed prior. The denominator is
+$\int \theta^a e^{-b\theta}\, \mu(d\theta)$. It is positive when the prior is not the zero
+measure.
+
+```lean
+Jumufraktiv.integral_rpow_posterior_boundary {μ : MeasureTheory.Measure ℝ} {a b c : ℝ}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (hc : (0 : ℝ) < c) {q : ℝ}
+  (hint : MeasureTheory.Integrable (fun θ => Real.exp (-b * θ)) μ)
+  (hmom : MeasureTheory.Integrable (fun θ => θ ^ a * Real.exp (-b * θ)) μ)
+  (hmom' : MeasureTheory.Integrable (fun θ => θ ^ (a + q) * Real.exp (-b * θ)) μ) (ha : ∀ (n : ℕ), a ≠ ↑n)
+  (hq : ∀ (n : ℕ), a + q ≠ ↑n) :
+  ∫ (θ : ℝ), θ ^ q ∂Jumufraktiv.posterior μ (Jumufraktiv.realKernel c a b) =
+    Jumufraktiv.caputoDeriv (a + q) (Jumufraktiv.priorMgf μ) (-b) /
+      Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.posterior_prod_gammaPDFReal`
+<!-- Jumufraktiv.posterior_prod_gammaPDFReal | 1326263859594250684 | 4895112921698058669 -->
+
+The posterior given observations $y_i > 0$ from gamma distributions with known shapes
+$\alpha_i$ and the unknown rate $\theta$ is the posterior under the likelihood
+$c\, \theta^a e^{-b\theta}$ with $c = \prod_i y_i^{\alpha_i-1} / \Gamma(\alpha_i)$,
+$a = \sum_i \alpha_i$ and $b = \sum_i y_i$. The prior has only positive values.
+
+```lean
+Jumufraktiv.posterior_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1}
+  (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ) (s : Finset ι) (α y : ι → ℝ) (hy : ∀ i ∈ s, (0 : ℝ) < y i) :
+  (Jumufraktiv.posterior μ fun θ => ∏ i ∈ s, ProbabilityTheory.gammaPDFReal (α i) θ (y i)) =
+    Jumufraktiv.posterior μ
+      (Jumufraktiv.realKernel (∏ i ∈ s, y i ^ (α i - (1 : ℝ)) / Real.Gamma (α i)) (∑ i ∈ s, α i) (∑ i ∈ s, y i))
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`
+
 ## Jumufraktiv.Priors.Gamma
+
+### `Jumufraktiv.caputoDeriv_gammaMeasure`
+<!-- Jumufraktiv.caputoDeriv_gammaMeasure | 16775750766101990941 | 11197780955089864496 -->
+
+The derivative of real order $a \ge 0$ of the moment-generating function of the gamma prior with
+shape $\alpha > 0$ and rate $\beta > 0$ is, at every $t < \beta$,
+$D^a M(t) = \frac{\Gamma(\alpha + a)}{\Gamma(\alpha)}\,
+\frac{\beta^\alpha}{(\beta - t)^{\alpha + a}}$.
+
+```lean
+Jumufraktiv.caputoDeriv_gammaMeasure {α β t : ℝ} (hα : (0 : ℝ) < α) (hβ : (0 : ℝ) < β) {a : ℝ} (ha : (0 : ℝ) ≤ a)
+  (ht : t < β) :
+  Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf (ProbabilityTheory.gammaMeasure α β)) t =
+    Real.Gamma (α + a) / Real.Gamma α * (β ^ α / (β - t) ^ (α + a))
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
 ### `Jumufraktiv.iteratedDeriv_gammaMeasure`
 <!-- Jumufraktiv.iteratedDeriv_gammaMeasure | 9645018671414321576 | 6747196341728287332 -->
@@ -563,6 +1071,25 @@ Jumufraktiv.priorMgf_gammaMeasure {α β t : ℝ} (hα : (0 : ℝ) < α) (hβ : 
 
 Rests on: `Jumufraktiv.priorMgf`
 
+### `Jumufraktiv.integrableOn_priorMgf_gammaMeasure_iff`
+<!-- Jumufraktiv.integrableOn_priorMgf_gammaMeasure_iff | 13338117888886650456 | 7299627557758703651 -->
+
+The integral in the Riemann-Liouville derivative with the weight $u^{\gamma-1}$, $\gamma > 0$,
+is infinite for a gamma prior with a small shape. For shape $\alpha > 0$, rate $\beta > 0$ and
+$t < \beta$, the integral $\int_0^\infty u^{\gamma-1}\, M(t - u)\, du$ is finite exactly when
+$\gamma < \alpha$. The Liouville-Caputo derivative has no such condition on the shape.
+
+```lean
+Jumufraktiv.integrableOn_priorMgf_gammaMeasure_iff {α β t : ℝ} (hα : (0 : ℝ) < α) (hβ : (0 : ℝ) < β) (ht : t < β)
+  {γ : ℝ} (hγ : (0 : ℝ) < γ) :
+  MeasureTheory.IntegrableOn
+      (fun u => u ^ (γ - (1 : ℝ)) * Jumufraktiv.priorMgf (ProbabilityTheory.gammaMeasure α β) (t - u)) (Set.Ioi (0 : ℝ))
+      MeasureTheory.volume ↔
+    γ < α
+```
+
+Rests on: `Jumufraktiv.priorMgf`
+
 ### `Jumufraktiv.integral_prod_poisson_gammaMeasure`
 <!-- Jumufraktiv.integral_prod_poisson_gammaMeasure | 2674451350 | 14408928156788163810 -->
 
@@ -580,10 +1107,26 @@ Jumufraktiv.integral_prod_poisson_gammaMeasure.{u_1} {α β : ℝ} {ι : Type u_
       (Real.Gamma (α + ↑(∑ i ∈ s, y i)) / Real.Gamma α * (β ^ α / (β + ∑ i ∈ s, ↑(E i)) ^ (α + ↑(∑ i ∈ s, y i))))
 ```
 
-### `Jumufraktiv.posterior_gammaMeasure`
-<!-- Jumufraktiv.posterior_gammaMeasure | 5091180889175448436 | 3752937576754057658 -->
+### `Jumufraktiv.posterior_gammaMeasure_realKernel`
+<!-- Jumufraktiv.posterior_gammaMeasure_realKernel | 2502642891877942622 | 9685570286582460553 -->
 
 The posterior of a gamma prior is a gamma distribution. With shape $\alpha > 0$, rate
+$\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$, a real $a \ge 0$ and
+$b > -\beta$, the posterior has the shape $\alpha + a$ and the rate $\beta + b$.
+
+```lean
+Jumufraktiv.posterior_gammaMeasure_realKernel {α β : ℝ} (hα : (0 : ℝ) < α) (hβ : (0 : ℝ) < β) {a b c : ℝ}
+  (hc : (0 : ℝ) < c) (ha : (0 : ℝ) ≤ a) (hb : -b < β) :
+  Jumufraktiv.posterior (ProbabilityTheory.gammaMeasure α β) (Jumufraktiv.realKernel c a b) =
+    ProbabilityTheory.gammaMeasure (α + a) (β + b)
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.posterior_gammaMeasure`
+<!-- Jumufraktiv.posterior_gammaMeasure | 5091180889175448436 | 7606171212841786226 -->
+
+The posterior of a gamma prior at a whole order. With shape $\alpha > 0$, rate
 $\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and $b > -\beta$, the
 posterior has the shape $\alpha + a$ and the rate $\beta + b$.
 
@@ -691,6 +1234,23 @@ Jumufraktiv.isProbabilityMeasure_betaPrimeMeasure {a b s : ℝ} (ha : (0 : ℝ) 
 ```
 
 Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
+
+### `Jumufraktiv.caputoDeriv_betaPrimeMeasure`
+<!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure | 15469930919969048486 | 8235044912116742546 -->
+
+The derivative of real order $q \ge 0$ of the moment-generating function of the beta-prime prior
+with shapes $a, b > 0$ and scale $s > 0$ is, at every $t < 0$, $D^q M(t)
+= s^q\, \frac{\Gamma(a + b)\, \Gamma(a + q)}{\Gamma(a)\, \Gamma(b)}\, U(a + q,\, 1 + q - b,\, -st)$.
+
+```lean
+Jumufraktiv.caputoDeriv_betaPrimeMeasure {a b s t : ℝ} (ha : (0 : ℝ) < a) (hb : (0 : ℝ) < b) (hs : (0 : ℝ) < s)
+  (ht : t < (0 : ℝ)) {q : ℝ} (hq : (0 : ℝ) ≤ q) :
+  Jumufraktiv.caputoDeriv q (Jumufraktiv.priorMgf (Jumufraktiv.betaPrimeMeasure a b s)) t =
+    s ^ q * (Real.Gamma (a + b) * Real.Gamma (a + q) / (Real.Gamma a * Real.Gamma b)) *
+      Jumufraktiv.tricomiU (a + q) ((1 : ℝ) + q - b) (-s * t)
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`, `Jumufraktiv.tricomiU`
 
 ### `Jumufraktiv.iteratedDeriv_betaPrimeMeasure`
 <!-- Jumufraktiv.iteratedDeriv_betaPrimeMeasure | 18116232375215986313 | 12802458276020936568 -->
@@ -888,3 +1448,89 @@ Jumufraktiv.Example.iteratedDeriv_betaPrime :
 ```
 
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`, `Jumufraktiv.tricomiU`
+
+## Jumufraktiv.FractionalExample
+
+### `Jumufraktiv.Example.caputoDeriv_flat`
+<!-- Jumufraktiv.Example.caputoDeriv_flat | 5437637769688594747 | 581109780023776807 -->
+
+Under the flat prior, the derivative of order 1/2 is $D^{1/2} M(-4) = \sqrt{\pi} / 16$.
+
+```lean
+Jumufraktiv.Example.caputoDeriv_flat :
+  Jumufraktiv.caputoDeriv (1 / 2 : ℝ) (Jumufraktiv.priorMgf Jumufraktiv.Example.flat) (-4 : ℝ) = √Real.pi / (16 : ℝ)
+```
+
+Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.Example.flat`
+
+### `Jumufraktiv.Example.evidence_gammaLikelihood`
+<!-- Jumufraktiv.Example.evidence_gammaLikelihood | 2148723265 | 15444771679215907890 -->
+
+Under the gamma prior with shape 1/2 and rate 1, the observations 1/2 and 1/2 from gamma
+distributions with the shapes 1/2 and 1 have the evidence $\sqrt{2} / (4\pi)$.
+
+```lean
+Jumufraktiv.Example.evidence_gammaLikelihood :
+  ∫ (θ : ℝ),
+      ∏ i,
+        ProbabilityTheory.gammaPDFReal (![(1 / 2 : ℝ), (1 : ℝ)] i) θ
+          (![(1 / 2 : ℝ), (1 / 2 : ℝ)] i) ∂ProbabilityTheory.gammaMeasure (1 / 2 : ℝ) (1 : ℝ) =
+    √(2 : ℝ) / ((4 : ℝ) * Real.pi)
+```
+
+### `Jumufraktiv.Example.posterior_half_moment`
+<!-- Jumufraktiv.Example.posterior_half_moment | 5607290848622207385 | 13929194112115097745 -->
+
+The posterior of this example has the moment of order 1/2 equal to $3\sqrt{2\pi} / 8$.
+
+```lean
+Jumufraktiv.Example.posterior_half_moment :
+  (∫ (θ : ℝ),
+      θ ^
+        (1 / 2 :
+          ℝ) ∂Jumufraktiv.posterior (ProbabilityTheory.gammaMeasure (1 / 2 : ℝ) (1 : ℝ)) fun θ =>
+        ∏ i, ProbabilityTheory.gammaPDFReal (![(1 / 2 : ℝ), (1 : ℝ)] i) θ (![(1 / 2 : ℝ), (1 / 2 : ℝ)] i)) =
+    (3 : ℝ) * √((2 : ℝ) * Real.pi) / (8 : ℝ)
+```
+
+Rests on: `Jumufraktiv.posterior`
+
+### `Jumufraktiv.Example.evidence_groups_real`
+<!-- Jumufraktiv.Example.evidence_groups_real | 14666399149521853712 | 17036163173450473138 -->
+
+Two groups with one observation each. The first has the likelihood
+$\theta_1^{3/2} e^{-\theta_1}$ and the gamma prior with shape 1/2 and rate 1. The second has the
+likelihood $\theta_2^{1/2} e^{-4\theta_2}$ and the flat prior. The evidence is 1/64. The factors of
+the groups are $1 / (4\sqrt{\pi})$ and $\sqrt{\pi} / 16$.
+
+```lean
+Jumufraktiv.Example.evidence_groups_real :
+  ∫ (θ : Fin (Nat.succ (1 : ℕ)) → ℝ),
+      ∏ i,
+        Jumufraktiv.realKernel (1 : ℝ) (![(3 / 2 : ℝ), (1 / 2 : ℝ)] i) (![(1 : ℝ), (4 : ℝ)] i)
+          (θ
+            i) ∂MeasureTheory.Measure.pi
+        ![ProbabilityTheory.gammaMeasure (1 / 2 : ℝ) (1 : ℝ), Jumufraktiv.Example.flat] =
+    (1 / 64 : ℝ)
+```
+
+Rests on: `Jumufraktiv.Example.flat`, `Jumufraktiv.realKernel`
+
+### `Jumufraktiv.Example.posterior_second_moment_heavyTail_half`
+<!-- Jumufraktiv.Example.posterior_second_moment_heavyTail_half | 6288685476146984500 | 11266677341384764691 -->
+
+Under the prior with the density $\theta^{-9/2}$ at $\theta > 1$ and the likelihood
+$\theta^{1/2}$, which has $c = 1$, $a = 1/2$ and $b = 0$, the second moment of the posterior is 3.
+It is the ratio of $D^{5/2} M(0) = 1$ and $D^{1/2} M(0) = 1/3$. The moment-generating function of
+the prior is infinite at every $t > 0$.
+
+```lean
+Jumufraktiv.Example.posterior_second_moment_heavyTail_half :
+  ∫ (θ : ℝ),
+      θ ^
+        (2 :
+          ℝ) ∂Jumufraktiv.posterior Jumufraktiv.Example.heavyTail (Jumufraktiv.realKernel (1 : ℝ) (1 / 2 : ℝ) (0 : ℝ)) =
+    (3 : ℝ)
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.realKernel`

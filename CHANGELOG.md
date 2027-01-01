@@ -30,6 +30,9 @@ without a deprecation period.
   ship the folder.
 - **Lean proofs for models**: the evidence of observations in groups, the MGF and the moments of
   the posterior, and the closed forms of the gamma and beta-prime priors, at whole orders.
+- **Lean proofs for fractional orders**: the Liouville--Caputo derivative of the MGF as an integral
+  over the prior, and the results above for every real order of zero or more, including the gamma
+  likelihood.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too

@@ -14,8 +14,8 @@ beta-prime prior.
 
 These numbers also meet the conditions of two results that no example uses. The conditions of
 `integral_pi_prod_kernel` are those of the regression under the flat priors. The conditions of
-`priorMgf_posterior_boundary` for `t₀ = 0` and `a = 3` are the two finite integrals in the proof of
-`posterior_second_moment_heavyTail`, for any `b ≥ 0` and `r ≤ b`.
+`priorMgf_posterior_boundary` for `t₀ = 0` and `a = 3` are the two finite integrals `h₀` and `h₃` in
+the proof of `posterior_second_moment_heavyTail`, for any `b ≥ 0` and `r ≤ b`.
 -/
 
 namespace Jumufraktiv.Example
@@ -108,16 +108,24 @@ theorem heavyTail_pos : ∀ᵐ θ ∂heavyTail, 0 < θ :=
   (withDensity_absolutelyContinuous _ _).ae_le
     ((ae_restrict_mem measurableSet_Ioi).mono fun _ (h : 1 < _) => one_pos.trans h)
 
-theorem integral_heavyTail {n : ℕ} (hn : n ≤ 3) :
-    ∫ θ, θ ^ n * exp (-0 * θ) ∂heavyTail = 1 / (7 / 2 - n) := by
-  have hn' : (n : ℝ) ≤ 3 := mod_cast hn
-  have h : ∫ θ : ℝ in Ioi 1, θ ^ (-(9 / 2) + n : ℝ) = 1 / (7 / 2 - n) := by
+theorem integral_rpow_heavyTail {p : ℝ} (hp : p < 7 / 2) :
+    ∫ θ, θ ^ p * exp (-0 * θ) ∂heavyTail = 1 / (7 / 2 - p) := by
+  have h : ∫ θ : ℝ in Ioi 1, θ ^ (-(9 / 2) + p : ℝ) = 1 / (7 / 2 - p) := by
     rw [integral_Ioi_rpow_of_lt (by linarith) one_pos, one_rpow, ← neg_div_neg_eq]
     ring_nf
   rw [heavyTail, integral_withDensity_eq_integral_toReal_smul (by fun_prop) (by simp), ← h]
   refine setIntegral_congr_fun measurableSet_Ioi fun θ (hθ : 1 < θ) => ?_
   have hθ' : 0 < θ := one_pos.trans hθ
-  simp [ENNReal.toReal_ofReal (rpow_nonneg hθ'.le _), rpow_add_natCast hθ'.ne']
+  simp [ENNReal.toReal_ofReal (rpow_nonneg hθ'.le _), rpow_add hθ']
+
+theorem integrable_rpow_heavyTail {p : ℝ} (hp : p < 7 / 2) :
+    Integrable (fun θ => θ ^ p * exp (-0 * θ)) heavyTail := by
+  refine .of_integral_ne_zero ?_
+  rw [integral_rpow_heavyTail hp]
+  exact (one_div_pos.2 (sub_pos.2 hp)).ne'
+
+theorem integrable_exp_heavyTail : Integrable (fun θ => exp (-0 * θ)) heavyTail := by
+  simpa using integrable_rpow_heavyTail (p := 0) (by norm_num)
 
 /-- Under the prior with the density $\theta^{-9/2}$ at $\theta > 1$ and the likelihood $\theta$,
 which has $c = 1$, $a = 1$ and $b = 0$, the second moment of the posterior is 5. The
@@ -125,31 +133,32 @@ moment-generating function of the prior is infinite at every $t > 0$, so its der
 derivatives from the left. -/
 theorem posterior_second_moment_heavyTail :
     ∫ θ, θ ^ 2 ∂posterior heavyTail (kernel 1 1 0) = 5 := by
-  have hint {n : ℕ} (hn : n ≤ 3) : Integrable (fun θ => θ ^ n * exp (-0 * θ)) heavyTail := by
-    refine .of_integral_ne_zero ?_
-    have : (n : ℝ) ≤ 3 := mod_cast hn
-    rw [integral_heavyTail hn]
-    exact (one_div_pos.2 (by linarith)).ne'
-  have h₀ : Integrable (fun θ => exp (-0 * θ)) heavyTail := by simpa using hint (n := 0) (by simp)
-  rw [integral_pow_posterior_boundary heavyTail_pos one_pos 1 2 h₀ (hint le_rfl),
-    iteratedDerivWithin_priorMgf heavyTail_pos h₀ (hint le_rfl) le_rfl,
-    iteratedDerivWithin_priorMgf heavyTail_pos h₀ (hint (by norm_num)) le_rfl,
-    integral_heavyTail le_rfl, integral_heavyTail (by norm_num)]
+  have h₀ := integrable_exp_heavyTail
+  have h₁ := integrable_rpow_heavyTail (p := (1 : ℕ)) (by norm_num)
+  have h₃ := integrable_rpow_heavyTail (p := (3 : ℕ)) (by norm_num)
+  have e₁ := integral_rpow_heavyTail (p := (1 : ℕ)) (by norm_num)
+  have e₃ := integral_rpow_heavyTail (p := (3 : ℕ)) (by norm_num)
+  simp only [rpow_natCast] at h₁ h₃ e₁ e₃
+  rw [integral_pow_posterior_boundary heavyTail_pos one_pos 1 2 h₀ h₃,
+    iteratedDerivWithin_priorMgf heavyTail_pos h₀ h₃ le_rfl,
+    iteratedDerivWithin_priorMgf heavyTail_pos h₀ h₁ le_rfl, e₁, e₃]
   norm_num
+
+theorem Gamma_three_halves : Gamma (3 / 2) = √π / 2 := by
+  rw [show (3 / 2 : ℝ) = 1 / 2 + 1 by norm_num, Gamma_add_one (by norm_num), Gamma_one_half_eq]
+  ring
+
+theorem Gamma_five_halves : Gamma (5 / 2) = 3 * √π / 4 := by
+  rw [show (5 / 2 : ℝ) = 3 / 2 + 1 by norm_num, Gamma_add_one (by norm_num), Gamma_three_halves]
+  ring
 
 /-- For the beta-prime prior with shapes 1/2 and 3/2 and scale 2,
 $M''(-1) = \frac{6}{\sqrt{\pi}}\, U(5/2, 3/2, 2)$. -/
 theorem iteratedDeriv_betaPrime :
     iteratedDeriv 2 (priorMgf (betaPrimeMeasure (1 / 2) (3 / 2) 2)) (-1)
       = 6 / √π * tricomiU (5 / 2) (3 / 2) 2 := by
-  have h : Gamma (5 / 2) = 3 / 4 * √π := by
-    rw [show (5 / 2 : ℝ) = 1 / 2 + 1 + 1 by norm_num, Gamma_add_one (by norm_num),
-      Gamma_add_one (by norm_num), Gamma_one_half_eq]
-    ring
-  have h' : Gamma (3 / 2) = 1 / 2 * √π := by
-    rw [show (3 / 2 : ℝ) = 1 / 2 + 1 by norm_num, Gamma_add_one (by norm_num), Gamma_one_half_eq]
   rw [iteratedDeriv_betaPrimeMeasure (by norm_num) (by norm_num) (by norm_num) (by norm_num)]
-  norm_num [h, h', -one_div, Gamma_one_half_eq, Gamma_two]
+  norm_num [Gamma_three_halves, Gamma_five_halves, -one_div, Gamma_one_half_eq, Gamma_two]
   field_simp
   norm_num
 

@@ -21,6 +21,10 @@ result 0, so it is the zero measure when the evidence is 0 or infinite. -/
 noncomputable def posterior (μ : Measure ℝ) (L : ℝ → ℝ) : Measure ℝ :=
   μ.withDensity fun θ => ENNReal.ofReal (L θ / ∫ x, L x ∂μ)
 
+theorem posterior_congr_ae {L' : ℝ → ℝ} (h : L =ᵐ[μ] L') : posterior μ L = posterior μ L' := by
+  rw [posterior, integral_congr_ae h]
+  exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
+
 /-- When the evidence is finite and not 0, the posterior is a probability distribution. The
 likelihood is nonnegative. An integral that is not 0 in Lean is finite. -/
 theorem isProbabilityMeasure_posterior (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) :
@@ -73,16 +77,19 @@ theorem measure_Ioi_ne_zero (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) : 
   have h : Ioi 0 =ᵐ[μ] univ := Filter.eventuallyEqSet_univ.2 hpos
   rwa [measure_congr h, Measure.measure_univ_ne_zero]
 
+theorem integral_pos_of_pos (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0)
+    (hL : ∀ θ, 0 ≤ θ → 0 ≤ L θ) (hL' : ∀ θ, 0 < θ → L θ ≠ 0) (hint : Integrable L μ) :
+    0 < ∫ θ, L θ ∂μ := by
+  rw [integral_pos_iff_support_of_nonneg_ae (hnonneg.mono hL) hint]
+  exact (pos_iff_ne_zero.2 hμ).trans_le (measure_mono hL')
+
 /-- The evidence is positive. Let the prior have no negative values and give positive mass to the
 positive numbers, let $c > 0$, and let $c\, \theta^a e^{-b\theta}$ have a finite integral. Then
 $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta) > 0$. The prior may have mass at 0. -/
 theorem integral_kernel_pos (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0) {c : ℝ} (hc : 0 < c)
-    {a : ℕ} {b : ℝ} (hint : Integrable (kernel c a b) μ) : 0 < ∫ θ, kernel c a b θ ∂μ := by
-  rw [integral_pos_iff_support_of_nonneg_ae
-    (hnonneg.mono fun _ => kernel_nonneg hc a b) hint]
-  refine (pos_iff_ne_zero.2 hμ).trans_le (measure_mono fun θ (hθ : 0 < θ) => ?_)
-  simp only [kernel, Function.mem_support]
-  positivity
+    {a : ℕ} {b : ℝ} (hint : Integrable (kernel c a b) μ) : 0 < ∫ θ, kernel c a b θ ∂μ :=
+  integral_pos_of_pos hnonneg hμ (fun _ => kernel_nonneg hc a b)
+    (fun θ hθ => by unfold kernel; positivity) hint
 
 /-- A prior with all of its mass at 0 gives the evidence 0 for every order $a > 0$. For these orders
 a prior without negative values has a positive evidence only if it gives mass to positive numbers.
@@ -180,9 +187,7 @@ $b = \sum_i E_i$. The prior has only positive values. -/
 theorem posterior_prod_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (E : ι → ℝ≥0) (y : ι → ℕ) :
     posterior μ (fun θ => ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i})
       = posterior μ (kernel (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !) (∑ i ∈ s, y i)
-          (∑ i ∈ s, (E i : ℝ))) := by
-  have h := prod_poisson_ae_eq_kernel hpos s E y
-  rw [posterior, integral_congr_ae h]
-  exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
+          (∑ i ∈ s, (E i : ℝ))) :=
+  posterior_congr_ae (prod_poisson_ae_eq_kernel hpos s E y)
 
 end Jumufraktiv

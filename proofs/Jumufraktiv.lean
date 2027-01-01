@@ -3,7 +3,12 @@ import Jumufraktiv.Boundary
 import Jumufraktiv.Marginal
 import Jumufraktiv.Groups
 import Jumufraktiv.Posterior
+import Jumufraktiv.Fractional.Derivative
+import Jumufraktiv.Fractional.Mgf
+import Jumufraktiv.Fractional.Marginal
+import Jumufraktiv.Fractional.Posterior
 import Jumufraktiv.Priors.Gamma
 import Jumufraktiv.Priors.BetaPrime
 import Jumufraktiv.Example
 import Jumufraktiv.ModelExample
+import Jumufraktiv.FractionalExample
