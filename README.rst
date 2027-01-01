@@ -228,6 +228,10 @@ another package will serve you better.
    ``"beta prime"``, ``"generalized inverse gaussian"`` and ``"truncated normal"``.
    The default method serves every prior.
 
+   The page `Choosing a prior
+   <https://jsiyangli.github.io/jumufraktiv/tutorials/choosing_prior.html>`__ says when
+   each one suits, and gives the hyperparameters for a mean of 1.
+
    A missing, unknown or out-of-range parameter raises a ``ValueError``.
 
    The ``"heaviside"``, ``"power"`` and ``"truncated log uniform"`` priors are
@@ -274,6 +278,12 @@ Full documentation is hosted at
 - `Core concepts <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__:
   the calculation, posterior methods, custom priors, ``parameter_scale``,
   ``MGFLinearModel``, and differentiation backends.
+- `Choosing a prior
+  <https://jsiyangli.github.io/jumufraktiv/tutorials/choosing_prior.html>`__: the
+  built-in priors by group, with tables of their properties.
+- `Derivatives by formula and by integral
+  <https://jsiyangli.github.io/jumufraktiv/tutorials/derivative_routes.html>`__: the two
+  ways in which the default method computes a derivative.
 - `Approximate clusters
   <https://jsiyangli.github.io/jumufraktiv/approximate_clusters.html>`__: a
   corrected Laplace approximation for models that ``MGFLinearModel`` cannot

@@ -158,5 +158,7 @@ allowed-confusables = ["α", "ρ", "σ", "γ", "−"]
 [tool.ruff.lint.per-file-ignores]
 # The text of a tutorial is typeset on a web page, where a range takes an en dash.
 "docs/tutorials/*.py" = ["RUF001", "RUF003"]
+# A row of a Markdown table cannot be split.
+"docs/tutorials/choosing_prior.py" = ["E501"]
 # The library is held to the same rules as `tests/`. A new exemption needs a reason.
 "jumufraktiv/**" = []

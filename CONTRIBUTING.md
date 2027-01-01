@@ -135,6 +135,8 @@ change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
    the prior's reference data to `tests/prior_references/`. The tests that run over the whole
    registry assemble their cases from that directory, and `_reference.py` there describes
    each entry.
+6. In `docs/tutorials/choosing_prior.py`, add a sentence to one of the groups and a row to
+   both tables. `tests/test_tutorials.py` checks the rows against the reference data.
 
 If `D^a M(t)` has a closed form at every real order, declare it as
 `log_mgf_derivative`, a function `f(order, t)` of arrays that broadcast, and set

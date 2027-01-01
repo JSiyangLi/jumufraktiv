@@ -5,6 +5,9 @@ Built-in Priors (``MGFdictionary``)
    :members:
 
 To construct any registered prior, call :meth:`jumufraktiv.MGFPrior.from_registry`.
+:doc:`../tutorials/choosing_prior` says when each prior suits, and has tables of their
+supports, moments, formulas and hyperparameters for a mean of 1.
+:doc:`../tutorials/derivative_routes` explains the closed forms of the derivatives.
 For instructions on supplying a custom prior with your own MGF and density, see
 :doc:`../tutorial`.
 
