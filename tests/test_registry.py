@@ -66,6 +66,7 @@ class TestRegistry:
             "lognormal",
             "pareto",
             "power",
+            "tempered stable",
             "truncated log uniform",
             "truncated normal",
             "uniform",

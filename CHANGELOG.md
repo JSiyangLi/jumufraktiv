@@ -61,6 +61,9 @@ without a deprecation period.
 - **Two improper reference priors.** `"power"` has density `theta**(power - 1)` on `theta > 0`, and
   `"truncated log uniform"` has density `1 / theta` above `lower`. The derivatives of their
   unnormalised transforms have a closed form at every real order. The evidence is refused.
+- **A built-in prior `"tempered stable"`**, with index `alpha`, tempering rate `lam` and scale
+  `delta`. The derivative of its MGF at every real order comes from a contour integral, and its
+  density from a table. `alpha = 1/2` is the inverse Gaussian prior.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
