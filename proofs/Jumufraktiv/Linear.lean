@@ -90,7 +90,7 @@ def power (k : ι → Option G → ℕ) (j : G) : ℕ := ∑ i, k i (some j)
 
 /-- The sum $S(q, t) = \sum_k w(k) \prod_j D^{q_j + |k|_j} M_j(t_j)$ over the ways $k$ to multiply
 out the powers. Here $M_j$ is the moment-generating function of the prior of the latent parameter
-$j$. The sum is finite. -/
+$j$. The sum has finitely many terms. -/
 noncomputable def expansion (μ : G → Measure ℝ) (q t : G → ℝ) : ℝ :=
   ∑ k ∈ m.splits, m.coeff k * ∏ j, caputoDeriv (q j + power k j) (priorMgf (μ j)) (t j)
 
@@ -463,6 +463,9 @@ theorem poly_eq : m.poly = ∑ k ∈ m.splits,
     Finsupp.equivFunOnFinite_symm_apply_apply, power, ← prod_pow_eq_pow_sum]
   rw [prod_comm (t := univ (α := G))]
 
+/-- The coefficient of $\prod_j X_j^{p_j}$ in the product
+$\prod_i \big(d_i + \sum_j R_{ij}\, X_j\big)^{a_i}$ over the observations in `expanded`. It is the
+sum of the $w(k)$ over the ways $k$ to multiply out the powers with $|k| = p$. -/
 theorem coeff_poly (p : G →₀ ℕ) :
     m.poly.coeff p = ∑ k ∈ m.splits with power k = p, m.coeff k := by
   have h (k : ι → Option G → ℕ) :

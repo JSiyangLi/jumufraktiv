@@ -6,7 +6,7 @@ import Jumufraktiv.Priors.Gamma
 
 Each latent parameter has the exponential prior of rate 1, whose moment-generating function is
 `1 / (1 - t)` for `t < 1`. The first model has a count that involves both parameters and an offset.
-In the second model no observation of positive order involves both.
+In the second model no observation of an order other than 0 involves both.
 -/
 
 namespace Jumufraktiv.Example

@@ -13,7 +13,7 @@ namespace Jumufraktiv
 open MeasureTheory ProbabilityTheory Set Real Filter
 open scoped NNReal ENNReal Nat
 
-section Definition
+section AnyParameter
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {L L₁ L₂ : Ω → ℝ}
 
@@ -61,7 +61,7 @@ theorem integral_mul_eq_mul_integral_posterior (hL₁ : 0 ≤ᵐ[μ] L₁) (hint
       fun θ hθ => by simp_all)
   · rw [mul_div_cancel₀ _ h]
 
-end Definition
+end AnyParameter
 
 variable {μ : Measure ℝ} {a a' b b' c : ℝ} {ι : Type*}
 
@@ -206,7 +206,8 @@ theorem hasSum_predictive_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠
 
 /-- An observation that depends on the multiple $s\theta$ of the parameter, with a known $s \ge 0$.
 Its likelihood $c\, (s\theta)^a e^{-b s\theta}$ has the same form in $\theta \ge 0$, with the
-constant $c s^a$, the order $a$ and the rate $b s$. -/
+constant $c s^a$, the order $a$ and the rate $b s$. For $s = 0$ and $a < 0$ the likelihood is
+infinite, and Lean gives it the value 0. -/
 theorem kernel_mul (c a b : ℝ) {s θ : ℝ} (hs : 0 ≤ s) (hθ : 0 ≤ θ) :
     kernel c a b (s * θ) = kernel (c * s ^ a) a (b * s) θ := by
   rw [kernel, kernel, mul_rpow hs hθ]
@@ -228,7 +229,7 @@ theorem integral_prod_kernel_mul (hpos : ∀ᵐ θ ∂μ, 0 < θ) (S : Finset ι
 
 /-! ## The constant of an improper prior -/
 
-section Definition
+section AnyParameter
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {L : Ω → ℝ}
 
@@ -260,6 +261,6 @@ theorem exists_smul_evidence_eq (hL : 0 < ∫ θ, L θ ∂μ) {e : ℝ} (he : 0 
   rw [integral_smul_measure, ENNReal.toReal_ofReal (by positivity), smul_eq_mul,
     div_mul_cancel₀ _ hL.ne']
 
-end Definition
+end AnyParameter
 
 end Jumufraktiv

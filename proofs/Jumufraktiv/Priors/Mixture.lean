@@ -174,8 +174,8 @@ theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ �
 /-- The posterior of a gamma mixture is a gamma mixture. The prior has the weights $w_k \ge 0$, the
 shapes $\alpha_k > 0$ and the rates $\beta_k > 0$, and the likelihood is $c\, \theta^a e^{-b\theta}$
 with $c > 0$ and real $a$ and $b$, where $a > -\alpha_k$ and $b > -\beta_k$ for every $k$. The
-components of the posterior
-have the shapes $\alpha_k + a$ and the rates $\beta_k + b$. Their weights are
+components of the posterior have the shapes $\alpha_k + a$ and the rates $\beta_k + b$. Their
+weights are
 $v_k / \sum_j v_j$ with $v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
 \frac{\beta_k^{\alpha_k}}{(\beta_k + b)^{\alpha_k + a}}$. -/
 theorem posterior_gammaMixture {α β : ι → ℝ} (hα : ∀ k ∈ s, 0 < α k) (hβ : ∀ k ∈ s, 0 < β k)

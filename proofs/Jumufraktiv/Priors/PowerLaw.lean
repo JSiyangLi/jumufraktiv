@@ -22,8 +22,8 @@ variable {C p ℓ u s t a : ℝ}
 
 /-- The upper incomplete gamma function $\Gamma(a, z) = \int_z^\infty x^{a-1}\, e^{-x}\, dx$ for
 $z > 0$ and every real $a$, and for $z = 0$ and $a > 0$. The exponential integral is
-$E_n(z) = z^{n-1}\, \Gamma(1 - n, z)$. The proofs do not cover the link to the functions of a
-program. -/
+$E_n(z) = z^{n-1}\, \Gamma(1 - n, z)$. The proofs do not cover the link to the
+functions of SciPy. -/
 noncomputable def upperGamma (a z : ℝ) : ℝ := ∫ x in Ioi z, x ^ (a - 1) * exp (-x)
 
 /-- $\Gamma(a, 0) = \Gamma(a)$ for $a > 0$. -/
@@ -394,7 +394,8 @@ theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ a) (h : a < b) :
   rw [integral_Ioc_rpow h.le (.inl one_pos)]
   simp [this.ne']
 
-/-- The moment-generating function of the uniform prior is finite at every real $t$. -/
+/-- The moment-generating function of the uniform prior on the interval from $a$ to $b$ with
+$0 \le a < b$ is finite at every real $t$. -/
 theorem integrable_exp_uniformPrior (h0 : 0 ≤ a) (h : a < b) (t : ℝ) :
     Integrable (fun θ => exp (t * θ)) (uniformPrior a b) := by
   rw [uniformPrior]

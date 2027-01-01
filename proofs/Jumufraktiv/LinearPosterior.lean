@@ -283,12 +283,12 @@ theorem map_eval_posterior [∀ j, SigmaFinite (μ j)] (j : G) {L : (G → ℝ) 
 
 /-- The posterior of one latent parameter in the model with the likelihoods
 $c_i\, \beta_i^{a_i} e^{-b_i \beta_i}$. Let $R_{ij} = 0$ for every observation in `expanded` of
-positive order. So each observation of positive order that involves $\theta_j$ has no offset and no
-other latent parameter. Then the posterior of $\theta_j$ is the posterior under its own prior and
-the likelihood $\theta^{A_j} e^{-B_j \theta}$ of one parameter. Here $A_j$ is the sum of the orders
-of the observations with the one term $R_{ij}\, \theta_j$, and $B_j = \sum_i b_i R_{ij}$. Each $c_i$
-is positive, and the evidence is finite and not 0. Each prior is $\sigma$-finite and has only
-positive values, and may be improper. -/
+positive order. So each observation of an order other than 0 that involves $\theta_j$ has no offset
+and no other latent parameter. Then the posterior of $\theta_j$ is the posterior under its own prior
+and the likelihood $\theta^{A_j} e^{-B_j \theta}$ of one parameter. Here $A_j$ is the sum of the
+orders of the observations with the one term $R_{ij}\, \theta_j$, and $B_j = \sum_i b_i R_{ij}$.
+Each $c_i$ is positive, and the evidence is finite and not 0. Each prior is $\sigma$-finite and has
+only positive values, and may be improper. -/
 theorem LinearModel.map_eval_posterior [Fintype ι] [DecidableEq ι] {m : LinearModel ι G}
     [∀ j, SigmaFinite (μ j)] (hm : m.Valid) (hc : ∀ i, 0 < m.c i) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hne : ∫ θ, m.likelihood θ ∂Measure.pi μ ≠ 0) (j : G)
