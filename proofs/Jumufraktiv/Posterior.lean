@@ -106,32 +106,32 @@ theorem integral_posterior_eq_div (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) 
     mul_div_mul_left _ _ hc.ne']
 
 /-- The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
-with $c > 0$ and a real $a \ge 0$ is $D^a M(r - b) / D^a M(-b)$ at $r$. The prior has only positive
+with $c > 0$ and a real $a$ is $D^a M(r - b) / D^a M(-b)$ at $r$. The prior has only positive
 values, and its moment-generating function $M$ is finite at $-b$ and at $r - b$. The denominator is
 the evidence divided by $c$. It is positive when the evidence is finite and the prior is not the
 zero measure. Lean gives an infinite integral the value 0, so the formula describes the posterior
 only when $D^a M(-b)$ is not 0. -/
-theorem priorMgf_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a) {r : ℝ}
+theorem priorMgf_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (a : ℝ) {r : ℝ}
     (hb : Integrable (fun θ => exp (-b * θ)) μ) (hr : Integrable (fun θ => exp ((r - b) * θ)) μ) :
     priorMgf (posterior μ (kernel c a b)) r
       = caputoDeriv a (priorMgf μ) (r - b) / caputoDeriv a (priorMgf μ) (-b) := by
   rw [← neg_sub b r] at hr ⊢
   exact integral_posterior_eq_div hpos hc (fun θ _ => exp_mul_kernel r c a b θ)
-    (integral_kernel hpos c ha hr) (integral_kernel hpos c ha hb)
+    (integral_kernel hpos c a hr) (integral_kernel hpos c a hb)
 
 /-- The moment of real order $q$ of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
-with $c > 0$ and a real $a \ge 0$ is
-$\int \theta^q\, \mathrm{post}(d\theta) = D^{a+q} M(-b) / D^a M(-b)$ for every $q \ge -a$. The order
-$q$ may be negative. The prior has only positive values, and its moment-generating function $M$ is
-finite at $-b$. This includes $b = 0$ under a heavy-tailed prior, where a moment can be infinite.
-Lean gives an infinite integral the value 0. The denominator is the evidence divided by $c$. It is
-positive when the evidence is finite and the prior is not the zero measure. -/
-theorem integral_rpow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a) {q : ℝ}
-    (hq : 0 ≤ a + q) (hint : Integrable (fun θ => exp (-b * θ)) μ) :
+with $c > 0$ and a real $a$ is $\int \theta^q\, \mathrm{post}(d\theta) = D^{a+q} M(-b) / D^a M(-b)$
+for every real $q$, which may be negative. The prior has only positive values, and its
+moment-generating function $M$ is finite at $-b$. This includes $b = 0$ under a heavy-tailed prior,
+where a moment can be infinite. Lean gives an infinite integral the value 0. The denominator is the
+evidence divided by $c$. It is positive when the evidence is finite and the prior is not the zero
+measure. -/
+theorem integral_rpow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (a q : ℝ)
+    (hint : Integrable (fun θ => exp (-b * θ)) μ) :
     ∫ θ, θ ^ q ∂posterior μ (kernel c a b)
       = caputoDeriv (a + q) (priorMgf μ) (-b) / caputoDeriv a (priorMgf μ) (-b) :=
   integral_posterior_eq_div hpos hc (fun _ => rpow_mul_kernel q c a b)
-    (integral_kernel hpos c hq hint) (integral_kernel hpos c ha hint)
+    (integral_kernel hpos c _ hint) (integral_kernel hpos c a hint)
 
 /-- The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and

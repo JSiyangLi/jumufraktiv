@@ -26,17 +26,17 @@ theorem integrable_exp_flat {t : ℝ} (ht : t < 0) : Integrable (fun θ => exp (
   integrableOn_exp_mul_Ioi ht 0
 
 /-- Under the flat prior, $D^a M(-b) = \Gamma(a + 1) / b^{a+1}$ for every $b > 0$ and every real
-$a \ge 0$. -/
-theorem caputoDeriv_flat {a b : ℝ} (ha : 0 ≤ a) (hb : 0 < b) :
+$a > -1$. -/
+theorem caputoDeriv_flat {a b : ℝ} (ha : 0 < a + 1) (hb : 0 < b) :
     caputoDeriv a (priorMgf flat) (-b) = Gamma (a + 1) / b ^ (a + 1) := by
-  have h := integral_rpow_mul_exp_neg_mul_Ioi (a := a + 1) (by positivity) hb
+  have h := integral_rpow_mul_exp_neg_mul_Ioi ha hb
   simp only [add_sub_cancel_right, ← neg_mul, one_div, inv_rpow hb.le] at h
-  rw [caputoDeriv_priorMgf flat_pos (integrable_exp_flat (by linarith)) ha, flat, h,
+  rw [caputoDeriv_priorMgf flat_pos (integrable_exp_flat (by linarith)), flat, h,
     inv_mul_eq_div]
 
 theorem caputoDeriv_flat_natCast (n : ℕ) {b : ℝ} (hb : 0 < b) :
     caputoDeriv n (priorMgf flat) (-b) = n ! / b ^ (n + 1) := by
-  rw [caputoDeriv_flat n.cast_nonneg hb, Gamma_nat_eq_factorial, ← Nat.cast_succ, rpow_natCast]
+  rw [caputoDeriv_flat n.cast_add_one_pos hb, Gamma_nat_eq_factorial, ← Nat.cast_succ, rpow_natCast]
 
 /-- The counts 2 and 3 with exposures 1 and 2 have the evidence 80/729 under the flat prior. -/
 theorem evidence_flat :
@@ -57,7 +57,7 @@ theorem posterior_mgf_flat :
   have h := caputoDeriv_flat_natCast 5 (b := 3) (by norm_num)
   have h' := caputoDeriv_flat_natCast 5 (b := 2) (by norm_num)
   rw [posterior_prod_poisson flat_pos, priorMgf_posterior flat_pos
-    (by simp [Fin.prod_univ_two, Nat.factorial]) (by positivity)
+    (by simp [Fin.prod_univ_two, Nat.factorial]) _
     (integrable_exp_flat (by norm_num [Fin.sum_univ_two]))
     (integrable_exp_flat (by norm_num [Fin.sum_univ_two]))]
   norm_num [Fin.sum_univ_two, Nat.factorial] at h h' ⊢
@@ -92,7 +92,7 @@ theorem caputoDeriv_gamma_two :
   have h : (2 : ℝ) ^ (5 / 2 : ℝ) = 4 * √2 := by
     rw [show (5 / 2 : ℝ) = 1 / 2 + (2 : ℕ) by norm_num, rpow_add_natCast two_ne_zero, sqrt_eq_rpow]
     ring
-  rw [caputoDeriv_gammaMeasure (by norm_num) one_pos zero_le_two (by norm_num),
+  rw [caputoDeriv_gammaMeasure (by norm_num) one_pos (by norm_num) (by norm_num),
     Gamma_one_half_eq, show (1 / 2 + 2 : ℝ) = 5 / 2 by norm_num, Gamma_five_halves, one_rpow,
     show (1 - -1 : ℝ) = 2 by norm_num, h]
   field
@@ -103,8 +103,7 @@ derivative is 3/2. -/
 theorem evidence_gammaLikelihood :
     ∫ θ, ∏ i : Fin 2, gammaPDFReal (![1 / 2, 1] i) θ (![1 / 2, 1 / 2] i) ∂gammaMeasure (1 / 2) 1
       = √2 / (4 * π) := by
-  rw [integral_prod_gammaPDFReal gammaMeasure_pos _ _ _
-    (by simp [Fin.forall_fin_two]) (by simp [Fin.forall_fin_two])
+  rw [integral_prod_gammaPDFReal gammaMeasure_pos _ _ _ (by simp [Fin.forall_fin_two])
     (integrable_exp_gammaMeasure (by norm_num) one_pos (by norm_num [Fin.sum_univ_two]))]
   have h : ((1 : ℝ) / 2) ^ (1 / 2 - 1 : ℝ) = √2 := by
     rw [one_div, inv_rpow zero_le_two, ← rpow_neg zero_le_two, sqrt_eq_rpow]
@@ -126,8 +125,7 @@ theorem posterior_half_moment :
     simp only [Fin.prod_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one]
     positivity
   rw [posterior_prod_gammaPDFReal gammaMeasure_pos _ _ _ (by simp [Fin.forall_fin_two]),
-    integral_rpow_posterior gammaMeasure_pos hc (by norm_num [Fin.sum_univ_two])
-      (by norm_num [Fin.sum_univ_two])
+    integral_rpow_posterior gammaMeasure_pos hc _ _
       (integrable_exp_gammaMeasure (by norm_num) one_pos (by norm_num [Fin.sum_univ_two]))]
   simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one,
     show (1 / 2 + 1 : ℝ) = 3 / 2 by norm_num, show (3 / 2 + 1 / 2 : ℝ) = 2 by norm_num,
@@ -148,9 +146,8 @@ theorem evidence_groups :
   have : ∀ j, SigmaFinite ((![gammaMeasure (1 / 2) 1, flat] : Fin 2 → Measure ℝ) j) :=
     Fin.forall_fin_two.2 ⟨inferInstanceAs (SigmaFinite (gammaMeasure (1 / 2) 1)),
       inferInstanceAs (SigmaFinite flat)⟩
-  refine (integral_pi_prod_kernel ?_ Finset.univ id (fun _ => 1) _ _ ?_ ?_).trans ?_
+  refine (integral_pi_prod_kernel ?_ Finset.univ id (fun _ => 1) _ _ ?_).trans ?_
   · simp [Fin.forall_fin_two, gammaMeasure_pos, flat_pos]
-  · norm_num [Fin.forall_fin_two, Finset.sum_filter, Fin.sum_univ_two]
   · intro j _
     fin_cases j
     · exact integrable_exp_gammaMeasure one_half_pos one_pos
@@ -254,9 +251,9 @@ $D^{5/2} M(0) = 1$ and $M'(0) = 2/5$, where $M'(0)$ is a derivative from the lef
 theorem posterior_moment_heavyTail :
     ∫ θ, θ ^ (3 / 2 : ℝ) ∂posterior heavyTail (kernel 1 1 0) = 5 / 2 := by
   have h := integrable_exp_heavyTail
-  rw [integral_rpow_posterior heavyTail_pos one_pos zero_le_one (by norm_num) h,
-    caputoDeriv_priorMgf heavyTail_pos h (by norm_num),
-    caputoDeriv_priorMgf heavyTail_pos h zero_le_one, integral_rpow_heavyTail (by norm_num),
+  rw [integral_rpow_posterior heavyTail_pos one_pos _ _ h,
+    caputoDeriv_priorMgf heavyTail_pos h,
+    caputoDeriv_priorMgf heavyTail_pos h, integral_rpow_heavyTail (by norm_num),
     integral_rpow_heavyTail (by norm_num)]
   norm_num
 

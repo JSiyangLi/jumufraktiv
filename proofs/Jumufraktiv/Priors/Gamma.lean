@@ -56,21 +56,20 @@ theorem integrable_exp_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (ht : t < β) 
     Integrable (fun θ => exp (t * θ)) (gammaMeasure α β) := by
   simpa using integrable_rpow_mul_exp_gammaMeasure hα hβ (a := 0) (by simpa) ht
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the gamma prior with
-shape $\alpha > 0$ and rate $\beta > 0$ is, at every $t < \beta$,
-$D^a M(t) = \frac{\Gamma(\alpha + a)}{\Gamma(\alpha)}\,
-\frac{\beta^\alpha}{(\beta - t)^{\alpha + a}}$. -/
-theorem caputoDeriv_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a : ℝ} (ha : 0 ≤ a) (ht : t < β) :
+/-- The derivative of real order $a > -\alpha$ of the moment-generating function of the gamma prior
+with shape $\alpha > 0$ and rate $\beta > 0$ is, at every $t < \beta$, $D^a M(t) =
+\frac{\Gamma(\alpha + a)}{\Gamma(\alpha)}\, \frac{\beta^\alpha}{(\beta - t)^{\alpha + a}}$. -/
+theorem caputoDeriv_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a : ℝ} (ha : 0 < α + a) (ht : t < β) :
     caputoDeriv a (priorMgf (gammaMeasure α β)) t
       = Gamma (α + a) / Gamma α * (β ^ α / (β - t) ^ (α + a)) := by
-  rw [caputoDeriv_priorMgf gammaMeasure_pos (integrable_exp_gammaMeasure hα hβ ht) ha,
-    integral_rpow_mul_exp_gammaMeasure hα hβ (by positivity) ht]
+  rw [caputoDeriv_priorMgf gammaMeasure_pos (integrable_exp_gammaMeasure hα hβ ht),
+    integral_rpow_mul_exp_gammaMeasure hα hβ ha ht]
 
 /-- The moment-generating function of the gamma prior with shape $\alpha > 0$ and rate $\beta > 0$
 is $M(t) = \big(\beta / (\beta - t)\big)^\alpha$ at every $t < \beta$. -/
 theorem priorMgf_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (ht : t < β) :
     priorMgf (gammaMeasure α β) t = (β / (β - t)) ^ α := by
-  have h := caputoDeriv_gammaMeasure hα hβ le_rfl ht
+  have h := caputoDeriv_gammaMeasure hα hβ (a := 0) (by simpa) ht
   rwa [caputoDeriv_zero, add_zero, div_self (Gamma_pos_of_pos hα).ne', one_mul,
     ← div_rpow hβ.le (sub_pos.2 ht).le] at h
 

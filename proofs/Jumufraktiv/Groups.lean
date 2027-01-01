@@ -33,24 +33,24 @@ theorem integral_pi_prod_comp [∀ j, SigmaFinite (μ j)] (s : Finset ι) (g : �
     Finset.prod_congr rfl fun i hi => ?_)
   rw [(Finset.mem_filter.1 hi).2]
 
-theorem integral_kernel_of_order (hpos : ∀ᵐ θ ∂ν, 0 < θ) (c : ℝ) {a b : ℝ} (ha : 0 ≤ a)
+theorem integral_kernel_of_order (hpos : ∀ᵐ θ ∂ν, 0 < θ) (c : ℝ) {a b : ℝ}
     (h : a ≠ 0 → Integrable (fun θ => exp (-b * θ)) ν) :
     ∫ θ, kernel c a b θ ∂ν = c * caputoDeriv a (priorMgf ν) (-b) := by
   obtain rfl | h0 := eq_or_ne a 0
   · simp [kernel, caputoDeriv_zero, priorMgf, integral_const_mul]
-  · exact integral_kernel hpos c ha (h h0)
+  · exact integral_kernel hpos c a (h h0)
 
 /-- The evidence of observations in groups with independent priors. Observation $i$ has the
 likelihood $c_i\, \theta_{g(i)}^{a_i} e^{-b_i\theta_{g(i)}}$ with real $a_i$ and $b_i$. For each
-group $j$ let $c_j$ be the product of the $c_i$ over its observations, and $A_j \ge 0$ and $B_j$ the
+group $j$ let $c_j$ be the product of the $c_i$ over its observations, and $A_j$ and $B_j$ the
 sums of the $a_i$ and $b_i$. Then $\int \prod_i c_i\, \theta_{g(i)}^{a_i} e^{-b_i\theta_{g(i)}}\,
 \mu(d\theta) = \prod_j c_j\, D^{A_j} M_j(-B_j)$, where $M_j$ is the moment-generating function of
 the prior of group $j$. Each prior is $\sigma$-finite, has only positive values, and may be
-improper. For a group with $A_j > 0$, $M_j$ is finite at $-B_j$. A group of order 0 has no such
+improper. For a group with $A_j \ne 0$, $M_j$ is finite at $-B_j$. A group of order 0 has no such
 condition. If an integral of a group is infinite, Lean gives it and the left side the value 0, and
 the formula says nothing about the evidence. -/
 theorem integral_pi_prod_kernel [∀ j, SigmaFinite (μ j)] (hpos : ∀ j, ∀ᵐ θ ∂μ j, 0 < θ)
-    (s : Finset ι) (g : ι → G) (c a b : ι → ℝ) (ha : ∀ j, 0 ≤ ∑ i ∈ s with g i = j, a i)
+    (s : Finset ι) (g : ι → G) (c a b : ι → ℝ)
     (h : ∀ j, ∑ i ∈ s with g i = j, a i ≠ 0 →
       Integrable (fun θ => exp (-(∑ i ∈ s with g i = j, b i) * θ)) (μ j)) :
     ∫ θ, ∏ i ∈ s, kernel (c i) (a i) (b i) (θ (g i)) ∂Measure.pi μ
@@ -60,7 +60,7 @@ theorem integral_pi_prod_kernel [∀ j, SigmaFinite (μ j)] (hpos : ∀ j, ∀�
   rw [integral_pi_prod_comp s g fun i => kernel (c i) (a i) (b i)]
   refine Finset.prod_congr rfl fun j _ => ?_
   rw [integral_congr_ae ((hpos j).mono fun _ => prod_kernel _ c a b),
-    integral_kernel_of_order (hpos j) _ (ha j) (h j)]
+    integral_kernel_of_order (hpos j) _ (h j)]
 
 omit [Fintype G] in
 /-- A group without observations has the factor 1 when its prior is a probability distribution. Its
@@ -99,6 +99,6 @@ theorem integral_pi_poisson_regression [∀ j, SigmaFinite (μ j)]
   refine Finset.prod_congr rfl fun j _ => ?_
   rw [integral_congr_ae (prod_poisson_ae_eq_kernel (hpos j) _ _ y)]
   simp only [NNReal.coe_mul, coe_toNNReal _ (exp_pos _).le]
-  exact integral_kernel_of_order (hpos j) _ (by positivity) fun h0 => h j (by exact_mod_cast h0)
+  exact integral_kernel_of_order (hpos j) _ fun h0 => h j (by exact_mod_cast h0)
 
 end Jumufraktiv

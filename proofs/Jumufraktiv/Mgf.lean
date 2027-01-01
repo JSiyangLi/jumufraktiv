@@ -187,7 +187,9 @@ theorem iteratedDerivWithin_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
 /-- Let $M$ be finite at $t$, for a prior with only positive values. The $n$-th derivative of $M$ on
 $(-\infty, t]$ has a derivative from the left at $t$ exactly when
 $\int \theta^{n+1} e^{t\theta}\, \mu(d\theta)$ is finite. At $t = 0$ the derivative of order
-$n + 1$ therefore exists exactly when the prior has a finite moment of order $n + 1$. -/
+$n + 1$ therefore exists exactly when the prior has a finite moment of order $n + 1$. If a
+derivative of lower order does not exist at $t$, Lean gives it the value 0, and the statement still
+holds. -/
 theorem differentiableWithinAt_iteratedDerivWithin_priorMgf_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t * θ)) μ) (n : ℕ) :
     DifferentiableWithinAt ℝ (iteratedDerivWithin n (priorMgf μ) (Iic t)) (Iic t) t
@@ -270,14 +272,16 @@ theorem integral_iteratedDeriv_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
   simp only [integral_rpow_mul_pow_mul_exp_sub hθ hn, one_div,
     inv_mul_cancel_left₀ (Gamma_pos_of_pos (sub_pos.2 hn)).ne']
 
-/-- The derivative of every real order $a \ge 0$ of the moment-generating function is
-$D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta)$, at every $t$ where $M$ is finite. The prior
-has only positive values and may be improper. At a whole order the derivative is taken from the
-left, and it is the ordinary one below the last point where $M$ is finite. The integral can be
-infinite at that last point. The derivative then does not exist, and Lean gives both sides the
-value 0. -/
+/-- The derivative of every real order $a$ of the moment-generating function is $D^a M(t) = \int
+\theta^a e^{t\theta}\, \mu(d\theta)$, at every $t$ where $M$ is finite. The prior has only positive
+values and may be improper. At a whole order the derivative is taken from the left, and it is the
+ordinary one below the last point where $M$ is finite. For $a \ge 0$ the integral can be infinite
+only at that last point. The derivative then does not exist, and Lean gives both sides the value 0.
+For $a < 0$ the left side is a fractional integral of $M$, and the formula gives negative moments.
+It has the value 0 in Lean where such a moment is infinite, which depends on the mass of the prior
+close to 0. -/
 theorem caputoDeriv_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t * θ)) μ)
-    (ha : 0 ≤ a) : caputoDeriv a (priorMgf μ) t = ∫ θ, θ ^ a * exp (t * θ) ∂μ := by
+    (a : ℝ) : caputoDeriv a (priorMgf μ) t = ∫ θ, θ ^ a * exp (t * θ) ∂μ := by
   obtain ⟨n, rfl⟩ | h := exists_or_forall_not fun n : ℕ => a = n
   · simp only [caputoDeriv_natCast, iteratedDerivWithin_priorMgf hpos hint n le_rfl, rpow_natCast]
   have hn := lt_natCeil_of_not_whole h
@@ -305,13 +309,14 @@ theorem integral_pos_iff_integrable {f : ℝ → ℝ} (hnonneg : ∀ᵐ θ ∂μ
   exact (pos_iff_ne_zero.2 hμ).trans_le (measure_mono fun θ hθ => (hf' θ hθ).ne')
 
 /-- The derivatives of $M$ are positive. Let the prior have only positive values and not be the zero
-measure, let $M$ be finite at $t$, and let $a \ge 0$. Then $D^a M(t) > 0$ exactly when
-$\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite. By `integrable_rpow_mul_exp` this holds at
-every $t$ below the last point where $M$ is finite. Otherwise Lean gives $D^a M(t)$ the value 0. -/
+measure, and let $M$ be finite at $t$. Then $D^a M(t) > 0$ exactly when
+$\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite. By `integrable_rpow_mul_exp` this holds for
+$a \ge 0$ at every $t$ below the last point where $M$ is finite. Otherwise Lean gives $D^a M(t)$ the
+value 0. -/
 theorem caputoDeriv_priorMgf_pos_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0)
-    (hint : Integrable (fun θ => exp (t * θ)) μ) (ha : 0 ≤ a) :
+    (hint : Integrable (fun θ => exp (t * θ)) μ) (a : ℝ) :
     0 < caputoDeriv a (priorMgf μ) t ↔ Integrable (fun θ => θ ^ a * exp (t * θ)) μ := by
-  rw [caputoDeriv_priorMgf hpos hint ha]
+  rw [caputoDeriv_priorMgf hpos hint a]
   exact integral_pos_iff_integrable (hpos.mono fun _ => le_of_lt) (measure_Ioi_ne_zero hpos hμ)
     (fun θ hθ => by positivity) (fun θ hθ => by positivity)
 

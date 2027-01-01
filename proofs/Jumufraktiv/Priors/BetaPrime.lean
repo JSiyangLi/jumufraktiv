@@ -125,12 +125,12 @@ theorem integral_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (f : �
   simp only [smul_eq_mul]
   rw [ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity)]
 
-/-- The derivative of real order $q \ge 0$ of the moment-generating function of the beta-prime prior
+/-- The derivative of real order $q > -a$ of the moment-generating function of the beta-prime prior
 with shapes $a, b > 0$ and scale $s > 0$ is, at every $t < 0$, $D^q M(t)
 = s^q\, \frac{\Gamma(a + b)\, \Gamma(a + q)}{\Gamma(a)\, \Gamma(b)}\, U(a + q,\, 1 + q - b,\, -st)$.
 -/
 theorem caputoDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht : t < 0) {q : ℝ}
-    (hq : 0 ≤ q) :
+    (hq : 0 < a + q) :
     caputoDeriv q (priorMgf (betaPrimeMeasure a b s)) t
       = s ^ q * (Gamma (a + b) * Gamma (a + q) / (Gamma a * Gamma b))
         * tricomiU (a + q) (1 + q - b) (-s * t) := by
@@ -150,9 +150,9 @@ theorem caputoDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht 
   have h1 := (Gamma_pos_of_pos ha).ne'
   have h2 := (Gamma_pos_of_pos hb).ne'
   have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
-  have h4 := (Gamma_pos_of_pos (show 0 < a + q by positivity)).ne'
+  have h4 := (Gamma_pos_of_pos hq).ne'
   rw [caputoDeriv_priorMgf betaPrimeMeasure_pos
-    (integrable_exp_of_nonpos betaPrimeMeasure_pos ht.le) hq, integral_betaPrimeMeasure ha hb hs,
+    (integrable_exp_of_nonpos betaPrimeMeasure_pos ht.le), integral_betaPrimeMeasure ha hb hs,
     hsub, hint, integral_const_mul, tricomiU, beta]
   field_simp
 
@@ -214,16 +214,16 @@ theorem integrable_rpow_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 <
     have := sub_pos.2 h
     positivity
 
-/-- The derivative of real order $0 \le q < b$ of the moment-generating function of the beta-prime
+/-- The derivative of real order $-a < q < b$ of the moment-generating function of the beta-prime
 prior with shapes $a, b > 0$ and scale $s > 0$ at the last point where it is finite is the moment
 $D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$. -/
 theorem caputoDeriv_betaPrimeMeasure_zero (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q : ℝ}
-    (hq : 0 ≤ q) (hqb : q < b) :
+    (hq : 0 < a + q) (hqb : q < b) :
     caputoDeriv q (priorMgf (betaPrimeMeasure a b s)) 0
       = s ^ q * (Gamma (a + q) * Gamma (b - q) / (Gamma a * Gamma b)) := by
   have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
-  rw [caputoDeriv_priorMgf betaPrimeMeasure_pos (by simp) hq,
-    ← integral_rpow_betaPrimeMeasure ha hb hs (by positivity) hqb]
+  rw [caputoDeriv_priorMgf betaPrimeMeasure_pos (by simp),
+    ← integral_rpow_betaPrimeMeasure ha hb hs hq hqb]
   simp
 
 end Jumufraktiv
