@@ -1859,7 +1859,7 @@ Jumufraktiv.LinearModel.integral_likelihood.{u_1, u_2} {ι : Type u_1} {G : Type
 Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.LinearModel.rate`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`, `Jumufraktiv.LinearModel.const`, `Jumufraktiv.LinearModel.expansion`, `Jumufraktiv.LinearModel.splits`, `Jumufraktiv.LinearModel.coeff`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.LinearModel.power`, `Jumufraktiv.priorMgf`, `Jumufraktiv.LinearModel.order`
 
 ### `Jumufraktiv.LinearModel.integrable_tilt_iff`
-<!-- Jumufraktiv.LinearModel.integrable_tilt_iff | 10833879331768862625 | 8838719171462139996 -->
+<!-- Jumufraktiv.LinearModel.integrable_tilt_iff | 10833879331768862625 | 7775542566555333559 -->
 
 When the integral in `integral_tilt` is finite. Let $E_j$ be the sum of the orders $a_i$ of the
 observations in `expanded` with $R_{ij} \ne 0$. Then
@@ -1871,8 +1871,8 @@ numbers $a_i \ge 0$, so the result also covers orders that are not whole, for wh
 `integral_tilt` has no formula. Each other observation has at most one term that is not 0. The
 offsets and the entries of the design matrix are not negative, and no $\beta_i$ is identically 0.
 Each $c_i$ is positive. Each prior has only positive values and is not the zero measure, its
-moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a
-prior always holds if its moment-generating function is finite at some point above $r_j - B_j$.
+moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The integral for $j$
+is always finite if this moment-generating function is finite at some point above $r_j - B_j$.
 
 ```lean
 Jumufraktiv.LinearModel.integrable_tilt_iff.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [Fintype ι] [DecidableEq ι]

@@ -461,8 +461,8 @@ numbers $a_i \ge 0$, so the result also covers orders that are not whole, for wh
 `integral_tilt` has no formula. Each other observation has at most one term that is not 0. The
 offsets and the entries of the design matrix are not negative, and no $\beta_i$ is identically 0.
 Each $c_i$ is positive. Each prior has only positive values and is not the zero measure, its
-moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a
-prior always holds if its moment-generating function is finite at some point above $r_j - B_j$. -/
+moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The integral for $j$
+is always finite if this moment-generating function is finite at some point above $r_j - B_j$. -/
 theorem integrable_tilt_iff (hc : ∀ i, 0 < m.c i) (h0 : ∀ i o, 0 ≤ m.slope i o)
     (ha : ∀ i ∈ m.expanded, 0 ≤ m.a i)
     (hone : ∀ i ∉ m.expanded, ∀ o, m.slope i o ≠ 0 → o = m.term i)

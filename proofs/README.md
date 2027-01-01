@@ -49,7 +49,8 @@ runs these commands when the folder changes.
   first, each observation depends on the parameter of one group. In the second, observation $i$
   depends on $\beta_i = d_i + \sum_j R_{ij}\, \theta_j$, where the offsets $d_i$ and the entries of
   the design matrix $R$ are not negative. The second set multiplies out the powers of the
-  observations whose $\beta_i$ has several terms, and their orders are whole numbers. Each prior is
+  observations whose $\beta_i$ has several terms. The formulas need whole orders for these
+  observations. The conditions for a finite evidence and a proper posterior do not. Each prior is
   σ-finite, which means that the real line is a countable union of sets of finite mass. Every prior
   with a density is σ-finite.
 - **Three special functions are defined by their integrals**, because Mathlib does not have them:

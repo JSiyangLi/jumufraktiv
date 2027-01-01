@@ -774,7 +774,8 @@ $$ \int_0^\infty u^{\gamma-1}\, M(t-u)\, du < \infty \iff \gamma < \alpha $$
 - The closed form of the tempered stable prior has no proof. The package has no closed form for the lognormal,
   Weibull and Burr XII priors.
 - No proof covers the corrected Laplace approximation for clusters of latent parameters.
-- No proof covers the integral that `MGFLinearModel` computes for a fractional order beside an offset.
+- No proof covers the value of the integral that `MGFLinearModel` computes for a fractional order beside an
+  offset.
 - No proof shows that two latent parameters are independent given the data. `MGFLinearModel.post_ratio_cdf` uses
   this.
 - No proof covers how `MGFLinearModel` finds the clusters of latent parameters.
