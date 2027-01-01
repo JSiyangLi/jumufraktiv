@@ -46,6 +46,9 @@ theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : �
   simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
   ring
 
+/-- The evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ with a real $a \ge 0$ is finite if
+the moment-generating function of the prior is finite at some $t_0 > -b$. The prior has only
+positive values. -/
 theorem integrable_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t₀ * θ)) μ)
     (c : ℝ) (ha : 0 ≤ a) (hb : -b < t₀) : Integrable (kernel c a b) μ := by
   unfold kernel
@@ -85,9 +88,9 @@ theorem integral_kernel_dirac_zero (c : ℝ) (ha : a ≠ 0) (b : ℝ) :
 /-- The posterior under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ is a probability
 distribution exactly when the evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ is finite.
 The prior has no negative values, gives positive mass to the positive numbers, and may be improper.
-For $a \ge 0$ the evidence is finite if the moment-generating function of the prior is finite at
-some $t_0 > -b$. If the evidence is infinite, the posterior in Lean is the zero measure. For $a < 0$
-the result has its usual meaning for a prior without mass at 0. -/
+The result `integrable_kernel` gives a condition for a finite evidence. If the evidence is infinite,
+the posterior in Lean is the zero measure. For $a < 0$ the result has its usual meaning for a prior
+without mass at 0. -/
 theorem isProbabilityMeasure_posterior_kernel_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ)
     (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
     IsProbabilityMeasure (posterior μ (kernel c a b)) ↔ Integrable (kernel c a b) μ := by

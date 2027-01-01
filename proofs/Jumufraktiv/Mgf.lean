@@ -33,9 +33,9 @@ theorem mem_interior_integrableExpSet (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     t ∈ interior (integrableExpSet id μ) :=
   mem_interior.2 ⟨Iio t₀, fun _ hs => integrable_exp_of_le hpos hint (le_of_lt hs), isOpen_Iio, ht⟩
 
-/-- Let $M$ be finite at $t_0$, for a prior with only positive values. Then
-$\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite for every $t < t_0$ and every real $a \ge 0$.
-Only at the last point where $M$ is finite can this integral be infinite. -/
+/-- Let the prior have only positive values, and let its moment-generating function $M$ be finite at
+$t_0$. Then $\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite for every $t < t_0$ and every real
+$a \ge 0$. Only at the last point where $M$ is finite can this integral be infinite. -/
 theorem integrable_rpow_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (ha : 0 ≤ a) :
     Integrable (fun θ => θ ^ a * exp (t * θ)) μ :=
@@ -43,9 +43,9 @@ theorem integrable_rpow_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (mem_interior_integrableExpSet hpos hint ht) ha
 
 /-- If the integrals of $e^{t\theta}$ and $\theta^{a'} e^{t\theta}$ over a prior with only positive
-values are finite, then so is the integral of $\theta^a e^{t\theta}$ for every real
-$0 \le a \le a'$. The orders with a finite integral at $t$ therefore form an interval that starts
-at 0. At $t = 0$ these integrals are the moments of the prior. -/
+values are finite, then so is the integral of $\theta^a e^{t\theta}$ for every real $0 \le a \le
+a'$. The orders $a \ge 0$ with a finite integral at $t$ therefore form an interval that starts at 0.
+At $t = 0$ these integrals are the moments of the prior. -/
 theorem integrable_rpow_of_le (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t * θ)) μ)
     {a' : ℝ} (hmom : Integrable (fun θ => θ ^ a' * exp (t * θ)) μ) (ha : 0 ≤ a) (haa' : a ≤ a') :
     Integrable (fun θ => θ ^ a * exp (t * θ)) μ := by
@@ -67,8 +67,8 @@ theorem iteratedDeriv_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     iteratedDeriv n (priorMgf μ) t = ∫ θ, θ ^ n * exp (t * θ) ∂μ :=
   iteratedDeriv_mgf (mem_interior_integrableExpSet hpos hint ht) n
 
-/-- Below a point $t_0$ where $M$ is finite, the derivative of whole order $n$ from the left is the
-ordinary $n$-th derivative of $M$. -/
+/-- Let the prior have only positive values. Below a point $t_0$ where $M$ is finite, the derivative
+of whole order $n$ from the left is the ordinary $n$-th derivative of $M$. -/
 theorem caputoDeriv_natCast_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (n : ℕ) :
     caputoDeriv n (priorMgf μ) t = iteratedDeriv n (priorMgf μ) t :=
@@ -184,12 +184,11 @@ theorem iteratedDerivWithin_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     · rw [integral_undef hmom, derivWithin_zero_of_not_differentiableWithinAt fun h => hmom
         (integrable_of_hasDerivWithinAt hpos hint h.hasDerivWithinAt)]
 
-/-- Let $M$ be finite at $t$, for a prior with only positive values. The $n$-th derivative of $M$ on
-$(-\infty, t]$ has a derivative from the left at $t$ exactly when
-$\int \theta^{n+1} e^{t\theta}\, \mu(d\theta)$ is finite. At $t = 0$ the derivative of order
-$n + 1$ therefore exists exactly when the prior has a finite moment of order $n + 1$. If a
-derivative of lower order does not exist at $t$, Lean gives it the value 0, and the statement still
-holds. -/
+/-- Let the prior have only positive values, and let $M$ be finite at $t$. The $n$-th derivative of
+$M$ on $(-\infty, t]$ has a derivative from the left at $t$ exactly when $\int \theta^{n+1}
+e^{t\theta}\, \mu(d\theta)$ is finite. At $t = 0$ the derivative of order $n + 1$ therefore exists
+exactly when the prior has a finite moment of order $n + 1$. If a derivative of lower order does not
+exist at $t$, Lean gives it the value 0, and the statement still holds. -/
 theorem differentiableWithinAt_iteratedDerivWithin_priorMgf_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t * θ)) μ) (n : ℕ) :
     DifferentiableWithinAt ℝ (iteratedDerivWithin n (priorMgf μ) (Iic t)) (Iic t) t
