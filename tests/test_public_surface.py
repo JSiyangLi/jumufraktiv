@@ -570,6 +570,7 @@ def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
 @pytest.mark.parametrize(
     ("name", "params", "edges"),
     [
+        ("beta prime", {"a": 0.6, "b": 1.5, "scale": 1.3}, []),
         ("gamma", {"alpha": 1.7, "beta": 0.6}, []),
         ("uniform", {"a": 0.4, "b": 3.1}, [0.4, 3.1]),
         ("heaviside", {"k": 0.7}, [0.7]),

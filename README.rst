@@ -202,6 +202,7 @@ another package will serve you better.
    ``"broken power law"`` two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
    ``"lognormal"``        lognormal                             ``mu`` (mean of :math:`\log\theta`, any real number), ``sigma`` (its standard deviation)
    ``"weibull"``          Weibull                               ``shape``, ``scale``
+   ``"beta prime"``       beta prime                            ``a``, ``b`` (shapes, with ``b`` the tail index), ``scale`` (1 by default)
    ====================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`

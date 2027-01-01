@@ -250,8 +250,10 @@ Choosing a differentiation backend
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
 their MGF at every order. Every built-in prior except ``"lognormal"`` and
-``"weibull"`` has one, and at a numeric evaluation point ``auto`` uses it. For a
-prior without a formula it computes
+``"weibull"`` has one, and at a numeric evaluation point ``auto`` uses it. The
+formula of the ``"beta prime"`` prior contains Tricomi's function, which is
+computed by a trapezoidal rule with a fixed number of nodes. For a prior without a
+formula it computes
 
 .. math::
 
@@ -303,6 +305,10 @@ compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 
 The ``"lognormal"`` and ``"weibull"`` priors have no closed form of the MGF to
 differentiate, so ``"auto"`` and ``"numeric"`` are the methods that serve them.
+
+The ``"beta prime"`` prior has no formula for its MGF that these methods can
+differentiate, so ``"auto"``, ``"analytic"`` and ``"numeric"`` are the methods that
+serve it.
 
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a

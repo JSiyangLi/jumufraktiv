@@ -43,6 +43,9 @@ without a deprecation period.
 - **Two built-in priors without a closed-form MGF, `"lognormal"` and `"weibull"`.** The package
   integrates their density for every result. Their docstrings give the hyperparameters for a mean of
   one.
+- **A `"beta prime"` prior**, with shapes `a` and `b`, a power-law tail, and a `scale` that is 1 by
+  default. The derivative of its MGF at every real order comes from Tricomi's function, evaluated
+  with a fixed number of nodes.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
