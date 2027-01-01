@@ -442,8 +442,8 @@ theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < lam)
     rw [show lam * (lam / μ ^ 2 * r ^ 2) = (lam * r / μ) ^ 2 by ring, sqrt_sq hz.le]
   have e2 : (lam / μ ^ 2 / (lam / μ ^ 2 * r ^ 2)) ^ ((-(1 / 2) + a) / 2) = √r / r ^ a := by
     rw [show lam / μ ^ 2 / (lam / μ ^ 2 * r ^ 2) = (r ^ 2)⁻¹ by field_simp,
-      inv_rpow (by positivity), ← rpow_neg (by positivity), ← rpow_natCast, ← rpow_mul hr0.le, sqrt_eq_rpow,
-      ← rpow_sub hr0]
+      inv_rpow (by positivity), ← rpow_neg (by positivity), ← rpow_natCast, ← rpow_mul hr0.le,
+      sqrt_eq_rpow, ← rpow_sub hr0]
     congr 1
     push_cast
     ring
