@@ -200,7 +200,8 @@ theorem posterior_density_flat :
     congr 1 with θ
     by_cases hθ : θ ∈ Ioi 0 <;> simp [hθ]
 
-/-- This posterior has the mean 3, and its variance, the mean of $(\theta - 3)^2$, is 3. -/
+/-- The mean of $(\theta - 3)^2$ over this posterior is 3. The posterior is the gamma distribution
+with shape 3 and rate 1, whose mean is 3, so this is its variance. -/
 theorem posterior_variance_flat :
     ∫ θ, (θ - 3) ^ 2 ∂posterior flat (kernel (1 / 2) 2 1) = 3 := by
   have h2 := caputoDeriv_flat_natCast 2 (b := 1) one_pos

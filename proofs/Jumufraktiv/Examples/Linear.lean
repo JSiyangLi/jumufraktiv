@@ -7,6 +7,7 @@ import Jumufraktiv.Priors.Gamma
 Each latent parameter has the exponential prior of rate 1, whose moment-generating function is
 `1 / (1 - t)` for `t < 1`. The first model has a count that involves both parameters and an offset.
 In the second model no observation of an order other than 0 involves both.
+The third model has one observation, which involves both, and its order is 1/2.
 -/
 
 namespace Jumufraktiv.Example
@@ -101,9 +102,11 @@ theorem expansion_coupled (m n : ℕ) (s t : ℝ) {v w : Fin 2 → ℝ} (hv : v 
 theorem integrable_tilt_coupled (m n : ℕ) {s t : ℝ} (hs : s < 3) (ht : t < 2) :
     Integrable (fun θ : Fin 2 → ℝ => (∏ j, θ j ^ (![(m : ℝ), n] j) * exp (![s, t] j * θ j))
       * coupled.likelihood θ) (Measure.pi fun _ => expPrior) := by
-  refine (LinearModel.integrable_tilt_iff valid_coupled (fun i => ?_) (fun i _ => ?_)
+  refine (LinearModel.integrable_tilt_iff (fun i => ?_) valid_coupled.slope_nonneg
+    (fun i _ => ?_) valid_coupled.eq_term (fun i => ?_)
     (fun _ => gammaMeasure_pos) (fun _ => IsProbabilityMeasure.ne_zero _) (fun j => ?_)
     fun j => ?_).2 fun j => ?_
+  · fin_cases i <;> simp [coupled]
   · fin_cases i <;> simp [coupled]
   · exact ⟨some 0, by fin_cases i <;> simp [coupled, LinearModel.slope]⟩
   · fin_cases j
@@ -279,5 +282,33 @@ theorem mean_separate :
   simp only [Nat.cast_one, Nat.cast_ofNat, rpow_one, rpow_two] at h1 h2
   simp only [kernel, one_mul, rpow_one, h1, ← mul_assoc, ← sq, h2]
   norm_num [Nat.factorial]
+
+/-! ### An order that is not whole -/
+
+/-- One observation with the likelihood $\beta^{1/2} e^{-\beta}$ and $\beta = \theta_0 + \theta_1$.
+It involves both latent parameters, and its order is not whole. -/
+noncomputable def halfOrder : LinearModel (Fin 1) (Fin 2) where
+  c := 1
+  a := fun _ => 1 / 2
+  b := 1
+  d := 0
+  R := 1
+  expanded := univ
+  term := fun _ => none
+
+/-- The evidence of this observation under the exponential priors is finite. -/
+theorem integrable_halfOrder :
+    Integrable halfOrder.likelihood (Measure.pi fun _ => expPrior) := by
+  have h (j : Fin 2) : halfOrder.rate j = 1 := by simp [halfOrder, LinearModel.rate]
+  have h' (j : Fin 2) : halfOrder.order j = 0 := by simp [halfOrder, LinearModel.order]
+  have h'' (j : Fin 2) : halfOrder.reach j = 1 / 2 := by simp [halfOrder, LinearModel.reach]
+  simpa using (LinearModel.integrable_tilt_iff (q := 0) (r := 0) (m := halfOrder)
+    (by simp [halfOrder]) (fun i o => by cases o <;> simp [halfOrder, LinearModel.slope])
+    (by simp [halfOrder]) (by simp [halfOrder])
+    (fun i => ⟨some 0, by simp [halfOrder, LinearModel.slope]⟩) (fun _ => gammaMeasure_pos)
+    (fun _ => IsProbabilityMeasure.ne_zero _)
+    (fun j => integrable_exp_expPrior (by simp [h])) (by simp [h'])).2 fun j =>
+      integrable_rpow_mul_exp_gammaMeasure one_pos one_pos (by simp [h', h'']; norm_num)
+        (by simp [h])
 
 end Jumufraktiv.Example

@@ -128,18 +128,11 @@ theorem measurable_likelihood : Measurable m.likelihood := by
   fun_prop
 
 omit [DecidableEq ι] [DecidableEq G] in
-theorem likelihood_pos (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
-    (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ 0) (hθ : ∀ j, 0 < θ j) :
-    0 < m.likelihood θ := by
+theorem likelihood_pos (hc : ∀ i, 0 < m.c i) (h0 : ∀ i o, 0 ≤ m.slope i o)
+    (hterm : ∀ i, ∃ o, m.slope i o ≠ 0) (hθ : ∀ j, 0 < θ j) : 0 < m.likelihood θ := by
   refine prod_pos fun i _ => mul_pos (mul_pos (hc i) (rpow_pos_of_pos ?_ _)) (exp_pos _)
-  have h (o : Option G) : 0 < o.elim 1 θ := by cases o <;> simp [hθ]
-  obtain ⟨o, ho⟩ : ∃ o, m.slope i o ≠ 0 := by
-    classical
-    by_cases hi : i ∈ m.expanded
-    exacts [hterm i hi, ⟨_, hm.term_ne_zero i hi⟩]
-  rw [param_eq]
-  exact sum_pos' (fun o _ => mul_nonneg (hm.slope_nonneg i o) (h o).le)
-    ⟨o, Finset.mem_univ o, mul_pos ((hm.slope_nonneg i o).lt_of_ne' ho) (h o)⟩
+  obtain ⟨o, ho⟩ := hterm i
+  exact (mul_pos ((h0 i o).lt_of_ne' ho) (elim_pos hθ o)).trans_le (slope_mul_le_param h0 hθ i o)
 
 /-- A posterior expectation as a ratio of two sums,
 $\mathbb{E}\big[\prod_j \theta_j^{q_j} e^{r_j \theta_j} \mid y\big]
@@ -162,11 +155,12 @@ theorem integral_tilt_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
   have := fun j => sigmaFinite_of_integrable_exp (hM j)
   have hL : 0 ≤ᵐ[Measure.pi μ] m.likelihood := (ae_pos hpos).mono fun θ hθ => by
     rw [Pi.zero_apply, likelihood_eq hm hθ]
-    exact mul_nonneg (const_pos hm hc).le (sum_nonneg fun k _ => mul_nonneg (coeff_nonneg hm k)
-      (prod_nonneg fun j _ => by have := hθ j; positivity))
+    exact mul_nonneg (const_pos hc hm.slope_nonneg hm.term_ne_zero).le
+      (sum_nonneg fun k _ => mul_nonneg (coeff_nonneg hm k)
+        (prod_nonneg fun j _ => by have := hθ j; positivity))
   rw [integral_posterior hL measurable_likelihood.aemeasurable,
     integral_tilt hm hpos hMr hintq, integral_likelihood hm hpos hM hint,
-    mul_div_mul_left _ _ (const_pos hm hc).ne']
+    mul_div_mul_left _ _ (const_pos hc hm.slope_nonneg hm.term_ne_zero).ne']
 
 /-- The joint posterior moment of the real orders $q_j$,
 $\mathbb{E}\big[\prod_j \theta_j^{q_j} \mid y\big] = S(q + A, -B) / S(A, -B)$. The conditions are
@@ -198,15 +192,16 @@ theorem integral_exp_posterior (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
   simpa [exp_sum] using h
 
 omit [DecidableEq ι] [DecidableEq G] in
-/-- The joint posterior is a probability distribution exactly when the evidence is finite. Each
-$c_i$ is positive, and no $\beta_i$ is identically 0. Each prior is $\sigma$-finite, has only
-positive values, and is not the zero measure. It may be improper. -/
-theorem isProbabilityMeasure_posterior_iff [∀ j, SigmaFinite (μ j)] (hm : m.Valid)
-    (hc : ∀ i, 0 < m.c i) (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ 0)
+/-- The joint posterior is a probability distribution exactly when the evidence is finite. The
+orders $a_i$ are any real numbers, whole or not. The offsets and the entries of the design matrix
+are not negative, and no $\beta_i$ is identically 0. Each $c_i$ is positive. Each prior is
+$\sigma$-finite, has only positive values, and is not the zero measure. It may be improper. -/
+theorem isProbabilityMeasure_posterior_iff [∀ j, SigmaFinite (μ j)] (hc : ∀ i, 0 < m.c i)
+    (h0 : ∀ i o, 0 ≤ m.slope i o) (hterm : ∀ i, ∃ o, m.slope i o ≠ 0)
     (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x) (hμ : ∀ j, μ j ≠ 0) :
     IsProbabilityMeasure (posterior (Measure.pi μ) m.likelihood)
       ↔ Integrable m.likelihood (Measure.pi μ) := by
-  have h := (ae_pos hpos).mono fun θ hθ => likelihood_pos hm hc hterm hθ
+  have h := (ae_pos hpos).mono fun θ hθ => likelihood_pos hc h0 hterm hθ
   rw [Jumufraktiv.isProbabilityMeasure_posterior_iff (h.mono fun θ hθ => hθ.le)]
   refine ⟨.of_integral_ne_zero, fun hint => ?_⟩
   rw [Ne, integral_eq_zero_iff_of_nonneg_ae (h.mono fun θ hθ => hθ.le) hint]
@@ -251,9 +246,10 @@ theorem posterior_prod {Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
 
 /-- The posterior of one latent parameter when the likelihood splits. Let the likelihood be
 $F(\theta_j)$ times a function $H$ of the other latent parameters, for almost every $\theta$ under
-the prior. Both are nonnegative and measurable. The priors are independent and $\sigma$-finite, and
-the evidence is finite and not 0. Then the distribution of $\theta_j$ under the joint posterior is
-the posterior under its own prior and the likelihood $F$. -/
+the prior. $F$ and $H$ are nonnegative, and $F$, $H$ and the likelihood are measurable. The priors
+are independent and $\sigma$-finite, and the evidence is finite and not 0. Then the distribution of
+$\theta_j$ under the joint posterior is the posterior under its own prior and the likelihood
+$F$. -/
 theorem map_eval_posterior [∀ j, SigmaFinite (μ j)] (j : G) {L : (G → ℝ) → ℝ} {F : ℝ → ℝ}
     {H : ({l // l ≠ j} → ℝ) → ℝ} (hL : Measurable L) (hF : Measurable F) (hH : Measurable H)
     (hF0 : 0 ≤ᵐ[μ j] F) (hH0 : 0 ≤ᵐ[Measure.pi fun l : {l // l ≠ j} => μ l] H)
@@ -306,8 +302,9 @@ theorem LinearModel.map_eval_posterior [Fintype ι] [DecidableEq ι] {m : Linear
     (kernel_nonneg_ae (hpos j) zero_le_one)
     ((ae_pos fun l : {l // l ≠ j} => hpos l).mono fun y hy => ?_)
     ((ae_pos hpos).mono fun θ hθ => ?_) hne
-  · exact mul_nonneg (const_pos hm hc).le (sum_nonneg fun k _ => mul_nonneg (coeff_nonneg hm k)
-      (prod_nonneg fun l _ => by have := hy l; positivity))
+  · exact mul_nonneg (const_pos hc hm.slope_nonneg hm.term_ne_zero).le
+      (sum_nonneg fun k _ => mul_nonneg (coeff_nonneg hm k)
+        (prod_nonneg fun l _ => by have := hy l; positivity))
   · rw [likelihood_eq hm hθ, mul_left_comm]
     congr 1
     rw [mul_sum]

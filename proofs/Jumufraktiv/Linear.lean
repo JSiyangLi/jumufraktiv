@@ -26,7 +26,8 @@ variable {ι G K : Type*}
 $\beta_i = d_i + \sum_j R_{ij}\, \theta_j$ and the likelihood
 $c_i\, \beta_i^{a_i} e^{-b_i \beta_i}$. The set `expanded` holds the observations whose power
 $\beta_i^{a_i}$ is multiplied out. Each other observation has one term in $\beta_i$, which `term`
-names: `none` is the offset $d_i$, and `some j` is $R_{ij}\, \theta_j$. -/
+names: `none` is the offset $d_i$, and `some j` is $R_{ij}\, \theta_j$. The results below assume the
+conditions in `LinearModel.Valid`, except where they state weaker ones. -/
 structure LinearModel (ι G : Type*) where
   c : ι → ℝ
   a : ι → ℝ
@@ -113,30 +114,58 @@ theorem param_pow (i : ι) (θ : G → ℝ) (n : ℕ) :
   refine sum_congr rfl fun l _ => ?_
   simp [mul_pow, prod_mul_distrib, Fintype.prod_option, mul_assoc]
 
-omit [Fintype ι] in
-theorem param_rpow (hm : m.Valid) (hθ : ∀ j, 0 < θ j) (i : ι) :
-    m.param i θ ^ m.a i =
-      (if i ∈ m.expanded then 1 else m.slope i (m.term i) ^ m.a i * (m.term i).elim 1 θ ^ m.a i)
-      * ∑ l ∈ univ.piAntidiag (if i ∈ m.expanded then ⌊m.a i⌋₊ else 0),
-          Nat.multinomial univ l * (∏ o, m.slope i o ^ l o) * ∏ j, θ j ^ l (some j) := by
-  split_ifs with hi
-  · obtain ⟨n, hn⟩ := hm.whole i hi
-    rw [hn, rpow_natCast, param_pow, Nat.floor_natCast, one_mul]
-  · have h1 : m.param i θ = m.slope i (m.term i) * (m.term i).elim 1 θ := by
-      rw [param_eq]
-      refine Fintype.sum_eq_single _ fun o ho => ?_
-      rw [not_not.1 fun h => ho (hm.eq_term i hi o h), zero_mul]
-    have h2 : 0 ≤ (m.term i).elim 1 θ := by cases m.term i <;> simp [(hθ _).le]
-    simp [h1, mul_rpow (hm.slope_nonneg _ _) h2, piAntidiag_zero, Nat.multinomial]
+omit [Fintype ι] [DecidableEq ι] [Fintype G] [DecidableEq G] in
+theorem natCast_floor (hm : m.Valid) {i : ι} (hi : i ∈ m.expanded) : (⌊m.a i⌋₊ : ℝ) = m.a i := by
+  obtain ⟨n, hn⟩ := hm.whole i hi
+  simp [hn]
 
-theorem prod_term_rpow (hθ : ∀ j, 0 < θ j) :
-    ∏ i with i ∉ m.expanded, (m.term i).elim 1 θ ^ m.a i = ∏ j, θ j ^ m.order j := by
-  have h (i : ι) : (m.term i).elim 1 θ ^ m.a i
-      = ∏ j, if m.term i = some j then θ j ^ m.a i else 1 := by
-    cases m.term i <;> simp
-  simp only [h, order, rpow_sum_of_pos (hθ _), ← filter_filter]
-  rw [prod_comm]
-  simp only [← prod_filter]
+theorem prod_param_pow (m : LinearModel ι G) (θ : G → ℝ) :
+    ∏ i ∈ m.expanded, m.param i θ ^ ⌊m.a i⌋₊
+      = ∑ k ∈ m.splits, m.coeff k * ∏ j, θ j ^ power k j := by
+  have h : ∏ i ∈ m.expanded, m.param i θ ^ ⌊m.a i⌋₊
+      = ∏ i, m.param i θ ^ (if i ∈ m.expanded then ⌊m.a i⌋₊ else 0) := by
+    rw [← prod_subset (subset_univ m.expanded) fun i _ hi => by simp [hi]]
+    exact prod_congr rfl fun i hi => by simp [hi]
+  rw [h]
+  simp only [param_pow, prod_univ_sum]
+  refine sum_congr rfl fun k _ => ?_
+  simp only [coeff, prod_mul_distrib, power, ← prod_pow_eq_pow_sum]
+  rw [prod_comm (t := univ (α := G))]
+
+omit [Fintype ι] [DecidableEq ι] in
+theorem prod_elim_rpow (hθ : ∀ j, 0 < θ j) (s : Finset ι) (o : ι → Option G) (a : ι → ℝ) :
+    ∏ i ∈ s, (o i).elim 1 θ ^ a i = ∏ j, θ j ^ ∑ i ∈ s with o i = some j, a i := by
+  have h (i : ι) : (o i).elim 1 θ ^ a i = ∏ j, if o i = some j then θ j ^ a i else 1 := by
+    cases o i <;> simp
+  simp only [h, rpow_sum_of_pos (hθ _), prod_filter]
+  exact prod_comm
+
+omit [Fintype G] [DecidableEq G] in
+theorem elim_pos (hθ : ∀ j, 0 < θ j) (o : Option G) : 0 < o.elim 1 θ := by
+  cases o <;> simp [hθ]
+
+theorem likelihood_eq_mul (h0 : ∀ i o, 0 ≤ m.slope i o)
+    (hone : ∀ i ∉ m.expanded, ∀ o, m.slope i o ≠ 0 → o = m.term i) (hθ : ∀ j, 0 < θ j) :
+    m.likelihood θ = m.const * (∏ i ∈ m.expanded, m.param i θ ^ m.a i)
+      * ∏ j, θ j ^ m.order j * exp (-m.rate j * θ j) := by
+  have hexp : ∏ i, exp (-m.b i * m.param i θ)
+      = (∏ i, exp (-m.b i * m.d i)) * ∏ j, exp (-m.rate j * θ j) := by
+    simp only [← exp_sum, ← exp_add, param, rate, mul_add, sum_add_distrib, mul_sum,
+      ← sum_neg_distrib, sum_mul, neg_mul]
+    rw [sum_comm (s := univ (α := G))]
+    simp only [mul_assoc]
+  have hpow : ∏ i with i ∉ m.expanded, m.param i θ ^ m.a i
+      = (∏ i with i ∉ m.expanded, m.slope i (m.term i) ^ m.a i) * ∏ j, θ j ^ m.order j := by
+    simp only [order, ← filter_filter, ← prod_elim_rpow hθ, ← prod_mul_distrib]
+    refine prod_congr rfl fun i hi => ?_
+    rw [← mul_rpow (h0 _ _) (elim_pos hθ _).le, param_eq, Fintype.sum_eq_single (m.term i)]
+    exact fun o ho => by rw [not_not.1 fun h => ho (hone i (mem_filter.1 hi).2 o h), zero_mul]
+  have hsplit : ∏ i, m.param i θ ^ m.a i = (∏ i ∈ m.expanded, m.param i θ ^ m.a i)
+      * ∏ i with i ∉ m.expanded, m.param i θ ^ m.a i := by
+    rw [← prod_filter_mul_prod_filter_not univ (· ∈ m.expanded)]
+    simp
+  simp only [likelihood, kernel, prod_mul_distrib, hexp, hsplit, hpow, const]
+  ring
 
 /-- The likelihood multiplied out. For $\theta_j > 0$,
 $\prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}
@@ -148,25 +177,11 @@ observation is in `expanded`, then $C = \prod_i c_i e^{-b_i d_i}$ and $A_j = 0$.
 theorem likelihood_eq (hm : m.Valid) (hθ : ∀ j, 0 < θ j) :
     m.likelihood θ = m.const * ∑ k ∈ m.splits, m.coeff k
       * ∏ j, θ j ^ (m.order j + power k j) * exp (-m.rate j * θ j) := by
-  have hexp : ∏ i, exp (-m.b i * m.param i θ)
-      = (∏ i, exp (-m.b i * m.d i)) * ∏ j, exp (-m.rate j * θ j) := by
-    simp only [← exp_sum, ← exp_add, param, rate, mul_add, sum_add_distrib, mul_sum,
-      ← sum_neg_distrib, sum_mul, neg_mul]
-    rw [sum_comm (s := univ (α := G))]
-    simp only [mul_assoc]
-  have hpow : ∏ i, m.param i θ ^ m.a i
-      = (∏ i with i ∉ m.expanded, m.slope i (m.term i) ^ m.a i) * (∏ j, θ j ^ m.order j)
-        * ∑ k ∈ m.splits, m.coeff k * ∏ j, θ j ^ power k j := by
-    simp only [param_rpow hm hθ, prod_mul_distrib, prod_univ_sum, ← prod_term_rpow hθ]
-    congr 1
-    · rw [← prod_mul_distrib, prod_filter]
-      exact prod_congr rfl fun i _ => by split_ifs <;> simp_all
-    · refine sum_congr rfl fun k _ => ?_
-      simp only [coeff, prod_mul_distrib, power, ← prod_pow_eq_pow_sum]
-      rw [prod_comm (t := univ (α := G))]
-  simp only [likelihood, kernel, prod_mul_distrib, hexp, hpow, const, rpow_add (hθ _),
-    rpow_natCast, mul_sum, sum_mul]
-  exact sum_congr rfl fun k _ => by ring
+  have h : ∏ i ∈ m.expanded, m.param i θ ^ m.a i
+      = ∏ i ∈ m.expanded, m.param i θ ^ ⌊m.a i⌋₊ := prod_congr rfl fun i hi => by
+    rw [← rpow_natCast, natCast_floor hm hi]
+  simp only [likelihood_eq_mul hm.slope_nonneg hm.eq_term hθ, h, prod_param_pow, mul_assoc,
+    sum_mul, ← prod_mul_distrib, rpow_add (hθ _), rpow_natCast, mul_left_comm]
 
 omit [DecidableEq G] in
 theorem prod_tilt (θ q r A B : G → ℝ) (n : G → ℕ) (hθ : ∀ j, 0 < θ j) :
@@ -197,10 +212,10 @@ theorem coeff_nonneg (hm : m.Valid) (k : ι → Option G → ℕ) : 0 ≤ m.coef
 the independent priors, is
 $C \sum_k w(k) \prod_j \int \theta^{q_j + A_j + |k|_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$. The
 numbers $q_j$ and $r_j$ are any real numbers. Each prior is $\sigma$-finite and has only positive
-values. The integral on the left is finite, and then so is each integral on the right whose
-coefficient $w(k)$ is not 0. The moment-generating function of a prior can be infinite at
-$r_j - B_j$. An example is the improper density $1/\theta$, for which the integral is finite at
-positive powers of $\theta$. -/
+values. The integral on the left is finite. If no $c_i$ is 0 and no prior is the zero measure, each
+integral on the right whose coefficient $w(k)$ is not 0 is then finite too. The moment-generating
+function of a prior can be infinite at $r_j - B_j$. An example is the improper density $1/\theta$,
+for which the integral is finite at positive powers of $\theta$. -/
 theorem integral_tilt_eq_sum [∀ j, SigmaFinite (μ j)] (hm : m.Valid)
     (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hint : Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
@@ -325,16 +340,11 @@ end
 namespace LinearModel
 
 variable [Fintype ι] [DecidableEq ι] [Fintype G] [DecidableEq G] {m : LinearModel ι G}
-  {μ : G → Measure ℝ} {k : ι → Option G → ℕ} {q r : G → ℝ}
+  {μ : G → Measure ℝ} {θ : G → ℝ} {k : ι → Option G → ℕ} {q r : G → ℝ}
 
 theorem mem_splits : k ∈ m.splits ↔
     ∀ i, ∑ o, k i o = if i ∈ m.expanded then ⌊m.a i⌋₊ else 0 := by
   simp [splits]
-
-omit [Fintype ι] [DecidableEq ι] [Fintype G] [DecidableEq G] in
-theorem natCast_floor (hm : m.Valid) {i : ι} (hi : i ∈ m.expanded) : (⌊m.a i⌋₊ : ℝ) = m.a i := by
-  obtain ⟨n, hn⟩ := hm.whole i hi
-  simp [hn]
 
 theorem power_le_reach (hm : m.Valid) (hk : k ∈ m.splits) (hk0 : m.coeff k ≠ 0) (j : G) :
     (power k j : ℝ) ≤ m.reach j := by
@@ -351,96 +361,157 @@ theorem power_le_reach (hm : m.Valid) (hk : k ∈ m.splits) (hk0 : m.coeff k ≠
   · rw [ite_eq_left hR, ← natCast_floor hm hi]
     exact_mod_cast (h1 i).trans_eq (ite_eq_left hi)
 
-theorem integrable_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
-    (hM : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
-    (hq : ∀ j, 0 ≤ q j + m.order j)
-    (hmom : ∀ j, Integrable
-      (fun x => x ^ (q j + m.order j + m.reach j) * exp ((r j - m.rate j) * x)) (μ j)) :
-    Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
-      (Measure.pi μ) := by
-  have := fun j => sigmaFinite_of_integrable_exp (hM j)
-  have hterm (k) (hk : k ∈ m.splits) : Integrable (fun θ : G → ℝ => m.coeff k
-      * ∏ j, θ j ^ (q j + m.order j + power k j) * exp ((r j - m.rate j) * θ j))
-      (Measure.pi μ) := by
-    obtain h0 | h0 := eq_or_ne (m.coeff k) 0
-    · simp only [h0, zero_mul]
-      exact integrable_zero _ _ _
-    refine (Integrable.fintype_prod (f := fun j x => x ^ (q j + m.order j + power k j)
-      * exp ((r j - m.rate j) * x)) fun j => ?_).const_mul _
-    exact integrable_rpow_of_le (hpos j) (hM j) (hmom j) (add_nonneg (hq j) (Nat.cast_nonneg _))
-      (by gcongr; exact power_le_reach hm hk h0 j)
-  have hsum := (integrable_finsetSum _ hterm).const_mul m.const
-  exact hsum.congr ((ae_pos hpos).mono fun θ hθ => (tilt_likelihood_eq hm q r hθ).symm)
-
 omit [Fintype G] [DecidableEq G] in
-theorem const_pos (hm : m.Valid) (hc : ∀ i, 0 < m.c i) : 0 < m.const :=
+theorem const_pos (hc : ∀ i, 0 < m.c i) (h0 : ∀ i o, 0 ≤ m.slope i o)
+    (hterm : ∀ i ∉ m.expanded, m.slope i (m.term i) ≠ 0) : 0 < m.const :=
   mul_pos (prod_pos fun i _ => mul_pos (hc i) (exp_pos _)) (prod_pos fun i hi =>
-    rpow_pos_of_pos ((hm.slope_nonneg _ _).lt_of_ne' (hm.term_ne_zero i (mem_filter.1 hi).2)) _)
+    rpow_pos_of_pos ((h0 _ _).lt_of_ne' (hterm i (mem_filter.1 hi).2)) _)
 
-theorem exists_split (hm : m.Valid) (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ 0) (j : G) :
-    ∃ k ∈ m.splits, 0 < m.coeff k ∧ (power k j : ℝ) = m.reach j := by
-  have h (i) : ∃ o, (i ∈ m.expanded → m.slope i o ≠ 0) ∧
-      (i ∈ m.expanded → (o = some j ↔ m.R i j ≠ 0)) := by
-    by_cases hi : i ∈ m.expanded
-    · by_cases hR : m.R i j = 0
-      · obtain ⟨o, ho⟩ := hterm i hi
-        exact ⟨o, fun _ => ho, fun _ => by simpa [hR] using fun h => ho (by simp [h, slope, hR])⟩
-      · exact ⟨some j, fun _ => hR, fun _ => by simp [hR]⟩
-    · exact ⟨none, by simp [hi], by simp [hi]⟩
+omit [Fintype ι] [DecidableEq ι] [DecidableEq G] in
+theorem slope_mul_le_param (h0 : ∀ i o, 0 ≤ m.slope i o) (hθ : ∀ j, 0 < θ j) (i : ι)
+    (o : Option G) : m.slope i o * o.elim 1 θ ≤ m.param i θ := by
+  rw [param_eq]
+  exact single_le_sum (f := fun o => m.slope i o * o.elim 1 θ)
+    (fun o _ => mul_nonneg (h0 i o) (elim_pos hθ o).le) (Finset.mem_univ o)
+
+omit [Fintype ι] [DecidableEq ι] [DecidableEq G] in
+theorem param_nonneg (h0 : ∀ i o, 0 ≤ m.slope i o) (hθ : ∀ j, 0 < θ j) (i : ι) :
+    0 ≤ m.param i θ :=
+  (mul_nonneg (h0 i none) zero_le_one).trans (slope_mul_le_param h0 hθ i none)
+
+omit [Fintype ι] [DecidableEq ι] [DecidableEq G] in
+theorem param_le (h0 : ∀ i o, 0 ≤ m.slope i o) (i : ι) (θ : G → ℝ) :
+    m.param i θ ≤ (∑ o, m.slope i o) * ∏ j with m.R i j ≠ 0, max 1 (θ j) := by
+  rw [param_eq, sum_mul]
+  refine sum_le_sum fun o _ => ?_
+  obtain h | h := eq_or_ne (m.slope i o) 0
+  · simp [h]
+  refine mul_le_mul_of_nonneg_left ?_ (h0 i o)
+  cases o with
+  | none => exact one_le_prod₀ fun j _ => le_max_left _ _
+  | some j =>
+    refine (le_max_right 1 (θ j)).trans ?_
+    simpa using prod_le_prod_of_subset_of_one_le₀ (f := fun j => max 1 (θ j)) (s := {j})
+      (t := {j | m.R i j ≠ 0}) (by simpa [slope] using h) (fun _ _ => by positivity)
+      fun _ _ _ => le_max_left _ _
+
+omit [Fintype ι] [DecidableEq ι] [DecidableEq G] in
+theorem exists_prod_param_le (h0 : ∀ i o, 0 ≤ m.slope i o) (ha : ∀ i ∈ m.expanded, 0 ≤ m.a i) :
+    ∃ C, ∀ θ : G → ℝ, (∀ j, 0 < θ j) →
+      ∏ i ∈ m.expanded, m.param i θ ^ m.a i ≤ C * ∏ j, (1 + θ j ^ m.reach j) := by
+  have hS (i) : 0 ≤ ∑ o, m.slope i o := sum_nonneg fun o _ => h0 i o
+  refine ⟨∏ i ∈ m.expanded, (∑ o, m.slope i o) ^ m.a i, fun θ hθ => ?_⟩
+  have h1 (j) : 0 < max 1 (θ j) := by positivity
+  calc ∏ i ∈ m.expanded, m.param i θ ^ m.a i
+      ≤ ∏ i ∈ m.expanded, ((∑ o, m.slope i o) ^ m.a i
+          * ∏ j with m.R i j ≠ 0, max 1 (θ j) ^ m.a i) :=
+        prod_le_prod₀ (fun i _ => rpow_nonneg (param_nonneg h0 hθ i) _) fun i hi =>
+          (rpow_le_rpow (param_nonneg h0 hθ i) (param_le h0 i θ) (ha i hi)).trans_eq <| by
+            rw [mul_rpow (hS i) (prod_nonneg fun j _ => (h1 j).le),
+              finsetProd_rpow _ _ fun j _ => (h1 j).le]
+    _ = (∏ i ∈ m.expanded, (∑ o, m.slope i o) ^ m.a i) * ∏ j, max 1 (θ j) ^ m.reach j := by
+        simp only [prod_mul_distrib, reach, rpow_sum_of_pos (h1 _), prod_filter]
+        rw [prod_comm]
+    _ ≤ _ := by
+        gcongr with j _
+        · exact prod_nonneg fun i _ => rpow_nonneg (hS i) _
+        · obtain h | h := le_total (θ j) 1
+          · simpa [max_eq_left h] using (rpow_pos_of_pos (hθ j) _).le
+          · simp [max_eq_right h]
+
+omit [Fintype ι] [DecidableEq ι] [DecidableEq G] in
+theorem exists_le_prod_param (h0 : ∀ i o, 0 ≤ m.slope i o) (ha : ∀ i ∈ m.expanded, 0 ≤ m.a i)
+    (hterm : ∀ i, ∃ o, m.slope i o ≠ 0) (j : G) :
+    ∃ C, 0 < C ∧ ∃ e : G → ℝ, e j = m.reach j ∧ ∀ θ : G → ℝ, (∀ j, 0 < θ j) →
+      C * ∏ l, θ l ^ e l ≤ ∏ i ∈ m.expanded, m.param i θ ^ m.a i := by
+  classical
+  have h (i) : ∃ o, m.slope i o ≠ 0 ∧ (o = some j ↔ m.R i j ≠ 0) := by
+    by_cases hR : m.R i j = 0
+    · obtain ⟨o, ho⟩ := hterm i
+      exact ⟨o, ho, by simpa [hR] using fun h => ho (by simp [h, slope, hR])⟩
+    · exact ⟨some j, hR, by simp [hR]⟩
   choose o ho ho' using h
-  refine ⟨fun i => Pi.single (o i) (if i ∈ m.expanded then ⌊m.a i⌋₊ else 0),
-    mem_splits.2 fun i => by simp, prod_pos fun i _ => mul_pos ?_ (prod_pos fun l _ => ?_), ?_⟩
-  · exact_mod_cast Nat.multinomial_pos _ _
-  · by_cases hl : l = o i
-    · subst hl
-      by_cases hi : i ∈ m.expanded
-      · exact pow_pos ((hm.slope_nonneg _ _).lt_of_ne' (ho i hi)) _
-      · simp [hi]
-    · simp [Pi.single_eq_of_ne hl]
-  · simp only [power, reach, Nat.cast_sum, sum_filter]
-    rw [← sum_subset (subset_univ m.expanded) fun i _ hi => by simp [hi]]
-    refine sum_congr rfl fun i hi => ?_
-    simp only [Pi.single_apply, hi, ite_true]
-    split_ifs with h1 h2 h2
-    · exact natCast_floor hm hi
-    · exact absurd ((ho' i hi).1 h1.symm) h2
-    · exact absurd ((ho' i hi).2 h2).symm h1
-    · simp
+  refine ⟨∏ i ∈ m.expanded, m.slope i (o i) ^ m.a i,
+    prod_pos fun i _ => rpow_pos_of_pos ((h0 _ _).lt_of_ne' (ho i)) _,
+    fun l => ∑ i ∈ m.expanded with o i = some l, m.a i, by simp only [ho', reach],
+    fun θ hθ => ?_⟩
+  rw [← prod_elim_rpow hθ, ← prod_mul_distrib]
+  refine prod_le_prod₀ (fun i _ => mul_nonneg (rpow_nonneg (h0 _ _) _)
+    (rpow_nonneg (elim_pos hθ _).le _)) fun i hi => ?_
+  rw [← mul_rpow (h0 _ _) (elim_pos hθ _).le]
+  exact rpow_le_rpow (mul_nonneg (h0 _ _) (elim_pos hθ _).le) (slope_mul_le_param h0 hθ i _)
+    (ha i hi)
+
+theorem integrable_rpow_mul_one_add {ν : Measure ℝ} {u a t : ℝ} (hpos : ∀ᵐ x ∂ν, 0 < x)
+    (hint : Integrable (fun x => exp (t * x)) ν) (hu : 0 ≤ u) (ha : 0 ≤ a)
+    (hmom : Integrable (fun x => x ^ (u + a) * exp (t * x)) ν) :
+    Integrable (fun x => x ^ u * exp (t * x) * (1 + x ^ a)) ν := by
+  refine ((integrable_rpow_of_le hpos hint hmom hu (by linarith)).add hmom).congr
+    (hpos.mono fun x hx => ?_)
+  simp only [Pi.add_apply, rpow_add hx]
+  ring
 
 /-- When the integral in `integral_tilt` is finite. Let $E_j$ be the sum of the orders $a_i$ of the
 observations in `expanded` with $R_{ij} \ne 0$. Then
 $\int \prod_j \theta_j^{q_j} e^{r_j \theta_j} \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\,
 \mu(d\theta)$ is finite exactly when
 $\int \theta^{q_j + A_j + E_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$ is finite for every $j$.
-The evidence is the case $q = r = 0$. Each $c_i$ is positive, no $\beta_i$ is identically 0, and no
-prior is the zero measure. Each prior has only positive values, its moment-generating function is
-finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a prior always holds if its
-moment-generating function is finite at some point above $r_j - B_j$. -/
-theorem integrable_tilt_iff (hm : m.Valid) (hc : ∀ i, 0 < m.c i)
-    (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ 0) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
+The evidence is the case $q = r = 0$. The orders of the observations in `expanded` are any real
+numbers $a_i \ge 0$, so the result also covers orders that are not whole, for which
+`integral_tilt` has no formula. Each other observation has at most one term that is not 0. The
+offsets and the entries of the design matrix are not negative, and no $\beta_i$ is identically 0.
+Each $c_i$ is positive. Each prior has only positive values and is not the zero measure, its
+moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a
+prior always holds if its moment-generating function is finite at some point above $r_j - B_j$. -/
+theorem integrable_tilt_iff (hc : ∀ i, 0 < m.c i) (h0 : ∀ i o, 0 ≤ m.slope i o)
+    (ha : ∀ i ∈ m.expanded, 0 ≤ m.a i)
+    (hone : ∀ i ∉ m.expanded, ∀ o, m.slope i o ≠ 0 → o = m.term i)
+    (hterm : ∀ i, ∃ o, m.slope i o ≠ 0) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hμ : ∀ j, μ j ≠ 0) (hM : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
     (hq : ∀ j, 0 ≤ q j + m.order j) :
     Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ) (Measure.pi μ)
       ↔ ∀ j, Integrable
         (fun x => x ^ (q j + m.order j + m.reach j) * exp ((r j - m.rate j) * x)) (μ j) := by
-  refine ⟨fun hint j => ?_, integrable_tilt hm hpos hM hq⟩
   have := fun j => sigmaFinite_of_integrable_exp (hM j)
-  obtain ⟨k, hk, hk0, hkj⟩ := exists_split hm hterm j
-  rw [← hkj]
-  refine integrable_of_integrable_prod (f := fun j x => x ^ (q j + m.order j + power k j)
-    * exp ((r j - m.rate j) * x)) hμ (fun l => (hpos l).mono fun x hx => by positivity) ?_ j
-  have hC := const_pos hm hc
-  refine (hint.const_mul (m.const * m.coeff k)⁻¹).mono' (by fun_prop) ?_
-  filter_upwards [ae_pos hpos] with θ hθ
-  have h0 (k : ι → Option G → ℕ) :
-      0 ≤ ∏ j, θ j ^ (q j + m.order j + power k j) * exp ((r j - m.rate j) * θ j) :=
+  have hC := const_pos hc h0 fun i hi => by
+    obtain ⟨o, ho⟩ := hterm i
+    exact hone i hi o ho ▸ ho
+  have hae := (ae_pos hpos).mono fun θ hθ => show
+      (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ
+        = m.const * ((∏ j, θ j ^ (q j + m.order j) * exp ((r j - m.rate j) * θ j))
+          * ∏ i ∈ m.expanded, m.param i θ ^ m.a i) by
+    have h := prod_tilt θ q r m.order m.rate 0 hθ
+    simp only [Pi.zero_apply, Nat.cast_zero, add_zero] at h
+    rw [likelihood_eq_mul h0 hone hθ, ← h]
+    ring
+  rw [integrable_congr hae, integrable_const_mul_iff hC.ne'.isUnit]
+  have hP {θ : G → ℝ} (hθ : ∀ j, 0 < θ j) :
+      0 ≤ ∏ j, θ j ^ (q j + m.order j) * exp ((r j - m.rate j) * θ j) :=
     prod_nonneg fun j _ => by have := hθ j; positivity
-  rw [norm_of_nonneg (h0 k), le_inv_mul_iff₀ (by positivity), tilt_likelihood_eq hm q r hθ,
-    mul_assoc]
-  gcongr
-  exact single_le_sum (f := fun k => m.coeff k
-    * ∏ j, θ j ^ (q j + m.order j + power k j) * exp ((r j - m.rate j) * θ j))
-    (fun k _ => mul_nonneg (coeff_nonneg hm k) (h0 k)) hk
+  refine ⟨fun hint j => ?_, fun hmom => ?_⟩
+  · obtain ⟨C, hC, e, he, hle⟩ := exists_le_prod_param h0 ha hterm j
+    rw [← he]
+    refine integrable_of_integrable_prod (f := fun j x => x ^ (q j + m.order j + e j)
+      * exp ((r j - m.rate j) * x)) hμ (fun l => (hpos l).mono fun x hx => by positivity) ?_ j
+    refine (hint.const_mul C⁻¹).mono' (by fun_prop) ?_
+    filter_upwards [ae_pos hpos] with θ hθ
+    rw [norm_of_nonneg (prod_nonneg fun j _ => by have := hθ j; positivity),
+      le_inv_mul_iff₀ hC]
+    calc _ = (∏ j, θ j ^ (q j + m.order j) * exp ((r j - m.rate j) * θ j))
+          * (C * ∏ l, θ l ^ e l) := by
+          rw [mul_left_comm, ← prod_mul_distrib]
+          simp only [rpow_add (hθ _) _ (e _), mul_right_comm]
+      _ ≤ _ := mul_le_mul_of_nonneg_left (hle θ hθ) (hP hθ)
+  · obtain ⟨C, hle⟩ := exists_prod_param_le h0 ha
+    have hreach (j) : 0 ≤ m.reach j := sum_nonneg fun i hi => ha i (mem_filter.1 hi).1
+    refine ((Integrable.fintype_prod fun j => integrable_rpow_mul_one_add (hpos j) (hM j) (hq j)
+      (hreach j) (hmom j)).const_mul C).mono' (by unfold param; fun_prop) ?_
+    filter_upwards [ae_pos hpos] with θ hθ
+    have hQ : 0 ≤ ∏ i ∈ m.expanded, m.param i θ ^ m.a i :=
+      prod_nonneg fun i _ => rpow_nonneg (param_nonneg h0 hθ i) _
+    rw [norm_of_nonneg (mul_nonneg (hP hθ) hQ)]
+    exact (mul_le_mul_of_nonneg_left (hle θ hθ) (hP hθ)).trans_eq (by
+      rw [mul_left_comm, ← prod_mul_distrib])
 
 /-! ### Equal powers collected -/
 
@@ -452,16 +523,9 @@ noncomputable def poly (m : LinearModel ι G) : MvPolynomial G ℝ :=
 theorem poly_eq : m.poly = ∑ k ∈ m.splits,
     .monomial (Finsupp.equivFunOnFinite.symm (power k)) (m.coeff k) := by
   refine MvPolynomial.funext fun θ => ?_
-  have h : MvPolynomial.eval θ m.poly
-      = ∏ i, m.param i θ ^ (if i ∈ m.expanded then ⌊m.a i⌋₊ else 0) := by
-    rw [← prod_subset (subset_univ m.expanded) fun i _ hi => by simp [hi], poly, map_prod]
-    exact prod_congr rfl fun i hi => by simp [hi, param]
-  rw [h, map_sum]
-  simp only [param_pow, prod_univ_sum, MvPolynomial.eval_monomial]
-  refine sum_congr rfl fun k _ => ?_
-  simp only [coeff, prod_mul_distrib, Finsupp.prod_fintype _ _ fun _ => pow_zero _,
-    Finsupp.equivFunOnFinite_symm_apply_apply, power, ← prod_pow_eq_pow_sum]
-  rw [prod_comm (t := univ (α := G))]
+  have h : MvPolynomial.eval θ m.poly = ∏ i ∈ m.expanded, m.param i θ ^ ⌊m.a i⌋₊ := by
+    simp [poly, param, map_prod]
+  simp [h, prod_param_pow, MvPolynomial.eval_monomial, Finsupp.prod_fintype]
 
 /-- The coefficient of $\prod_j X_j^{p_j}$ in the product
 $\prod_i \big(d_i + \sum_j R_{ij}\, X_j\big)^{a_i}$ over the observations in `expanded`. It is the

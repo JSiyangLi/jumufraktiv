@@ -134,8 +134,10 @@ theorem caputoDeriv_priorMgf_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 
 
 /-- A predictive density has the total 1. Let $f(y \mid \theta) \ge 0$ be a density in $y$ with
 respect to a measure $\nu$, for almost every $\theta$ under a probability distribution $P$. Then
-$\int\!\int f(y \mid \theta)\, P(d\theta)\, \nu(dy) = 1$. For counts $\nu$ counts points and the
-integral over $y$ is a sum. The parameter can be a vector. -/
+$\int\!\int f(y \mid \theta)\, P(d\theta)\, \nu(dy) = 1$. The function $f$ is measurable in $y$ and
+$\theta$ together, and $\nu$ is s-finite, which means that it is a countable sum of finite measures.
+For counts $\nu$ counts points and the integral over $y$ is a sum. The parameter can be a
+vector. -/
 theorem integral_integral_density {Ω Y : Type*} [MeasurableSpace Ω] [MeasurableSpace Y]
     {ν : Measure Y} [SFinite ν] {P : Measure Ω} [IsProbabilityMeasure P] {f : Y → Ω → ℝ}
     (hf : Measurable (Function.uncurry f))
@@ -156,7 +158,8 @@ with respect to $\nu$, with $c(y) \ge 0$ and $b(y) \ge 0$. Then
 $\int c(y)\, D^{a+a(y)} M(-b-b(y)) / D^a M(-b)\, \nu(dy) = 1$. The prior has only positive values,
 is not the zero measure, and may be improper. The orders $a$ and $a(y)$ are any real numbers, the
 first observations have the constant $c > 0$, $M$ is finite at $-b$, and the first evidence is
-finite. -/
+finite. The functions $c(y)$, $a(y)$ and $b(y)$ are measurable, and $\nu$ is s-finite, which means
+that it is a countable sum of finite measures. -/
 theorem integral_predictive_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) (hc : 0 < c)
     (hint : Integrable (fun θ => exp (-b * θ)) μ) (hevid : Integrable (kernel c a b) μ)
     {Y : Type*} [MeasurableSpace Y] {ν : Measure Y} [SFinite ν] {c' a' b' : Y → ℝ}

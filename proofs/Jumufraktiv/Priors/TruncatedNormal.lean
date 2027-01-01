@@ -5,7 +5,8 @@ import Mathlib.Probability.Distributions.Gaussian.Real
 # The truncated normal prior
 
 The normal distribution with location `μ` and scale `σ`, conditioned on values above a lower limit
-`ℓ ≥ 0`. Its moment-generating function is finite at every real `t`.
+`ℓ`. Its moment-generating function is finite at every real `t`. The package needs `ℓ ≥ 0`, because
+its latent parameter is positive.
 -/
 
 namespace Jumufraktiv
@@ -62,7 +63,7 @@ theorem integral_Ioi_exp_neg_sq (hσ : 0 < σ) (μ ℓ : ℝ) :
   field_simp
 
 /-- The density of the truncated normal prior with location $\mu$, scale $\sigma > 0$ and lower
-limit $\ell \ge 0$ at $\theta > \ell$, $\frac{1}{\sigma \sqrt{2\pi}\, S(\alpha)}\,
+limit $\ell$ at $\theta > \ell$, $\frac{1}{\sigma \sqrt{2\pi}\, S(\alpha)}\,
 \exp\!\Big(-\frac{(\theta - \mu)^2}{2\sigma^2}\Big)$ with $\alpha = (\ell - \mu) / \sigma$. -/
 noncomputable def truncatedNormalPDF (μ σ ℓ θ : ℝ) : ℝ :=
   1 / (σ * √(2 * π) * normalTail ((ℓ - μ) / σ)) * exp (-((θ - μ) ^ 2 / (2 * σ ^ 2)))
@@ -89,6 +90,31 @@ theorem isProbabilityMeasure_truncatedNormalPrior (hσ : 0 < σ) (μ ℓ : ℝ) 
     (fun θ _ => truncatedNormalPDF_nonneg hσ θ) ?_
   have := (normalTail_pos ((ℓ - μ) / σ)).ne'
   simp only [truncatedNormalPDF, integral_const_mul, integral_Ioi_exp_neg_sq hσ]
+  field_simp
+
+/-- The truncated normal prior with location $\mu$, scale $\sigma > 0$ and lower limit $\ell$ is the
+normal distribution with mean $\mu$ and variance $\sigma^2$, conditioned on $\theta > \ell$. -/
+theorem truncatedNormalPrior_eq_cond (hσ : 0 < σ) (μ ℓ : ℝ) :
+    truncatedNormalPrior μ σ ℓ
+      = ProbabilityTheory.cond (gaussianReal μ (σ ^ 2).toNNReal) (Ioi ℓ) := by
+  have hv : (σ ^ 2).toNNReal ≠ 0 := by simpa using hσ.ne'
+  have hpdf (θ : ℝ) : gaussianPDFReal μ (σ ^ 2).toNNReal θ
+      = (σ * √(2 * π))⁻¹ * exp (-((θ - μ) ^ 2 / (2 * σ ^ 2))) := by
+    rw [gaussianPDFReal, coe_toNNReal _ (sq_nonneg σ), sqrt_mul (by positivity), sqrt_sq hσ.le,
+      neg_div, mul_comm σ]
+  have hS := normalTail_pos ((ℓ - μ) / σ)
+  have hmass : gaussianReal μ (σ ^ 2).toNNReal (Ioi ℓ)
+      = ENNReal.ofReal (normalTail ((ℓ - μ) / σ)) := by
+    simp only [gaussianReal_apply_eq_integral _ hv, hpdf, integral_const_mul,
+      integral_Ioi_exp_neg_sq hσ]
+    field_simp
+  rw [truncatedNormalPrior, densityMeasure, ProbabilityTheory.cond, hmass,
+    gaussianReal_of_var_ne_zero _ hv, restrict_withDensity measurableSet_Ioi,
+    ← ENNReal.ofReal_inv_of_pos hS, ← withDensity_smul _ (measurable_gaussianPDF _ _)]
+  congr 1 with θ
+  rw [Pi.smul_apply, smul_eq_mul, gaussianPDF, ← ENNReal.ofReal_mul (by positivity), hpdf,
+    truncatedNormalPDF]
+  congr 1
   field_simp
 
 theorem truncatedNormalPDF_mul_exp (hσ : 0 < σ) (μ ℓ t θ : ℝ) :
