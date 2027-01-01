@@ -245,7 +245,9 @@ def test_an_offset_with_and_without_a_closed_form(
         epsrel=1e-12,
         points=[1.0, 1.9, 5.0] if high > 2 else None,
     )[0]
-    assert model.evidence() == pytest.approx(math.log(value), abs=1e-9)
+    # `evidence` refuses the improper prior. The ratios of the class use this number.
+    found = model.evidence() if prior.is_proper else model._log_evidence
+    assert found == pytest.approx(math.log(value), abs=1e-9)
 
 
 # ==========================================================================

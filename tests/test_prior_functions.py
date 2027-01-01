@@ -287,6 +287,10 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("uniform", {"a": 1.0, "b": 1.0}, "a and b"),
         ("uniform", {"a": -1.0}, "a and b"),
         ("heaviside", {"k": -1.0}, "k"),
+        ("power", {"power": 0.0}, "power"),
+        ("power", {"power": 9e-301}, "power"),
+        ("power", {"power": 1.1e5}, "power"),
+        ("truncated log uniform", {"lower": 0.0}, "lower"),
         ("broken power law", {"gamma1": 0.0}, "gamma1"),
         ("broken power law", {"gamma2": -2.0}, "gamma2"),
         ("broken power law", {"g1": 0.0}, "g1"),
@@ -303,6 +307,9 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("burr xii", {"c": 0.0}, "c"),
         ("burr xii", {"k": -2.5}, "k"),
         ("burr xii", {"scale": 0.0}, "scale"),
+        ("tempered stable", {"alpha": 1.0}, "alpha"),
+        ("tempered stable", {"lam": 0.0}, "lam"),
+        ("tempered stable", {"delta": -2.1}, "delta"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

@@ -1,8 +1,9 @@
 r"""Improper Heaviside prior MGF, CGF, incomplete MGF, and derivatives.
 
 For threshold :math:`k \ge 0`, the improper flat density is
-:math:`p(\theta) = 1` on :math:`\theta \ge k` and zero below. For
-:math:`t < 0`, its MGF and CGF are
+:math:`p(\theta) = 1` on :math:`\theta \ge k` and zero below. In place of an
+MGF and a CGF it has the unnormalised Laplace transform and its logarithm, which
+are finite for :math:`t < 0`:
 
 .. math::
 
@@ -14,20 +15,19 @@ function of order :math:`a + 1`.
 
 The upper-truncated incomplete MGF :math:`\int_k^u e^{tx}\,dx` is finite for
 every :math:`u`, so ``post_cdf``, ``post_quantile``, ``post_interval``, and
-``post_sample`` are available for proper posteriors built with this prior.
+``post_sample`` are available for proper posteriors built with this prior. The
+posterior is proper where :math:`b(y) > 0`. The evidence is refused, because it
+is defined only up to the constant chosen for the density.
 """
-
-import math
 
 import jax.numpy as jnp
 import numpy as np
 import sympy as sp
-from scipy.special import gammaln
 
 from jumufraktiv.logsum import logminus
 from jumufraktiv.MGFdictionary.uniformMGF import uniform_cgf_jax
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
-from jumufraktiv.special import log_upper_gamma_scaled, product_keeps_its_digits
+from jumufraktiv.special import log_power_kernel_derivative
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -310,18 +310,7 @@ def heaviside_log_mgf_derivative(order, t_val, k_val):
     ValueError
         If any order is negative or any ``t_val >= 0``.
     """
-    shape = np.asarray(order, dtype=float) + 1.0
-    t_arr = np.asarray(t_val, dtype=float)
-    if np.any(shape < 1.0):
-        raise ValueError("derivative order must be non-negative")
-    if np.any(t_arr >= 0.0):
-        raise ValueError("t must be negative for Heaviside MGF.")
-    if k_val == 0.0:
-        return (gammaln(shape) - shape * np.log(-t_arr))[()]
-    with np.errstate(over="ignore"):
-        z = -t_arr * k_val
-    out = shape * math.log(k_val) + log_upper_gamma_scaled(shape, z)
-    return np.where(product_keeps_its_digits(t_arr, k_val), out, np.nan)[()]
+    return log_power_kernel_derivative(order, t_val, 1.0, k_val)
 
 
 # ============================================================
@@ -368,14 +357,10 @@ def heaviside_factory(params):
     return make_prior_spec(
         mgf_sym=mgf_sym,
         pdf_sym=pdf_sym,
-        # Improper prior: int_k^inf theta^a dtheta diverges for every a >= 0,
-        # including a = 0. Its MGF exists only for t < 0, so no order is
-        # admissible at t = 0.
-        max_finite_moment=0.0,
-        support=(k_val, float("inf")),
-        # Improper: int_k^inf e^{t x} dx converges only for t < 0, and the
-        # endpoint is not attained.
+        # Without exponential decay the integral over (k, inf) diverges.
+        is_proper=False,
         mgf_finite_below=0.0,
+        support=(k_val, float("inf")),
         mgf=lambda t_val: heaviside_mgf(t_val, k_val),
         cgf=lambda t_val: heaviside_cgf(t_val, k_val),
         mgf_jax=lambda t_val: heaviside_mgf_jax(t_val, k_val),
