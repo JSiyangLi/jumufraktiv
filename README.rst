@@ -186,9 +186,9 @@ another package will serve you better.
    gamma conjugate prior.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
-   the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. These priors are built in, for
-   ``MGFPrior.from_registry(name, params={...})``:
+   the negative half of the real line. An improper prior needs a finite transform
+   :math:`\int e^{t\theta} p(\theta)\, d\theta` there in place of the MGF. These
+   priors are built in, for ``MGFPrior.from_registry(name, params={...})``:
 
    ================================== ===================================== ======================================================================================
    name                               density on :math:`\theta > 0`         ``params``
@@ -198,6 +198,8 @@ another package will serve you better.
    ``"pareto"``                       Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
    ``"uniform"``                      uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
    ``"heaviside"``                    1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
+   ``"power"``                        :math:`\theta^{c-1}`, improper        ``power`` (:math:`c`), with :math:`0 < c \le 10^5`
+   ``"truncated log uniform"``        log-uniform above ``lower``, improper ``lower``, with ``lower`` > 0
    ``"inverse gaussian"``             inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
    ``"broken power law"``             two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
    ``"lognormal"``                    lognormal                             ``mu`` (mean of :math:`\log\theta`, any real number), ``sigma`` (its standard deviation)
@@ -226,9 +228,13 @@ another package will serve you better.
    ``"beta prime"``, ``"generalized inverse gaussian"`` and ``"truncated normal"``.
    The default method serves every prior.
 
-   A missing, unknown or out-of-range parameter raises a ``ValueError``. The
-   evidence under the improper ``"heaviside"`` prior is defined only up to the
-   constant chosen for its density, which is 1 here.
+   A missing, unknown or out-of-range parameter raises a ``ValueError``.
+
+   The ``"heaviside"``, ``"power"`` and ``"truncated log uniform"`` priors are
+   improper. The evidence would contain the constant chosen for the density, so
+   ``evidence()`` raises an error, and these priors cannot be used in a Bayes
+   factor. The constant cancels in every posterior quantity, and those are available where the posterior is proper, which is
+   where :math:`b(y) > 0` for these three.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method

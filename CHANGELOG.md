@@ -55,6 +55,12 @@ without a deprecation period.
 - **A built-in Burr XII prior, `"burr xii"`**, with shapes `c` and `k` and a `scale`. The package
   integrates its density for every result. The log-logistic distribution is `k = 1`. The docstring
   gives the scale for a mean of one.
+- **`MGFPrior.is_proper`**, which is `False` for the improper priors and which a prior built by
+  hand or a registry module can set to `False`. `MGFPrior.unnormalized_laplace_transform(t)` gives
+  the integral that takes the place of the MGF of an improper prior.
+- **Two improper reference priors.** `"power"` has density `theta**(power - 1)` on `theta > 0`, and
+  `"truncated log uniform"` has density `1 / theta` above `lower`. The derivatives of their
+  unnormalised transforms have a closed form at every real order. The evidence is refused.
 - **A built-in prior `"tempered stable"`**, with index `alpha`, tempering rate `lam` and scale
   `delta`. The derivative of its MGF at every real order comes from a contour integral, and its
   density from a table. `alpha = 1/2` is the inverse Gaussian prior.
@@ -214,6 +220,13 @@ without a deprecation period.
 
 ### Changed
 
+- **The evidence of a model with an improper prior is refused.** `MGFDerivative.evidence()`, and
+  `evidence()`, `clusters` and `log_constant` of `MGFLinearModel`, raise a `ValueError` for the
+  `heaviside` prior. They returned a number that depended on the constant chosen for its density.
+  Posterior quantities do not change, and the evidence of later data after `update` is still given.
+  A posterior that is improper is refused by an error that says so. A prior built by hand with
+  `max_finite_moment=0` is refused. An improper one has to set `is_proper=False`, and a proper one
+  with no finite moment of positive order a tiny positive number such as `5e-324`.
 - **`method="auto"` uses a prior's closed form for `D^a M(t)` where the prior declares one**, in place
   of integrating the density. This applies to the `gamma` and `inverse gaussian` priors, to the
   priors with a closed form under "Added", and to posteriors that started from any of them. For

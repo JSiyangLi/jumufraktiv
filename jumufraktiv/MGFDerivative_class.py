@@ -67,9 +67,9 @@ from jumufraktiv.like_stats.Pareto import cPareto, eachPareto, readyPareto
 from jumufraktiv.like_stats.Poisson import cPoisson, eachPoisson, readyPoisson
 from jumufraktiv.like_stats.Rayleigh import cRayleigh, eachRayleigh, readyRayleigh
 from jumufraktiv.like_stats.Weibull import cWeibull, eachWeibull, readyWeibull
-from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
+from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula, refuse_improper
 from jumufraktiv.numeric_expectation import (
-    check_integral_exists,
+    check_posterior_is_proper,
     expectation_is_available,
 )
 from jumufraktiv.posterior_table import PosteriorTable
@@ -561,7 +561,8 @@ class MGFDerivative:
     log : bool
         Whether :meth:`evidence` returns a logarithm.
     log_abs : float or None
-        ``log D^a M(-b)``, or ``None`` when symbolic.
+        ``log D^a M(-b)``, or ``None`` when symbolic. For an improper prior,
+        this and ``value`` contain the arbitrary constant of its density.
     value : float or None
         ``D^a M(-b)``, or ``None`` when symbolic or when ``log`` is ``True``.
     prior : MGFPrior
@@ -573,6 +574,12 @@ class MGFDerivative:
         Whether to simplify symbolic expressions.
     parameter_scale : float or numpy.ndarray
         Validated positive multiple(s) of ``theta`` for each observation.
+
+    Raises
+    ------
+    ValueError
+        If the posterior is improper, which is where ``D^a M(-b)`` is infinite,
+        or if that derivative comes out negative, zero or undefined.
 
     Notes
     -----
@@ -660,12 +667,10 @@ class MGFDerivative:
         self.b = stats["b"]
         self.log_c = stats["log_c"]
 
-        # The posterior is evaluated at t = -b. When b == 0 that is the origin,
-        # where D^a M(0) = E[Theta^a] and the moment must exist. Checked here
-        # rather than only in mgfDerivative because _build_derivative passes
-        # t=None, so the dispatcher never sees the concrete evaluation point.
-        if self.b == 0:
-            check_integral_exists(self.a, 0.0, np.inf, self.prior)
+        # Checked here rather than only in mgfDerivative because
+        # _build_derivative passes t=None, so with free hyperparameters the
+        # dispatcher never sees the evaluation point.
+        check_posterior_is_proper(self.a, -self.b, self.prior)
 
         # ----------------------------------------------------
         # Build derivative representation
@@ -676,6 +681,14 @@ class MGFDerivative:
         # Evaluate derivative at posterior point t=-b
         # ----------------------------------------------------
         self._store_result(self._evaluate_derivative(-self.b))
+
+    def __repr__(self):
+        transform = "" if self.prior.is_proper else ", from an unnormalised transform"
+        return (
+            f"<MGFDerivative: prior {self.prior.name!r}, likelihood "
+            f"{self.likelihood!r}, D^a M(-b) with a = {self.a:g}, b = {self.b:g}"
+            f"{transform}>"
+        )
 
     # ========================================================
     # CORE COMPUTATION
@@ -1073,7 +1086,8 @@ class MGFDerivative:
         -------
         float
             ``exp(log_abs)``, which overflows to ``inf`` or underflows to ``0``
-            for large data. This excludes the likelihood factor ``c(y)``.
+            for large data. This excludes the likelihood factor ``c(y)``. For
+            an improper prior it contains the arbitrary constant of the density.
 
         Raises
         ------
@@ -1161,8 +1175,9 @@ class MGFDerivative:
         Raises
         ------
         ValueError
-            At construction, if the derivative at ``t = -b`` is negative or
-            non-finite.
+            If the prior is improper. Its density has an arbitrary constant
+            factor, which the evidence would contain. A posterior is proper, so
+            the evidence after :meth:`update` is available for every prior.
 
         Notes
         -----
@@ -1189,6 +1204,7 @@ class MGFDerivative:
         >>> print(f"{plain.evidence():.6e}")
         2.250514e-03
         """
+        refuse_improper(self.prior, "the evidence")
 
         if self._is_symbolic:
             # `sp.exp(self.log_c)`, not `self.c_func()`.

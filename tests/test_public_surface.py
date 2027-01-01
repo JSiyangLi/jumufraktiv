@@ -11,7 +11,7 @@ import mpmath as mp
 import numpy as np
 import pytest
 import sympy as sp
-from canonical import PRIOR_PARAMS, gamma_expressions
+from canonical import PRIOR_PARAMS, gamma_expressions, log_evidence
 from likelihood_reference import KNOWN, PRIORS, log_marginal
 from scipy.stats import gamma
 from sympy.functions.special.error_functions import expint
@@ -62,13 +62,12 @@ def test_posterior_predictive_works_for_every_likelihood(prior_name, name):
     """
     prior = MGFPrior.from_registry(prior_name, params=PRIORS[prior_name]["params"])
     post = _posterior(prior, name)
-    log_evidence = log_marginal(prior_name, name, _data(name))
+    log_mass = log_marginal(prior_name, name, _data(name))
     expected = [
-        log_marginal(prior_name, name, [*_data(name), y]) - log_evidence
-        for y in _new(name)
+        log_marginal(prior_name, name, [*_data(name), y]) - log_mass for y in _new(name)
     ]
 
-    assert float(post.evidence()) == pytest.approx(log_evidence, abs=1e-10)
+    assert log_evidence(post) == pytest.approx(log_mass, abs=1e-10)
     assert post.post_predictive(_new(name)) == pytest.approx(expected, abs=1e-10)
 
 

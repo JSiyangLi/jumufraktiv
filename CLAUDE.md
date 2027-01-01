@@ -92,8 +92,9 @@ zero for continuous data and is ordinary once data is rounded.
 Admissibility at `t = 0` is a joint property of the order `a` and the prior. The same
 `b = 0` is fine against a Gamma prior at every order and fatal against `pareto(α=2)` at
 order 2. `like_stats` modules cannot see the prior, so they cannot decide it. The check is
-`check_integral_exists` in `numeric_expectation.py`, which the dispatcher and the
-constructor call.
+`check_integral_exists` in `numeric_expectation.py`, which the dispatcher calls. The
+constructors call it through `check_posterior_is_proper`, whose error says that the posterior
+is improper.
 
 The operator reads `M` only on `(−∞, t]`. It never needs `M` to the right of the evaluation
 point, so it works for priors whose MGF exists only for `t ≤ 0`, Pareto and lognormal among
@@ -237,7 +238,8 @@ fractional one.
 - `symbolic` at a fractional order returns a closed form for the gamma and gamma mixture
   priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
-  integral at real order. It raises `NotImplementedError`.
+  integral at real order, or the truncated log-uniform prior, which supplies no JAX form. It
+  raises `NotImplementedError`.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
   which. An unknown option raises `TypeError`. An option that the chosen route does not read
   gives a `UserWarning`.
@@ -360,7 +362,8 @@ The lognormal, Weibull and Burr XII priors supply the density alone, numeric and
 The beta-prime and generalized inverse Gaussian priors add `log_mgf_derivative`. The
 truncated normal prior adds the numeric CGF. None of the six has a form to differentiate:
 SymPy writes the truncated normal's MGF with `erfc`, whose derivatives cancel, and `scipy`
-can then return a wrong number without an error.
+can then return a wrong number without an error. The power and truncated log-uniform priors
+supply no form of the incomplete MGF.
 
 The tempered stable prior has every form of the MGF except the incomplete one. It has no
 symbolic density. Its numeric density is a table of Chebyshev coefficients, computed once
@@ -388,7 +391,9 @@ cannot work out. Without them some results are refused and some can be wrong.
 | inverse gaussian | ∞ | `lam / (2 mu²)` | (0, ∞) | |
 | pareto | `alpha` | 0 | (`xi`, ∞) | |
 | uniform | ∞ | ∞ | (`a`, `b`) | |
-| heaviside | 0 | 0 | (`k`, ∞) | |
+| heaviside (improper) | 0 | 0 | (`k`, ∞) | |
+| power (improper) | 0 | 0 | (0, ∞) | |
+| truncated log uniform (improper) | 0 | 0 | (`lower`, ∞) | |
 | broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
 | lognormal | ∞ | 0 | (0, ∞) | |
 | weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
@@ -413,6 +418,24 @@ result.
   at every quadrature node, and building an `rv_frozen` takes longer than evaluating it.
 - Add the prior to the README's table and its reference data to `tests/prior_references/`,
   from which the suite takes its prior cases.
+
+**An improper prior** declares `is_proper=False`. Its density has an infinite integral, so
+its constant factor is arbitrary. `mgf`, `cgf` and the other forms hold the unnormalised
+Laplace transform `∫ e^{tθ} p(θ) dθ`, because the backends read them and the constant cancels
+in posterior quantities. `unnormalized_laplace_transform` is the public name of that transform,
+and it refuses a proper prior.
+
+- `MGFPrior` sets `max_finite_moment` to 0 and `mgf_finite_below` to at most 0. A transform
+  that is finite at some `t < 0` leaves the infinite mass in the upper tail, so no moment
+  exists. A module declares `mgf_finite_below` and leaves out `max_finite_moment`.
+- The three in the registry are one kernel, a power of `θ` above a lower limit, and share the
+  closed form `special.log_power_kernel_derivative`.
+- `refuse_improper` guards the evidence: `evidence()` of both classes, and `clusters` and
+  `log_constant` of `MGFLinearModel`. There is no way to opt in. `log_abs`, `value` and
+  `value_numeric` stay readable. They are documented as the derivative `D^a M(-b)`, and hold
+  the constant of the density. Posterior quantities are ratios of them or of `_log_evidence`.
+- A posterior is proper, so a `_PosteriorPrior` is a proper prior and the evidence after an
+  update is available.
 
 **A posterior used as a prior** is a `_PosteriorPrior`. After any number of updates it holds
 the first prior and three numbers (total order, total rate, log normaliser), because the
@@ -603,7 +626,8 @@ not a substitute.
 `log(−expm1(−d))` and `log1p(−exp(−d))` at `d = log 2` (Mächler 2012). Where the difference
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
-priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
+priors, and for the derivatives of the uniform prior at `t ≤ 0` and of the heaviside and
+truncated log-uniform priors.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that

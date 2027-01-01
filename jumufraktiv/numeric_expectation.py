@@ -1438,7 +1438,8 @@ def check_integral_exists(order, t, u, prior):
         The request, broadcast against each other, with ``u = inf`` where it is
         not truncated.
     prior : MGFPrior
-        Consulted for ``mgf_finite_below`` and ``max_finite_moment``.
+        Consulted for ``is_proper``, ``mgf_finite_below`` and
+        ``max_finite_moment``.
 
     Raises
     ------
@@ -1468,6 +1469,19 @@ def check_integral_exists(order, t, u, prior):
     limit = float(getattr(prior, "max_finite_moment", np.inf))
     name = getattr(prior, "name", "this prior")
 
+    if not getattr(prior, "is_proper", True):
+        diverges = untruncated & (t >= bound)
+        if np.any(diverges):
+            point = t[diverges][0] + 0.0
+            # The integral can be finite at the end of a domain below zero.
+            state = "not available" if point == bound != 0.0 else "infinite"
+            raise ValueError(
+                f"The derivative of order {order[diverges][0]:g} at t = "
+                f"{point:.6g} is {state} for prior '{name}': the prior is "
+                "improper, so it has no moments, and its unnormalised Laplace "
+                f"transform is taken to be finite only for t < {bound:g}."
+            )
+
     # The bound itself diverges except at the origin, where `E[Theta^a]` may
     # exist and `max_finite_moment` decides.
     beyond = untruncated & ((t > bound) if bound == 0.0 else (t >= bound))
@@ -1487,6 +1501,38 @@ def check_integral_exists(order, t, u, prior):
             f"subtracts (for example y == mean, y == 0, or y == scale). Away from "
             f"t = 0 no moment condition applies."
         )
+
+
+def check_posterior_is_proper(order, t, prior, posterior="The posterior"):
+    """Refuse a posterior whose density has an infinite integral.
+
+    The posterior is ``theta^order e^{t theta}`` times the prior density, over the
+    derivative ``D^order M(t)``. It is proper where that derivative is finite.
+
+    Parameters
+    ----------
+    order, t : float
+        The total order of the likelihood, and minus its rate ``b``.
+    prior : MGFPrior
+        As in :func:`check_integral_exists`.
+    posterior : str, optional
+        The subject of the error message.
+
+    Raises
+    ------
+    ValueError
+        If ``D^order M(t)`` is infinite, or if ``t`` is the end of the domain of
+        ``M`` and is not 0.
+    """
+    if t < min(prior.mgf_finite_below, 0.0):
+        return  # Inside the domain, where a derivative of every order is finite.
+    try:
+        check_integral_exists(order, t, np.inf, prior)
+    except ValueError as exc:
+        state = "not available" if t == prior.mgf_finite_below != 0.0 else "improper"
+        raise ValueError(
+            f"{posterior} is {state} at a = {order:g}, b = {0.0 - t:g}. {exc}"
+        ) from exc
 
 
 def _stated_log_mgf(cgf, points):
@@ -1666,7 +1712,8 @@ def expectationDeriv(
     each piece of the prior's support. The result is accumulated relative to
     that peak, which is what keeps large orders usable: at order 100 the
     integrand spans hundreds of orders of magnitude. The sign is always ``+1``
-    because the integrand is positive.
+    because the integrand is positive. For an improper prior the value contains
+    the arbitrary constant of its density.
 
     A prior that declares no ``support`` is scanned from 1e-290 to 1e290, in
     steps of 0.25 in ``log(theta)`` where ``theta`` is within 1e-20 to 1e20, and

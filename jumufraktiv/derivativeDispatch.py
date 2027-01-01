@@ -1644,6 +1644,9 @@ def mgfDerivative(
     prior at high order). ``method='auto'`` uses the prior's closed form or
     integrates the density, and neither cancels.
 
+    For an improper prior the value contains the arbitrary constant of its
+    density.
+
     Examples
     --------
     >>> # Integer derivative (2nd order) at t = -1.0 using symbolic method

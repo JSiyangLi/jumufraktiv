@@ -9,7 +9,7 @@ the package.
 import mpmath as mp
 import numpy as np
 import pytest
-from canonical import PRIOR_PARAMS
+from canonical import PRIOR_PARAMS, log_evidence
 from prior_references import PRIOR_REFERENCES
 from scipy.stats import nbinom
 
@@ -87,7 +87,7 @@ def test_joint_predictive_equals_the_evidence_of_the_update(name, first, second)
     prior = MGFPrior.from_registry(name, PRIORS[name][0])
     posterior = MGFDerivative(prior, first, "poisson", scale=1.3)
     batch = MGFDerivative(prior, first + second, "poisson", scale=1.3)
-    expected = batch.evidence() - posterior.evidence()
+    expected = log_evidence(batch) - log_evidence(posterior)
 
     joint = posterior.post_predictive(second, individual=False)
 
