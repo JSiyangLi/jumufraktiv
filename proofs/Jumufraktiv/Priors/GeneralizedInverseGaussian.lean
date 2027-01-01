@@ -419,9 +419,7 @@ $t \le \lambda / (2\mu^2)$. This includes the last point where $M$ is finite. -/
 theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) (ht : t ≤ l / (2 * μ ^ 2)) :
     priorMgf (inverseGaussianPrior μ l) t
       = exp (l / μ * (1 - √(1 - 2 * μ ^ 2 * t / l))) := by
-  have h0 := caputoDeriv_natCast 0 (priorMgf (inverseGaussianPrior μ l)) t
-  rw [iteratedDerivWithin_zero, Nat.cast_zero] at h0
-  rw [← h0]
+  rw [← caputoDeriv_zero (priorMgf _)]
   obtain ht | rfl := ht.lt_or_eq
   · have hz : 0 < l * √(1 - 2 * μ ^ 2 * t / l) / μ := by
       have := (one_sub_eq_of_lt hμ hl ht).1
@@ -432,8 +430,8 @@ theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) (ht : t ≤ l 
       inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior_edge hl (by positivity) le_rfl
       (by norm_num), gig_constant_neg_one_half hμ hl,
       show 1 - 2 * μ ^ 2 * (l / μ ^ 2 / 2) / l = 0 by field_simp; ring, sqrt_zero, sub_zero,
-      sub_zero, mul_one, add_zero, neg_neg, Gamma_one_half_eq, rpow_neg (by positivity), ← sqrt_eq_rpow,
-      mul_right_comm]
+      sub_zero, mul_one, add_zero, neg_neg, Gamma_one_half_eq, rpow_neg (by positivity),
+      ← sqrt_eq_rpow, mul_right_comm]
     convert one_mul _
     rw [← sqrt_inv, ← sqrt_mul (by positivity), ← sqrt_mul (by positivity), sqrt_eq_one]
     field_simp

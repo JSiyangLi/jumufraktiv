@@ -318,10 +318,8 @@ theorem caputoDeriv_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) (ha : 0 ≤ a) :
 /-- The Laplace transform of the heaviside prior is $M(t) = -e^{kt} / t$ at every $t < 0$. -/
 theorem priorMgf_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) :
     priorMgf (heavisidePrior k) t = -exp (k * t) / t := by
-  have h := caputoDeriv_natCast 0 (priorMgf (heavisidePrior k)) t
-  rw [iteratedDerivWithin_zero, Nat.cast_zero, caputoDeriv_heavisidePrior hk ht le_rfl, zero_add,
-    upperGamma_one, rpow_neg_one] at h
-  rw [← h]
+  rw [← caputoDeriv_zero (priorMgf _), caputoDeriv_heavisidePrior hk ht le_rfl, zero_add,
+    upperGamma_one, rpow_neg_one]
   ring_nf
 
 /-- The derivative of real order $a \ge 0$ of the Laplace transform of the power prior with exponent
