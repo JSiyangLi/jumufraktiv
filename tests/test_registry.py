@@ -65,6 +65,7 @@ class TestRegistry:
             "inverse gaussian",
             "lognormal",
             "pareto",
+            "tempered stable",
             "truncated normal",
             "uniform",
             "weibull",

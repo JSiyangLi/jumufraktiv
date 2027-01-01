@@ -55,6 +55,9 @@ without a deprecation period.
 - **A built-in Burr XII prior, `"burr xii"`**, with shapes `c` and `k` and a `scale`. The package
   integrates its density for every result. The log-logistic distribution is `k = 1`. The docstring
   gives the scale for a mean of one.
+- **A built-in prior `"tempered stable"`**, with index `alpha`, tempering rate `lam` and scale
+  `delta`. The derivative of its MGF at every real order comes from a contour integral, and its
+  density from a table. `alpha = 1/2` is the inverse Gaussian prior.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.

@@ -303,6 +303,9 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("burr xii", {"c": 0.0}, "c"),
         ("burr xii", {"k": -2.5}, "k"),
         ("burr xii", {"scale": 0.0}, "scale"),
+        ("tempered stable", {"alpha": 1.0}, "alpha"),
+        ("tempered stable", {"lam": 0.0}, "lam"),
+        ("tempered stable", {"delta": -2.1}, "delta"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

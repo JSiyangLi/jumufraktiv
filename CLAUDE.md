@@ -261,6 +261,8 @@ each kind of order, or `None`.
   infinity. `analytic` refuses there, and `expectation` never calls a closed form.
 - That of the beta-prime prior is a trapezoidal rule with a fixed number of nodes, which gives
   `nan` where the sums over every third node disagree with it.
+- That of the tempered stable prior is a contour integral by the trapezoidal rule, at whole
+  orders too. It gives `nan` where the rule with twice the step disagrees with it.
 - For a hand-built prior, the density is compared with the MGF at `t = 0` before the first
   use of a closed form, because the other posterior quantities integrate the density.
 
@@ -360,6 +362,10 @@ truncated normal prior adds the numeric CGF. None of the six has a form to diffe
 SymPy writes the truncated normal's MGF with `erfc`, whose derivatives cancel, and `scipy`
 can then return a wrong number without an error.
 
+The tempered stable prior has every form of the MGF except the incomplete one. It has no
+symbolic density. Its numeric density is a table of Chebyshev coefficients, computed once
+for each `alpha`.
+
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
 vouch for the normalisation, the support and the MGF. Those are checked on a prior built by
@@ -390,6 +396,7 @@ cannot work out. Without them some results are refused and some can be wrong.
 | generalized inverse gaussian | ∞ | `psi / 2` | (0, ∞) | |
 | truncated normal | ∞ | ∞ | (`lower`, ∞) | |
 | burr xii | `c * k` | 0 | (0, ∞) | |
+| tempered stable | ∞ | `lam` | (0, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.

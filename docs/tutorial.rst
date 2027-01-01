@@ -253,7 +253,8 @@ their MGF at every order. Every built-in prior has one except ``"burr xii"``,
 ``"lognormal"``, ``"truncated normal"`` and ``"weibull"``, and at a numeric
 evaluation point ``auto`` uses it. The formula of the ``"beta prime"`` prior
 contains Tricomi's function, which is computed by a trapezoidal rule with a fixed
-number of nodes. For a prior without a formula it computes
+number of nodes. That of the ``"tempered stable"`` prior is a contour integral,
+computed in a similar way. For a prior without a formula it computes
 
 .. math::
 

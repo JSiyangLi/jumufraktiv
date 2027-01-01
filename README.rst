@@ -206,6 +206,7 @@ another package will serve you better.
    ``"generalized inverse gaussian"`` generalized inverse Gaussian          ``p`` (any real number), ``chi`` (coefficient of :math:`-1/(2\theta)`), ``psi`` (coefficient of :math:`-\theta/2`)
    ``"truncated normal"``             normal, limited to ``theta > lower``  ``mu`` (any real number) and ``sigma`` of the normal, ``lower`` :math:`\ge 0` (0 if left out)
    ``"burr xii"``                     Burr type XII                         ``c``, ``k`` (shapes), ``scale``. With ``k`` = 1 it is the log-logistic distribution
+   ``"tempered stable"``              positive stable, tempered             ``alpha`` (index, 0.01 to 0.99), ``lam`` (tempering rate), ``delta`` (scale)
    ================================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
@@ -214,6 +215,10 @@ another package will serve you better.
 
    In ``"truncated normal"``, ``mu`` and ``sigma`` are the mean and the standard
    deviation before the restriction.
+
+   The ``"tempered stable"`` prior has the MGF
+   :math:`\exp(-\delta((\lambda - t)^\alpha - \lambda^\alpha))`. Its density has no
+   elementary formula and is computed numerically.
 
    The ``"lognormal"``, ``"weibull"`` and ``"burr xii"`` priors have no elementary
    formula for the MGF, and the package integrates their density for every result.
