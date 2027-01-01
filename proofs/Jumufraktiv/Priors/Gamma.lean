@@ -25,11 +25,10 @@ theorem gammaMeasure_pos : ∀ᵐ θ ∂gammaMeasure α β, 0 < θ := by
 theorem integral_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (f : ℝ → ℝ) :
     ∫ θ, f θ ∂gammaMeasure α β
       = ∫ θ in Ioi 0, β ^ α / Gamma α * θ ^ (α - 1) * exp (-(β * θ)) * f θ := by
-  rw [← integral_Ici_eq_integral_Ioi, ← integral_indicator measurableSet_Ici, gammaMeasure,
-    integral_withDensity_eq_integral_toReal_smul (measurable_gammaPDF α β) (by simp [gammaPDF])]
-  refine integral_congr_ae (.of_forall fun θ => ?_)
-  simp only [gammaPDF, ENNReal.toReal_ofReal (gammaPDFReal_nonneg hα hβ θ)]
-  simp only [gammaPDFReal, indicator, mem_Ici, smul_eq_mul, ite_mul, zero_mul]
+  rw [← integral_Ici_eq_integral_Ioi, ← integral_indicator measurableSet_Ici]
+  refine (integral_withDensity_ofReal (measurable_gammaPDFReal α β).aemeasurable
+    (.of_forall (gammaPDFReal_nonneg hα hβ)) f).trans (integral_congr_ae (.of_forall fun θ => ?_))
+  simp only [gammaPDFReal, indicator, mem_Ici, ite_mul, zero_mul]
 
 theorem integral_rpow_mul_exp_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a : ℝ} (ha : 0 < α + a)
     (ht : t < β) :
@@ -127,7 +126,7 @@ theorem posterior_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a b c : ℝ} (hc :
     simp only [kernel, mul_assoc, integral_const_mul,
       integral_rpow_mul_exp_gammaMeasure hα hβ ha (neg_lt_iff_pos_add.2 hb), sub_neg_eq_add]
   rw [posterior, hN, gammaMeasure, gammaMeasure,
-    ← withDensity_mul _ (measurable_gammaPDF α β) (by unfold kernel; fun_prop)]
+    ← withDensity_mul _ (measurable_gammaPDF α β) (by have := measurable_kernel c a b; fun_prop)]
   refine withDensity_congr_ae ?_
   filter_upwards [Measure.ae_ne volume 0] with θ hθ
   obtain hθ | hθ := lt_or_gt_of_ne hθ

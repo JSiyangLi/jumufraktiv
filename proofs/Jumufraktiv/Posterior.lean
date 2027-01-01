@@ -1,4 +1,5 @@
 import Jumufraktiv.Evidence
+import Jumufraktiv.Priors.Density
 
 /-!
 # The posterior
@@ -28,11 +29,13 @@ theorem posterior_congr_ae {L' : Ω → ℝ} (h : L =ᵐ[μ] L') : posterior μ 
   rw [posterior, integral_congr_ae h]
   exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
 
-/-- When the evidence is finite and not 0, the posterior is a probability distribution. The
-likelihood is nonnegative. An integral that is not 0 in Lean is finite. -/
-theorem isProbabilityMeasure_posterior (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) :
-    IsProbabilityMeasure (posterior μ L) := by
-  refine ⟨?_⟩
+/-- Let the likelihood be nonnegative. The posterior is a probability distribution exactly when the
+evidence is finite and not 0. In Lean this condition is that the integral is not 0, because an
+infinite integral has the value 0. -/
+theorem isProbabilityMeasure_posterior_iff (hL : 0 ≤ᵐ[μ] L) :
+    IsProbabilityMeasure (posterior μ L) ↔ ∫ θ, L θ ∂μ ≠ 0 := by
+  refine ⟨fun h h0 => IsProbabilityMeasure.ne_zero (posterior μ L) (by simp [posterior, h0]),
+    fun hne => ⟨?_⟩⟩
   rw [posterior, withDensity_apply _ .univ, Measure.restrict_univ,
     ← ofReal_integral_eq_lintegral_ofReal ((Integrable.of_integral_ne_zero hne).div_const _)
       (hL.mono fun θ hθ => div_nonneg hθ (integral_nonneg_of_ae hL)),
@@ -43,22 +46,32 @@ $\int f(\theta)\, L(\theta)\, \mu(d\theta) / \int L\, d\mu$. Lean gives both sid
 the evidence is 0 or infinite, or when $f L$ has no finite integral. -/
 theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : Ω → ℝ) :
     ∫ θ, f θ ∂posterior μ L = (∫ θ, f θ * L θ ∂μ) / ∫ θ, L θ ∂μ := by
-  rw [posterior, integral_withDensity_eq_integral_toReal_smul₀ (by fun_prop) (by simp),
-    ← integral_div]
-  refine integral_congr_ae (hL.mono fun θ hθ => ?_)
-  simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
-  ring
+  rw [posterior, integral_withDensity_ofReal (by fun_prop) (hL.mono fun θ hθ =>
+    div_nonneg hθ (integral_nonneg_of_ae hL)), ← integral_div]
+  exact integral_congr_ae (.of_forall fun θ => by ring)
 
 /-- Let the likelihood be nonnegative and the evidence finite and not 0. A function $f$ has a finite
 integral over the posterior exactly when $f L$ has a finite integral over the prior. -/
 theorem integrable_posterior_iff (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) (f : Ω → ℝ) :
     Integrable f (posterior μ L) ↔ Integrable (fun θ => f θ * L θ) μ := by
   have hm := (Integrable.of_integral_ne_zero hne).1.aemeasurable
-  rw [posterior, integrable_withDensity_iff_integrable_smul₀' (by fun_prop) (by simp),
+  rw [posterior, integrable_withDensity_ofReal_iff (by fun_prop) (hL.mono fun θ hθ =>
+    div_nonneg hθ (integral_nonneg_of_ae hL)),
     ← integrable_mul_const_iff (inv_ne_zero hne).isUnit (fun θ => f θ * L θ)]
-  refine integrable_congr (hL.mono fun θ hθ => ?_)
-  simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
-  ring
+  exact integrable_congr (.of_forall fun θ => by ring)
+
+/-- The density of the posterior. If the prior has the density $f \ge 0$ with respect to a measure
+$\nu$, such as length, then the posterior has the density $f(\theta)\, L(\theta) / p$ with
+respect to $\nu$, where $p = \int f L\, d\nu$ is the evidence. The functions $f$ and $L$ are
+measurable. The prior may be improper, and the parameter can be a vector. If $p$ is infinite, both
+sides are the zero measure in Lean. -/
+theorem posterior_withDensity {ν : Measure Ω} {f : Ω → ℝ} (hf : 0 ≤ᵐ[ν] f)
+    (hmf : AEMeasurable f ν) (hL : AEMeasurable L ν) :
+    posterior (ν.withDensity fun θ => ENNReal.ofReal (f θ)) L
+      = ν.withDensity fun θ => ENNReal.ofReal (f θ * L θ / ∫ x, f x * L x ∂ν) := by
+  rw [posterior, integral_withDensity_ofReal hmf hf, ← withDensity_mul₀ (by fun_prop) (by fun_prop)]
+  exact withDensity_congr_ae (hf.mono fun θ hθ => by
+    rw [Pi.mul_apply, ← ENNReal.ofReal_mul hθ, ← mul_div_assoc])
 
 end Definition
 
@@ -72,9 +85,13 @@ theorem integrable_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (f
   unfold kernel
   simpa only [mul_assoc] using (integrable_rpow_mul_exp hpos hint hb ha).const_mul c
 
-theorem kernel_nonneg (hc : 0 < c) (a b : ℝ) {θ : ℝ} (hθ : 0 ≤ θ) : 0 ≤ kernel c a b θ := by
-  unfold kernel
-  positivity
+theorem kernel_nonneg_ae (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 ≤ c) : 0 ≤ᵐ[μ] kernel c a b :=
+  hpos.mono fun _ hθ => kernel_nonneg hc a b hθ.le
+
+theorem integral_posterior_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 ≤ c) (f : ℝ → ℝ) :
+    ∫ θ, f θ ∂posterior μ (kernel c a b)
+      = (∫ θ, f θ * kernel c a b θ ∂μ) / ∫ θ, kernel c a b θ ∂μ :=
+  integral_posterior (kernel_nonneg_ae hpos hc) (measurable_kernel c a b).aemeasurable f
 
 theorem exp_mul_kernel (r c a b θ : ℝ) : exp (r * θ) * kernel c a b θ = kernel c a (b - r) θ := by
   rw [kernel, kernel, mul_left_comm, ← exp_add]
@@ -92,8 +109,8 @@ infinite, Lean gives the integral the value 0. For $a < 0$ Lean gives the likeli
 the value 0, so the result has its usual meaning for a prior without mass at 0. -/
 theorem integral_kernel_pos_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
     0 < ∫ θ, kernel c a b θ ∂μ ↔ Integrable (kernel c a b) μ :=
-  integral_pos_iff_integrable hnonneg hμ (fun _ => kernel_nonneg hc a b)
-    fun θ hθ => by unfold kernel; positivity
+  integral_pos_iff_integrable hnonneg hμ (fun _ => kernel_nonneg hc.le a b)
+    fun _ => kernel_pos hc a b
 
 /-- A prior with all of its mass at 0 gives the evidence 0 for every order $a \ne 0$. For an order
 $a > 0$ a prior without negative values has a positive evidence only if it gives mass to positive
@@ -112,18 +129,15 @@ without mass at 0. -/
 theorem isProbabilityMeasure_posterior_kernel_iff (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ)
     (hμ : μ (Ioi 0) ≠ 0) (hc : 0 < c) :
     IsProbabilityMeasure (posterior μ (kernel c a b)) ↔ Integrable (kernel c a b) μ := by
-  rw [← integral_kernel_pos_iff hnonneg hμ hc]
-  refine ⟨fun h => (integral_nonneg_of_ae (hnonneg.mono fun _ => kernel_nonneg hc a b)).lt_of_ne'
-    fun h0 => ?_, fun h => isProbabilityMeasure_posterior
-      (hnonneg.mono fun _ => kernel_nonneg hc a b) h.ne'⟩
-  exact IsProbabilityMeasure.ne_zero (posterior μ (kernel c a b)) (by simp [posterior, h0])
+  have h : 0 ≤ᵐ[μ] kernel c a b := hnonneg.mono fun _ => kernel_nonneg hc.le a b
+  rw [← integral_kernel_pos_iff hnonneg hμ hc, isProbabilityMeasure_posterior_iff h,
+    (integral_nonneg_of_ae h).lt_iff_ne']
 
 theorem integral_posterior_eq_div (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) {f : ℝ → ℝ} {a' b' N D : ℝ}
     (hf : ∀ θ, 0 < θ → f θ * kernel c a b θ = kernel c a' b' θ)
     (hN : ∫ θ, kernel c a' b' θ ∂μ = c * N) (hD : ∫ θ, kernel c a b θ ∂μ = c * D) :
     ∫ θ, f θ ∂posterior μ (kernel c a b) = N / D := by
-  rw [integral_posterior (hpos.mono fun _ hθ => kernel_nonneg hc a b hθ.le)
-    (by unfold kernel; fun_prop) f, integral_congr_ae (hpos.mono hf), hN, hD,
+  rw [integral_posterior_kernel hpos hc.le, integral_congr_ae (hpos.mono hf), hN, hD,
     mul_div_mul_left _ _ hc.ne']
 
 /-- The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
@@ -165,11 +179,9 @@ theorem integrable_rpow_posterior_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 <
   obtain rfl | hμ := eq_or_ne μ 0
   · simp [posterior]
   have hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ := hpos.mono fun _ => le_of_lt
-  rw [integrable_posterior_iff (hnonneg.mono fun _ => kernel_nonneg hc a b)
+  rw [integrable_posterior_iff (kernel_nonneg_ae hpos hc.le)
     ((integral_kernel_pos_iff hnonneg (measure_Ioi_ne_zero hpos hμ) hc).2 hev).ne',
-    integrable_congr (hpos.mono fun _ => rpow_mul_kernel q c a b)]
-  unfold kernel
-  simpa only [mul_assoc] using integrable_const_mul_iff hc.ne'.isUnit _
+    integrable_congr (hpos.mono fun _ => rpow_mul_kernel q c a b), integrable_kernel_iff hc.ne']
 
 /-- The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and

@@ -29,6 +29,10 @@ without a deprecation period.
   posterior, and the closed forms of the gamma and beta-prime priors. Each holds at every point where
   the MGF is finite, for proper and improper priors. `proofs/THEOREM_MAP.md` gives each result in words
   with its conditions, the Python code and the tests. An installed package does not contain the folder.
+- **Lean proofs for the rest of the exact formulas**: linear models whose observations depend on several
+  latent parameters or have an offset, the likelihoods of the package, updating in steps, predictions,
+  the distribution function and quantiles of the posterior, and the closed forms of the other priors.
+  The map lists what is not proved.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too

@@ -1,4 +1,4 @@
-import Jumufraktiv.Mgf
+import Jumufraktiv.Priors.Density
 import Mathlib.Probability.Distributions.Beta
 
 /-!
@@ -21,12 +21,6 @@ integral is in the Digital Library of Mathematical Functions (DLMF, chapter 13).
 cover the link to other definitions of $U$, such as the one in SciPy. -/
 noncomputable def tricomiU (a b z : ℝ) : ℝ :=
   1 / Gamma a * ∫ x in Ioi 0, exp (-z * x) * x ^ (a - 1) * (1 + x) ^ (b - a - 1)
-
-theorem integrableOn_rpow_mul_exp (ha : 0 < a) (hz : 0 < z) :
-    IntegrableOn (fun x => x ^ (a - 1) * exp (-(z * x))) (Ioi 0) := by
-  refine .of_integral_ne_zero ?_
-  rw [integral_rpow_mul_exp_neg_mul_Ioi ha hz]
-  positivity
 
 /-- The integral that defines $U(a, b, z)$ is finite for $a > 0$, $z > 0$ and every real $b$. -/
 theorem integrableOn_tricomiU (ha : 0 < a) (hz : 0 < z) (b : ℝ) :
@@ -65,10 +59,17 @@ noncomputable def betaPrimePDF (a b s θ : ℝ) : ℝ :=
 /-- The beta-prime prior with shapes $a, b > 0$ and scale $s > 0$, the distribution on the positive
 numbers with the density above. -/
 noncomputable def betaPrimeMeasure (a b s : ℝ) : Measure ℝ :=
-  (volume.restrict (Ioi 0)).withDensity fun θ => ENNReal.ofReal (betaPrimePDF a b s θ)
+  densityMeasure (Ioi 0) (betaPrimePDF a b s)
 
 theorem betaPrimeMeasure_pos : ∀ᵐ θ ∂betaPrimeMeasure a b s, 0 < θ :=
-  (withDensity_absolutelyContinuous _ _).ae_le (ae_restrict_mem measurableSet_Ioi)
+  densityMeasure_pos measurableSet_Ioi subset_rfl
+
+theorem betaPrimePDF_nonneg (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) :
+    ∀ θ ∈ Ioi 0, 0 ≤ betaPrimePDF a b s θ := by
+  intro θ (hθ : 0 < θ)
+  have := beta_pos ha hb
+  unfold betaPrimePDF
+  positivity
 
 theorem image_odds (hs : 0 < s) : (fun u => s * (u / (1 - u))) '' Ioo 0 1 = Ioi 0 := by
   ext θ
@@ -104,7 +105,8 @@ The substitution $\theta = s\, u / (1 - u)$ turns its density into that of the b
 theorem isProbabilityMeasure_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) :
     IsProbabilityMeasure (betaPrimeMeasure a b s) := by
   refine ⟨?_⟩
-  rw [betaPrimeMeasure, withDensity_apply _ .univ, Measure.restrict_univ, ← image_odds hs,
+  rw [betaPrimeMeasure, densityMeasure, withDensity_apply _ .univ, Measure.restrict_univ,
+    ← image_odds hs,
     lintegral_image_eq_lintegral_abs_deriv_mul measurableSet_Ioo
       (fun u hu => (hasDerivAt_odds (sub_pos.2 hu.2).ne').hasDerivWithinAt) ?_,
     ← lintegral_betaPDF_eq_one ha hb, lintegral_betaPDF]
@@ -117,13 +119,9 @@ theorem isProbabilityMeasure_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 
     linarith
 
 theorem integral_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (f : ℝ → ℝ) :
-    ∫ θ, f θ ∂betaPrimeMeasure a b s = ∫ θ in Ioi 0, betaPrimePDF a b s θ * f θ := by
-  rw [betaPrimeMeasure, integral_withDensity_eq_integral_toReal_smul
-    (by unfold betaPrimePDF; fun_prop) (by simp)]
-  refine setIntegral_congr_fun measurableSet_Ioi fun θ (hθ : 0 < θ) => ?_
-  have := beta_pos ha hb
-  simp only [smul_eq_mul]
-  rw [ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity)]
+    ∫ θ, f θ ∂betaPrimeMeasure a b s = ∫ θ in Ioi 0, betaPrimePDF a b s θ * f θ :=
+  integral_densityMeasure measurableSet_Ioi (by unfold betaPrimePDF; fun_prop)
+    (betaPrimePDF_nonneg ha hb hs) f
 
 /-- The derivative of real order $q > -a$ of the moment-generating function of the beta-prime prior
 with shapes $a, b > 0$ and scale $s > 0$ is, at every $t < 0$, $D^q M(t)
@@ -190,8 +188,8 @@ theorem integrable_rpow_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 <
     (hq : 0 < a + q) : Integrable (fun θ => θ ^ q) (betaPrimeMeasure a b s) ↔ q < b := by
   refine ⟨fun h => ?_, fun h => .of_integral_ne_zero ?_⟩
   · have hB := beta_pos ha hb
-    rw [betaPrimeMeasure, integrable_withDensity_iff_integrable_smul'
-      (by unfold betaPrimePDF; fun_prop) (by simp)] at h
+    rw [betaPrimeMeasure, integrable_densityMeasure_iff measurableSet_Ioi
+      (by unfold betaPrimePDF; fun_prop) (betaPrimePDF_nonneg ha hb hs)] at h
     have h' : IntegrableOn (fun θ => θ ^ (q - b - 1)) (Ioi s) := by
       refine (IntegrableOn.mono_set h (Ioi_subset_Ioi hs.le)).const_mul
         (beta a b * s * 2 ^ (a + b) / s ^ (b + 1)) |>.mono' (by fun_prop) ?_
@@ -200,8 +198,7 @@ theorem integrable_rpow_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 <
       have h1 : (2 * (θ / s)) ^ (-a - b) ≤ (1 + θ / s) ^ (-a - b) :=
         rpow_le_rpow_of_nonpos (by positivity) (by linarith [(one_lt_div hs).2 hθs])
           (by linarith)
-      rw [norm_of_nonneg (by positivity), smul_eq_mul,
-        ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity), betaPrimePDF]
+      rw [norm_of_nonneg (by positivity), betaPrimePDF]
       calc θ ^ (q - b - 1) = beta a b * s * 2 ^ (a + b) / s ^ (b + 1)
             * (1 / (beta a b * s) * (θ / s) ^ (a - 1) * (2 * (θ / s)) ^ (-a - b) * θ ^ q) := by
             rw [show -a - b = -(a + b) by ring, rpow_neg (by positivity),

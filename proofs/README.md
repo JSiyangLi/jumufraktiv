@@ -45,11 +45,18 @@ runs these commands when the folder changes.
 - **The Riemann-Liouville derivative is a different operator.** The Liouville-Caputo derivative
   differentiates first and integrates afterwards. The Riemann-Liouville derivative integrates first.
   The project does not define it, and two results give cases where its integral is infinite.
-- **The priors of different groups are independent**, and each observation depends on the
-  parameter of one group. The prior of each group is σ-finite, which means that the real line is a
-  countable union of sets of finite mass. Every prior with a density is σ-finite.
-- **Tricomi's function $U$ is defined by its integral**, because Mathlib does not have it. The
-  link to the $U$ of a table or a program is outside the proofs.
+- **Several latent parameters have independent priors.** Two sets of results cover them. In the
+  first, each observation depends on the parameter of one group. In the second, observation $i$
+  depends on $\beta_i = d_i + \sum_j R_{ij}\, \theta_j$, where the offsets $d_i$ and the entries of
+  the design matrix $R$ are not negative. The second set multiplies out the powers of the
+  observations whose $\beta_i$ has several terms. The formulas need whole orders for these
+  observations. The conditions for a finite evidence and a proper posterior do not. Each prior is
+  σ-finite, which means that the real line is a countable union of sets of finite mass. Every prior
+  with a density is σ-finite.
+- **Three special functions are defined by their integrals**, because Mathlib does not have them:
+  Tricomi's function $U$, the upper incomplete gamma function $\Gamma(a, z)$ and the modified Bessel
+  function $K_\nu$. The link to the functions of SciPy for them, such as `hyperu`, `gammaincc` and
+  `kv`, is not proved.
 
 ## Adding a result
 
@@ -58,6 +65,6 @@ runs these commands when the folder changes.
 2. Name every condition in the statement. No proof may use `sorry` or a new axiom.
 3. Run `ACCEPT=1 lake lean Statements.lean`, and read each new entry of `STATEMENTS.md`. Whether
    the words agree with the Lean version is for the reader to check.
-4. Add a row to `THEOREM_MAP.md`.
+4. Add an entry to `THEOREM_MAP.md`.
 
 When the Python code named in the map changes, check that the result still describes it.
