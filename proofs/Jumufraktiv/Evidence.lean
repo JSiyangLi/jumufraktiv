@@ -29,24 +29,24 @@ theorem prod_kernel (s : Finset ι) (c a b : ι → ℝ) {θ : ℝ} (hθ : 0 < �
   simp only [kernel, Finset.prod_mul_distrib, ← rpow_sum_of_pos hθ, ← exp_sum,
     Finset.sum_neg_distrib, Finset.sum_mul, neg_mul]
 
-/-- The evidence of the likelihood $c\, \theta^a e^{-b\theta}$ is
-$\int c\, \theta^a e^{-b\theta}\, \mu(d\theta) = c\, D^a M(-b)$ for every real $a \ge 0$. The prior
-has only positive values and may be improper, and its moment-generating function $M$ is finite at
-$-b$. If the evidence is infinite, Lean gives both sides the value 0. -/
-theorem integral_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (c : ℝ) {a b : ℝ} (ha : 0 ≤ a)
+/-- The evidence of the likelihood $c\, \theta^a e^{-b\theta}$ is $\int c\, \theta^a e^{-b\theta}\,
+\mu(d\theta) = c\, D^a M(-b)$ for every real $a$. The prior has only positive values and may be
+improper, and its moment-generating function $M$ is finite at $-b$. If the evidence is infinite,
+Lean gives both sides the value 0. -/
+theorem integral_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (c a : ℝ) {b : ℝ}
     (hint : Integrable (fun θ => exp (-b * θ)) μ) :
     ∫ θ, kernel c a b θ ∂μ = c * caputoDeriv a (priorMgf μ) (-b) := by
-  simp only [kernel, mul_assoc, integral_const_mul, caputoDeriv_priorMgf hpos hint ha]
+  simp only [kernel, mul_assoc, integral_const_mul, caputoDeriv_priorMgf hpos hint a]
 
 /-- The evidence of several observations that share one parameter,
 $\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta)
-= \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i \ge 0$. The
+= \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i$. The
 prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$. -/
 theorem integral_prod_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (c a b : ι → ℝ)
-    (ha : 0 ≤ ∑ i ∈ s, a i) (hint : Integrable (fun θ => exp (-(∑ i ∈ s, b i) * θ)) μ) :
+    (hint : Integrable (fun θ => exp (-(∑ i ∈ s, b i) * θ)) μ) :
     ∫ θ, ∏ i ∈ s, kernel (c i) (a i) (b i) θ ∂μ
       = (∏ i ∈ s, c i) * caputoDeriv (∑ i ∈ s, a i) (priorMgf μ) (-∑ i ∈ s, b i) := by
-  rw [integral_congr_ae (hpos.mono fun _ => prod_kernel s c a b), integral_kernel hpos _ ha hint]
+  rw [integral_congr_ae (hpos.mono fun _ => prod_kernel s c a b), integral_kernel hpos _ _ hint]
 
 /-- The probability of the count $y$ under a Poisson distribution with mean $E\theta$, where $E$ is
 the exposure, is the likelihood above with $c = E^y / y!$, $a = y$ and $b = E$. -/
@@ -73,7 +73,7 @@ theorem integral_prod_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (
       = (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !)
         * caputoDeriv (∑ i ∈ s, (y i : ℝ)) (priorMgf μ) (-∑ i ∈ s, (E i : ℝ)) := by
   rw [integral_congr_ae (prod_poisson_ae_eq_kernel hpos s E y),
-    integral_kernel hpos _ (by positivity) hint]
+    integral_kernel hpos _ _ hint]
 
 /-- The density of the gamma distribution with the known shape $\alpha$ and the rate $\theta$ at
 $y \ge 0$ is the likelihood above with $c = y^{\alpha-1} / \Gamma(\alpha)$, $a = \alpha$ and
@@ -93,17 +93,17 @@ theorem prod_gammaPDFReal_ae_eq (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι)
     exact Finset.prod_congr rfl fun i hi => gammaPDFReal_eq_kernel (α i) θ (hy i hi).le
 
 /-- The evidence of independent observations $y_i > 0$ from gamma distributions with known shapes
-$\alpha_i > 0$ and the unknown rate $\theta$ is
+$\alpha_i$ and the unknown rate $\theta$ is
 $\Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\Big)\, D^A M\big(-\sum_i y_i\big)$ with the
 order $A = \sum_i \alpha_i$, which need not be whole. The prior has only positive values, and its
 moment-generating function is finite at $-\sum_i y_i$. -/
 theorem integral_prod_gammaPDFReal (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (α y : ι → ℝ)
-    (hα : ∀ i ∈ s, 0 < α i) (hy : ∀ i ∈ s, 0 < y i)
+    (hy : ∀ i ∈ s, 0 < y i)
     (hint : Integrable (fun θ => exp (-(∑ i ∈ s, y i) * θ)) μ) :
     ∫ θ, ∏ i ∈ s, gammaPDFReal (α i) θ (y i) ∂μ
       = (∏ i ∈ s, y i ^ (α i - 1) / Gamma (α i))
         * caputoDeriv (∑ i ∈ s, α i) (priorMgf μ) (-∑ i ∈ s, y i) := by
   rw [integral_congr_ae (prod_gammaPDFReal_ae_eq hpos s α y hy),
-    integral_kernel hpos _ (Finset.sum_nonneg fun i hi => (hα i hi).le) hint]
+    integral_kernel hpos _ _ hint]
 
 end Jumufraktiv
