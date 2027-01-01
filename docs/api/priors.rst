@@ -8,6 +8,9 @@ To construct any registered prior, call :meth:`jumufraktiv.MGFPrior.from_registr
 For instructions on supplying a custom prior with your own MGF and density, see
 :doc:`../tutorial`.
 
+.. automodule:: jumufraktiv.MGFdictionary.betaPrimeMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.brokenPowerLawMGF
    :members:
 
@@ -17,14 +20,29 @@ For instructions on supplying a custom prior with your own MGF and density, see
 .. automodule:: jumufraktiv.MGFdictionary.gammaMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.gammaMixtureMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.generalizedInverseGaussianMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.heavisideMGF
    :members:
 
 .. automodule:: jumufraktiv.MGFdictionary.inverseGaussianMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.lognormalMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.paretoMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.truncatedNormalMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.uniformMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.weibullMGF
    :members:

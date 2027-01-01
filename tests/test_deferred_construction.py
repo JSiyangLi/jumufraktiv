@@ -466,7 +466,7 @@ def test_backends_agree_on_a_fractional_order():
     assert scipy_log == pytest.approx(gamma_mgf_derivative_log(1.5, -1.0), rel=1e-8)
 
 
-class TestAutoUsesTheExpectationRoute:
+class TestAutoDoesNotDifferentiate:
     """`auto` must reach the same backend through the class as through the
     dispatcher.
 
@@ -474,8 +474,8 @@ class TestAutoUsesTheExpectationRoute:
     matrix and answers "symbolic" for `auto` at an integer order. But
     `mgfDerivative` applies a *second*, separate decision that
     `resolve_backend` does not model: with a concrete `t` it diverts `auto` to
-    the direct-expectation route, whose integrand is positive and so cannot
-    cancel. The class consulted only the first, so it held a symbolic
+    the prior's closed form or to the quadrature of the density, and neither
+    can cancel. The class consulted only the first, so it held a symbolic
     expression and substituted into it -- evaluating the differentiated MGF,
     the route the diversion exists to avoid.
 

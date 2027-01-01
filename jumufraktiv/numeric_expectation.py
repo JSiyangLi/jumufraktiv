@@ -237,6 +237,12 @@ _PANEL_TOL = 1e-11
 _PANEL_NOISE = 1e-6
 _NEGLIGIBLE_PANEL = 1e-44
 
+_TAIL_ADVICE = (
+    "Part of the mass lies where theta or its density is not a float64, and it "
+    "cannot be computed there to the tolerance. If the prior's support ends before "
+    "that, declare it with `support`."
+)
+
 #: Difference in ``log M(t)`` beyond which a density and the MGF given with it are
 #: compared more closely.
 _MGF_MISMATCH = 1e-7
@@ -910,10 +916,10 @@ def _add_tails(pieces, peak, height, ends, beyond, tol, describe, largest):
     if diverges.size:
         where = "0" if side[diverges[0]] == 0 else "infinity"
         raise ValueError(
-            f"D^a M(t) does not exist for "
-            f"{describe(pieces.element[rows[diverges[0]]])}: the integrand "
-            f"theta^a exp(t theta) p(theta) does not decay as theta goes to "
-            f"{where}, so the integral diverges."
+            f"D^a M(t) for {describe(pieces.element[rows[diverges[0]]])} cannot be "
+            f"integrated: the integrand theta^a exp(t theta) p(theta) does not "
+            f"decay as theta goes to {where} within the range of float64. Either "
+            f"D^a M(t) does not exist, or its mass lies beyond that range."
         )
 
     mass = _exponential_mass(rate, remaining)
@@ -1103,7 +1109,9 @@ class _Subdivision:
 
     def errors(self):
         """Return the estimated error of each panel, shape (n,)."""
-        return _ERROR_SAFETY * np.abs(self.whole - self.integrals())
+        # A panel that overflowed gives nan, which `_integrate` refuses.
+        with np.errstate(invalid="ignore"):
+            return _ERROR_SAFETY * np.abs(self.whole - self.integrals())
 
     def refine(self, chosen):
         """Replace the chosen panels, a mask of shape (n,), by their halves."""
@@ -1185,11 +1193,7 @@ def _integrate(panels, peak_width, tail, tail_error, tol, describe):
 
     worst = int(np.argmax(np.where(unfinished, error / total, 0.0)))
     if tail_error[worst] > target[worst] * total[worst]:
-        advice = (
-            "Part of the mass lies where theta or its density is not a float64, "
-            "and the integrand does not follow a power law there. Declare the "
-            "prior's `support` if it ends before that."
-        )
+        advice = _TAIL_ADVICE
     else:
         advice = (
             "If the density has jumps, kinks or several separate modes, declare "
@@ -1314,7 +1318,7 @@ def resolve_panels(prior, order, t, drop):
     pieces, nodes, values = _split_into_pieces(log_density, edges, scan, *request)
     if not pieces.element.size:
         raise _no_mass_error(prior.name)
-    panels, peak_width, tail, _ = _first_panels(
+    panels, peak_width, tail, tail_error = _first_panels(
         pieces, nodes, values, _largest_density(scan), 1, DEFAULT_TOL, describe, drop
     )
     rounding = panels.integrand.rounding(peak_width)
@@ -1344,6 +1348,12 @@ def resolve_panels(prior, order, t, drop):
                 "keeps changing as the steps get smaller."
             )
         panels.refine(rough)
+    unknown = np.sum(tail_error) / (np.sum(tail) + np.sum(size))
+    if unknown > DEFAULT_TOL:
+        raise RuntimeError(
+            f"The quadrature for {describe(0)} leaves a relative {unknown:.1e} of the "
+            f"mass uncertain. {_TAIL_ADVICE}"
+        )
     # The rounding is overestimated. One more halving makes the error of the rule
     # negligible next to it.
     panels.refine(np.ones(panels.left.size, dtype=bool))

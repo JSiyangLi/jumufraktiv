@@ -3,7 +3,8 @@
 A prior module has to supply a numeric density and nothing else. Four throwaway
 priors are registered here, each without a different part: a symbolic MGF, both
 symbolic forms and the numeric MGF, an incomplete MGF and a symbolic density, and
-single numbers as hyperparameters.
+single numbers as hyperparameters. The Weibull prior of the package joins them, with
+a shape at which its density is infinite at 0.
 
 Every reference is an integral of the prior's density, written out in this file
 and computed by mpmath or by Gauss-Legendre quadrature.
@@ -108,6 +109,7 @@ PARAMS = {
         "shapes": [1.5, 9.0],
         "rates": [2.5, 3.0],
     },
+    "weibull": {"shape": 0.7, "scale": 1.3},
 }
 
 
@@ -142,7 +144,15 @@ DENSITIES = {
         mp.mpf(0.35) * _gamma_density(x, mp.mpf(1.5), mp.mpf(2.5))
         + mp.mpf(0.65) * _gamma_density(x, mp.mpf(9.0), mp.mpf(3.0))
     ),
+    "weibull": lambda x: (
+        mp.mpf(0.7)
+        / mp.mpf(1.3)
+        * (x / mp.mpf(1.3)) ** (mp.mpf(0.7) - 1)
+        * mp.exp(-((x / mp.mpf(1.3)) ** mp.mpf(0.7)))
+    ),
 }
+
+WITH_SYMBOLIC_DENSITY = ("test half normal", "weibull")
 
 #: Points between which each integrand is smooth, in ``log(theta)``.
 LOG_EDGES = (-60, -25, -12, -6, -3, -1.5, 0, 1, 2, 3, 4, 6)
@@ -334,8 +344,7 @@ def test_the_posterior_as_a_prior_object(name, likelihood):
     np.testing.assert_allclose(prior.mgf(points), expected, rtol=1e-9)
     np.testing.assert_allclose(prior.cgf(points), np.log(expected), atol=1e-9)
     assert not prior.has_iMGF()
-    # The half-normal prior is the one with a symbolic density.
-    assert (prior.pdf_sym is None) == (name != "test half normal")
+    assert (prior.pdf_sym is None) == (name not in WITH_SYMBOLIC_DENSITY)
 
 
 @each_case
@@ -361,9 +370,9 @@ def test_the_posterior_predictive(name, likelihood):
     )
 
 
-def test_the_symbolic_density_needs_no_symbolic_mgf():
+@pytest.mark.parametrize("name", WITH_SYMBOLIC_DENSITY)
+def test_the_symbolic_density_needs_no_symbolic_mgf(name):
     """Before and after an update, at a whole order and at a fractional one."""
-    name = "test half normal"
     for likelihood in ("poisson", "halfnormal"):
         post, order, rate, _ = _posterior(name, likelihood)
         updated = post.update([2], likelihood="poisson", scale=0.6)

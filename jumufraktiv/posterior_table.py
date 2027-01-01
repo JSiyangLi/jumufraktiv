@@ -11,7 +11,12 @@ brackets, which would otherwise take many evaluations of the CDF.
 
 import numpy as np
 
-from jumufraktiv.numeric_expectation import RULE_NODES, RULE_WEIGHTS, resolve_panels
+from jumufraktiv.numeric_expectation import (
+    _NEGLIGIBLE_PANEL,
+    RULE_NODES,
+    RULE_WEIGHTS,
+    resolve_panels,
+)
 from jumufraktiv.root_finding import bisectioned_newton_np
 
 #: The table ends where the log density of log(theta) has fallen by this much,
@@ -246,8 +251,9 @@ class PosteriorTable:
         Returns
         -------
         list of float or None
-            Moments of order 0 to ``max_order``. ``None`` if a power-law tail
-            carries part of one of them beyond the table.
+            Moments of order 0 to ``max_order``. ``None`` if part of one of
+            them comes from a power-law tail beyond the table, or from cells that
+            hold too little probability to have been resolved.
 
         Raises
         ------
@@ -255,7 +261,10 @@ class PosteriorTable:
             If rounding leaves fewer than about three digits of a moment.
         """
         z, mass = self._nodes(self._left, self._width, self._rows)
-        lost = np.sum(mass.sum(axis=0) * self._rounding[self._rows])
+        held = mass.sum(axis=0)
+        lost = np.sum(held * self._rounding[self._rows])
+        # `resolve_panels` leaves these as they are, up to one halving.
+        unresolved = held <= 2.0 * _NEGLIGIBLE_PANEL * np.max(held)
 
         # In units of theta0 and measured from it, so that a narrow posterior
         # keeps its digits. Mass below the first cell is at theta = 0.
@@ -271,9 +280,11 @@ class PosteriorTable:
             # A power of the deviation can overflow where there is no mass.
             size = np.exp(log_mass + k * log_deviation)
             moment, spread = np.sum(np.sign(deviation) ** k * size), np.sum(size)
-            # The nodes of the last cell, without the point at theta = 0.
-            last = np.sum(size[self._left.size - 1 : -1 : self._left.size])
-            if self.edges[-1] > 100.0 and not last <= 1e-14 * spread:
+            # One row of nodes for each cell, without the point at theta = 0.
+            share = size[:-1].reshape(-1, self._left.size).sum(axis=0) / spread
+            if self.edges[-1] > 100.0 and not share[-1] <= 1e-14:
+                return None
+            if np.sum(share[unresolved]) > 1e-14:
                 return None
             # A symmetric posterior has a third moment of 0, so the loss is
             # judged against the terms as well.

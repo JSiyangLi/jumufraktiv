@@ -224,20 +224,36 @@ offset, when its derivative order :math:`a_j` is a whole number:
                            offset=[0.0, 0.5, 0.0, 0.0])
    shared.evidence()
 
+Latent parameters that share an observation of non-zero order are integrated together. Such a
+group is a *cluster*, and the log evidence is a constant plus one contribution from each cluster.
+The contribution is the log marginal likelihood of the observations in the cluster. ``clusters``
+holds the contributions, with the method that gave each one and the size of the calculation, and
+pandas shows them as a table:
+
+.. code-block:: python
+
+   import pandas as pd
+
+   pd.DataFrame(shared.clusters)       # one row: both parameters, by expansion
+   pd.DataFrame(model.clusters)        # two rows: one derivative for each group
+   model.log_constant                  # 0.0, as every observation is in exactly one cluster
+
 An observation with a fractional order may have an offset when no other
 observation ties its latent parameter to a second one. A fractional order on an
 observation that depends on two or more latent parameters is refused. A set of
 shared observations is refused as well when its orders are too large, because the
 size of the calculation grows as the product, over the parameters they share, of
-the total order that involves each.
+the total order that involves each. The error states that size and the limits.
 
 Choosing a differentiation backend
 ----------------------------------
 
 ``method="auto"`` is the default. Some priors have a formula for the derivative of
-their MGF at every order. Of the built-in ones these are ``"gamma"`` and
-``"inverse gaussian"``, and at a numeric evaluation point ``auto`` uses their
-formulas. For the other priors it computes
+their MGF at every order. Every built-in prior has one except ``"burr xii"``,
+``"lognormal"``, ``"truncated normal"`` and ``"weibull"``, and at a numeric
+evaluation point ``auto`` uses it. The formula of the ``"beta prime"`` prior
+contains Tricomi's function, which is computed by a trapezoidal rule with a fixed
+number of nodes. For a prior without a formula it computes
 
 .. math::
 
@@ -287,8 +303,11 @@ You can name a method:
 compute by the method given as ``integer_method``: ``"symbolic"`` (the default),
 ``"bell"`` or ``"jax"``.
 
-The ``"burr xii"`` prior supplies no formula for the MGF, so ``"auto"`` and
-``"numeric"`` are the methods that serve it.
+Six built-in priors supply no MGF that these methods can differentiate:
+``"beta prime"``, ``"burr xii"``, ``"generalized inverse gaussian"``,
+``"lognormal"``, ``"truncated normal"`` and ``"weibull"``. For them, ``"auto"`` and
+``"numeric"`` always work, and ``"analytic"`` works for the two that have a formula
+for the derivative, ``"beta prime"`` and ``"generalized inverse gaussian"``.
 
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a

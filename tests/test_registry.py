@@ -55,13 +55,19 @@ class TestRegistry:
         contents and a warning.
         """
         assert set(registry.list_priors()) >= {
+            "beta prime",
             "broken power law",
             "burr xii",
             "gamma",
+            "gamma mixture",
+            "generalized inverse gaussian",
             "heaviside",
             "inverse gaussian",
+            "lognormal",
             "pareto",
+            "truncated normal",
             "uniform",
+            "weibull",
         }
 
     def test_no_prior_module_failed_to_import(self):

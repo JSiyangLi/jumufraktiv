@@ -570,6 +570,7 @@ def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
 @pytest.mark.parametrize(
     ("name", "params", "edges"),
     [
+        ("beta prime", {"a": 0.6, "b": 1.5, "scale": 1.3}, []),
         ("gamma", {"alpha": 1.7, "beta": 0.6}, []),
         ("uniform", {"a": 0.4, "b": 3.1}, [0.4, 3.1]),
         ("heaviside", {"k": 0.7}, [0.7]),
@@ -579,6 +580,10 @@ def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
             {"gamma1": 0.9, "gamma2": 2.4, "g1": 0.3, "g2": 1.6},
             [0.3, 1.6],
         ),
+        ("lognormal", {"mu": -1.2, "sigma": 0.7}, []),
+        ("weibull", {"shape": 0.6, "scale": 1.7}, []),
+        ("generalized inverse gaussian", {"p": -0.7, "chi": 1.2, "psi": 0.4}, []),
+        ("truncated normal", {"mu": -0.4, "sigma": 1.3, "lower": 0.6}, [0.6]),
         ("burr xii", {"c": 0.6, "k": 2.4, "scale": 1.7}, []),
     ],
 )

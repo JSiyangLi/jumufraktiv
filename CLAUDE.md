@@ -132,7 +132,7 @@ them.
 | Beside the layers | Holds |
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
-| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split |
+| `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split. `clusters` reports the parts |
 | `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
@@ -234,8 +234,8 @@ fractional one.
   the constructors store its result in `method`.
 - `integer_method` (`symbolic`, `bell`, `jax`) selects the backend for the integer
   derivative inside `scipy` and `mpmath`.
-- `symbolic` at a fractional order returns a closed form for the Gamma prior and raises
-  `NotImplementedError` naming the prior where SymPy finds none.
+- `symbolic` at a fractional order returns a closed form for the gamma and gamma mixture
+  priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
   integral at real order. It raises `NotImplementedError`.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
@@ -252,10 +252,15 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
+- Every registry prior declares one for every real order, except the lognormal, Weibull,
+  Burr XII and truncated normal priors, which declare none. That of the uniform prior gives
+  `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
   infinity. `analytic` refuses there, and `expectation` never calls a closed form.
+- That of the beta-prime prior is a trapezoidal rule with a fixed number of nodes, which gives
+  `nan` where the sums over every third node disagree with it.
 - For a hand-built prior, the density is compared with the MGF at `t = 0` before the first
   use of a closed form, because the other posterior quantities integrate the density.
 
@@ -349,7 +354,11 @@ A specification must hold a numeric density. Every other form is optional:
 | `imgf`, `logimgf`, `imgf_jax`, `logimgf_jax`, `imgf_sym` | the CDF refuses explicit differentiating methods and a symbolic `u` |
 | `log_mgf_derivative`, `log_mgf_integer_derivative` | the derivative is integrated |
 
-The Burr XII prior supplies the density alone, numeric and symbolic.
+The lognormal, Weibull and Burr XII priors supply the density alone, numeric and symbolic.
+The beta-prime and generalized inverse Gaussian priors add `log_mgf_derivative`. The
+truncated normal prior adds the numeric CGF. None of the six has a form to differentiate:
+SymPy writes the truncated normal's MGF with `erfc`, whose derivatives cancel, and `scipy`
+can then return a wrong number without an error.
 
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
@@ -359,12 +368,28 @@ hand. Do not infer it from the presence of a form.
 Declare all four domain fields. They are properties of the prior that the inference layer
 cannot work out. Without them some results are refused and some can be wrong.
 
-| Field | Meaning | gamma | pareto | uniform | heaviside | broken power law | burr xii |
-|---|---|---|---|---|---|---|---|
-| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only | ∞ | `alpha` | ∞ | 0 | `gamma2` | `c * k` |
-| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` | `beta` | 0 | ∞ | 0 | 0 | 0 |
-| `support` | smallest interval outside which the density is 0 | (0, ∞) | (`xi`, ∞) | (`a`, `b`) | (`k`, ∞) | (`g1`, ∞) | (0, ∞) |
-| `breakpoints` | jumps, kinks and mode separators inside the support | | | | | (`g2`,) | |
+| Field | Meaning |
+|---|---|
+| `max_finite_moment` | strict supremum of orders with a finite moment, read at `t = 0` only |
+| `mgf_finite_below` | supremum of `t` with `M(t) < ∞` |
+| `support` | smallest interval outside which the density is 0 |
+| `breakpoints` | jumps, kinks and mode separators inside the support |
+
+| Prior | `max_finite_moment` | `mgf_finite_below` | `support` | `breakpoints` |
+|---|---|---|---|---|
+| gamma | ∞ | `beta` | (0, ∞) | |
+| gamma mixture | ∞ | smallest of `beta` with a positive weight | (0, ∞) | from `_breakpoints` |
+| inverse gaussian | ∞ | `lam / (2 mu²)` | (0, ∞) | |
+| pareto | `alpha` | 0 | (`xi`, ∞) | |
+| uniform | ∞ | ∞ | (`a`, `b`) | |
+| heaviside | 0 | 0 | (`k`, ∞) | |
+| broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
+| lognormal | ∞ | 0 | (0, ∞) | |
+| weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
+| beta prime | `b` | 0 | (0, ∞) | |
+| generalized inverse gaussian | ∞ | `psi / 2` | (0, ∞) | |
+| truncated normal | ∞ | ∞ | (`lower`, ∞) | |
+| burr xii | `c * k` | 0 | (0, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.
@@ -389,7 +414,8 @@ in log space, it hands on `support` and `breakpoints`, and `mgf_finite_below` mo
 `b`. It lacks the forms the first prior lacks.
 
 **The origin.** The uniform MGF has `t` in a denominator, so its expression reads 0/0 at
-`t = 0` where the value is finite. Values at the origin come from the expectation route.
+`t = 0` where the value is finite. Values at the origin come from its closed form or from the
+expectation route.
 
 ---
 
@@ -516,7 +542,7 @@ of the package, and a new test seen to fail without the fix. In short, by subjec
 | the default route | `test_analytic_route`, `test_closed_form_derivatives`, `test_default_quadrature`, `test_batch_evaluation`, `test_array_order` |
 | named backends | `test_explicit_backends`, `test_fixed_grid_kernel`, `test_symbolic_*`, `test_cancellation_guard`, `test_deferred_construction`, `test_dispatch_imports`, `test_timeout` |
 | posterior quantities | `test_analytic_reference`, `test_posterior_*`, `test_sequential_update`, `test_incomplete_mgf`, `test_mgf_domain`, `test_numerical_guards` |
-| priors | `test_prior_functions`, `test_broken_power_law`, `test_burr_xii_prior`, `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
+| priors | `test_prior_functions`, `test_broken_power_law`, `test_*_prior` and `test_*_priors` (one kind of prior each), `test_registry`, `test_open_registry` (priors without some of their forms), `test_special_functions` |
 | likelihoods and input | `test_likelihood_*`, `test_dimensionality`, `test_input_validation`, `test_constructor_kwargs` |
 | the package as a whole | `test_design_principles`, `test_public_surface`, `test_diagnostics_policy`, `test_no_unreachable_code`, `test_documentation_runs`, `test_packaging`, `test_ngc2516_example`, `test_tutorials` |
 | shared references | `canonical.py` (the Gamma/Poisson problem, `PRIOR_PARAMS`, `registry_prior`), `conftest.py` (closed forms), `likelihood_reference.py` (densities and known parameters of the fourteen likelihoods), `prior_references/` (one module per registry prior) |
@@ -570,7 +596,7 @@ not a substitute.
 `log(−expm1(−d))` and `log1p(−exp(−d))` at `d = log 2` (Mächler 2012). Where the difference
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
-priors.
+priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that
