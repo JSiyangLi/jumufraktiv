@@ -238,7 +238,8 @@ fractional one.
 - `symbolic` at a fractional order returns a closed form for the gamma and gamma mixture
   priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
-  integral at real order. It raises `NotImplementedError`.
+  integral at real order, or the truncated log-uniform prior, which supplies no JAX form. It
+  raises `NotImplementedError`.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
   which. An unknown option raises `TypeError`. An option that the chosen route does not read
   gives a `UserWarning`.
@@ -359,7 +360,8 @@ The lognormal, Weibull and Burr XII priors supply the density alone, numeric and
 The beta-prime and generalized inverse Gaussian priors add `log_mgf_derivative`. The
 truncated normal prior adds the numeric CGF. None of the six has a form to differentiate:
 SymPy writes the truncated normal's MGF with `erfc`, whose derivatives cancel, and `scipy`
-can then return a wrong number without an error.
+can then return a wrong number without an error. The power and truncated log-uniform priors
+supply no form of the incomplete MGF.
 
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
@@ -384,6 +386,8 @@ cannot work out. Without them some results are refused and some can be wrong.
 | pareto | `alpha` | 0 | (`xi`, ∞) | |
 | uniform | ∞ | ∞ | (`a`, `b`) | |
 | heaviside (improper) | 0 | 0 | (`k`, ∞) | |
+| power (improper) | 0 | 0 | (0, ∞) | |
+| truncated log uniform (improper) | 0 | 0 | (`lower`, ∞) | |
 | broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
 | lognormal | ∞ | 0 | (0, ∞) | |
 | weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
@@ -417,6 +421,8 @@ and it refuses a proper prior.
 - `MGFPrior` sets `max_finite_moment` to 0 and `mgf_finite_below` to at most 0. A transform
   that is finite at some `t < 0` leaves the infinite mass in the upper tail, so no moment
   exists. A module declares `mgf_finite_below` and leaves out `max_finite_moment`.
+- The three in the registry are one kernel, a power of `θ` above a lower limit, and share the
+  closed form `special.log_power_kernel_derivative`.
 - `refuse_improper` guards the evidence: `evidence()` of both classes, and `clusters` and
   `log_constant` of `MGFLinearModel`. There is no way to opt in. `log_abs`, `value` and
   `value_numeric` stay readable. They are documented as the derivative `D^a M(-b)`, and hold
@@ -613,7 +619,8 @@ not a substitute.
 `log(−expm1(−d))` and `log1p(−exp(−d))` at `d = log 2` (Mächler 2012). Where the difference
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
-priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
+priors, and for the derivatives of the uniform prior at `t ≤ 0` and of the heaviside and
+truncated log-uniform priors.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that
