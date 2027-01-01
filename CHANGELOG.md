@@ -46,6 +46,9 @@ without a deprecation period.
 - **A `"beta prime"` prior**, with shapes `a` and `b`, a power-law tail, and a `scale` that is 1 by
   default. The derivative of its MGF at every real order comes from Tricomi's function, evaluated
   with a fixed number of nodes.
+- **A built-in prior `"generalized inverse gaussian"`**, with density proportional to
+  `theta**(p - 1) * exp(-(chi / theta + psi * theta) / 2)`. The derivative of its MGF has a closed
+  form at every real order. The `inverse gaussian` prior now uses the same code.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.

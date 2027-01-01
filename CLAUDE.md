@@ -238,6 +238,8 @@ fractional one.
   priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
   integral at real order. It raises `NotImplementedError`.
+- The generalized inverse Gaussian prior has no symbolic or JAX form of its MGF, so every
+  method that differentiates refuses it.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
   which. An unknown option raises `TypeError`. An option that the chosen route does not read
   gives a `UserWarning`.
@@ -382,6 +384,7 @@ cannot work out. Without them some results are refused and some can be wrong.
 | lognormal | ∞ | 0 | (0, ∞) | |
 | weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
 | beta prime | `b` | 0 | (0, ∞) | |
+| generalized inverse gaussian | ∞ | `psi / 2` | (0, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.

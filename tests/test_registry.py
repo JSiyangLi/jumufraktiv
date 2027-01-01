@@ -59,6 +59,7 @@ class TestRegistry:
             "broken power law",
             "gamma",
             "gamma mixture",
+            "generalized inverse gaussian",
             "heaviside",
             "inverse gaussian",
             "lognormal",

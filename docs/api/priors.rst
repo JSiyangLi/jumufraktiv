@@ -20,6 +20,9 @@ For instructions on supplying a custom prior with your own MGF and density, see
 .. automodule:: jumufraktiv.MGFdictionary.gammaMixtureMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.generalizedInverseGaussianMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.heavisideMGF
    :members:
 

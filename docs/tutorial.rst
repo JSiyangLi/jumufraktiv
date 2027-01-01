@@ -310,6 +310,9 @@ The ``"beta prime"`` prior has no formula for its MGF that these methods can
 differentiate, so ``"auto"``, ``"analytic"`` and ``"numeric"`` are the methods that
 serve it.
 
+The ``"generalized inverse gaussian"`` prior has no symbolic MGF, so the methods
+from ``"symbolic"`` on in the table refuse it.
+
 A method that you name is never replaced by another. Differentiating an MGF can
 cancel most of the digits, as it does for a uniform prior at high order. Where a
 method can tell that its result is wrong, it raises an error that names
