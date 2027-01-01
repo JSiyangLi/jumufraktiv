@@ -23,6 +23,7 @@ from jumufraktiv.derivativeDispatch import mgfDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.special import (
     Expint,
+    _log_head,
     expint,
     log_gammainc,
     log_upper_gamma_scaled,
@@ -211,10 +212,24 @@ def test_the_lower_incomplete_gamma_at_a_large_order(a, deviations):
             k += 1
             term *= point / (order + k)
             total += term
-        exact = float(
-            order * mp.log(point) - point - mp.loggamma(order) + mp.log(total)
-        )
+        integral = mp.log(total) - point
+        exact = float(order * mp.log(point) + integral - mp.loggamma(order))
     assert log_gammainc(a, x) == pytest.approx(exact, abs=1e-6)
+    # The same without its power and gamma function, whose logarithms are 1e8.
+    head = _log_head(np.array([a]), np.array([x]))
+    assert head[0] == pytest.approx(float(integral), rel=1e-15)
+
+
+def test_a_short_interval_in_the_lower_tail_at_a_large_order():
+    """The lower end lies where SciPy's series is cut short, and the upper does not."""
+    a = 1e7
+    z, span = a - 4.51 * np.sqrt(a), 0.27 / np.sqrt(a)
+    with mp.workdps(30):
+        area = mp.quad(
+            lambda s: mp.exp((a - 1) * mp.log1p(s) - z * s), [0, mp.mpf(span)]
+        )
+        exact = float(mp.log(area) - z)
+    assert log_upper_gamma_scaled(a, z, span) == pytest.approx(exact, abs=1e-6)
 
 
 def test_the_sympy_function_differentiates_and_rewrites():

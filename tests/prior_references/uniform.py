@@ -24,4 +24,5 @@ REFERENCE = PriorReference(
         logpdf=lambda th: np.full_like(th, -np.log(1.5)),
         log_support=(np.log(0.5), np.log(2.0)),
     ),
+    log_mgf_derivative=True,
 )

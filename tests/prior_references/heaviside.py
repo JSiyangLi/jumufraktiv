@@ -19,4 +19,5 @@ REFERENCE = PriorReference(
         params={"k": 0.5}, logpdf=np.zeros_like, log_support=(np.log(0.5), 6.0)
     ),
     proper=False,
+    log_mgf_derivative=True,
 )

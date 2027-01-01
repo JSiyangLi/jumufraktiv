@@ -22,6 +22,9 @@ Exponential tilting stays within the inverse Gaussian family with tilted mean
 forms for fractional derivatives of any real order :math:`a \ge 0` (via
 modified Bessel functions) and for the incomplete MGF (via two normal CDFs).
 Parameters are named ``mu`` and ``lam`` because ``lambda`` is a Python keyword.
+
+This prior is the ``"generalized inverse gaussian"`` prior with ``p = -1/2``,
+``chi = lam`` and ``psi = lam / mu**2``.
 """
 
 from collections.abc import Callable, Mapping
@@ -33,10 +36,10 @@ import jax.numpy as jnp
 import numpy as np
 import sympy as sp
 from jax.scipy.special import log_ndtr as jax_log_ndtr
-from numpy.polynomial import Polynomial
 from numpy.typing import ArrayLike
-from scipy.special import kve, log_ndtr
+from scipy.special import log_ndtr
 
+from jumufraktiv.MGFdictionary.generalizedInverseGaussianMGF import _log_tilted_moment
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
 from jumufraktiv.symbols import param, t, theta, u
 
@@ -157,7 +160,9 @@ def inverse_gaussian_log_mgf_derivative(
         D^a M(t) = M(t) * m^a * K_{a-1/2}(z) / K_{1/2}(z),
 
     which is ``M(t)`` times the ``a``-th moment of the tilted distribution
-    IG(m, λ), and holds for every real ``a >= 0``.
+    IG(m, λ), and holds for every real ``a >= 0``. IG(m, λ) is the generalized
+    inverse Gaussian distribution with ``p = -1/2``, ``χ = λ`` and ``ψ = λ / m^2``,
+    and its moments come from the module of that prior.
 
     Parameters
     ----------
@@ -181,16 +186,6 @@ def inverse_gaussian_log_mgf_derivative(
     ------
     ValueError
         If any order is negative, or any point is outside the domain.
-
-    Notes
-    -----
-    The Bessel ratio is built from the fractional part of the order upwards.
-    Writing ``R_v = K_{v+1}(z) / K_v(z)``, the three-term recurrence becomes
-    ``R_v = 2v/z + 1/R_{v-1}``. Every term is positive for ``v > 0``, so the
-    recursion cannot cancel, and working with ratios means that no ``K_v``
-    is formed at a large order, where it overflows. Its cost and its rounding
-    grow with the order, so orders of 64 and above use Debye's uniform
-    expansion of ``K_v`` in powers of ``1/v`` instead (DLMF 10.41.4).
     """
     order, t_arr, mu_arr, lam_arr = np.broadcast_arrays(
         *(np.asarray(x, dtype=float) for x in (order, t_val, mu_val, lam_val))
@@ -206,85 +201,13 @@ def inverse_gaussian_log_mgf_derivative(
             "D^a M(t) diverges at the edge of the MGF's domain, "
             "t = lam / (2 mu^2), for every order a > 0"
         )
+    # In units of the tilted mean, so that `psi` does not leave float64's range.
     mean = mu_arr / np.where(edge, 1.0, root)
-    log_ratio = _log_bessel_ratio(order.ravel(), (lam_arr / mean).ravel())
-    log_moment = order * np.log(mean) + log_ratio.reshape(order.shape)
-    return (_cgf(t_arr, mu_arr, lam_arr, np) + log_moment)[()]
-
-
-def _debye_polynomials(count: int) -> list[Polynomial]:
-    """``U_0`` to ``U_{count-1}`` of Debye's expansion, by DLMF 10.41.9."""
-    polynomials = [Polynomial([1.0])]
-    for _ in range(count - 1):
-        last = polynomials[-1]
-        polynomials.append(
-            Polynomial([0.0, 0.0, 0.5, 0.0, -0.5]) * last.deriv()
-            + (Polynomial([1.0, 0.0, -5.0]) * last).integ() / 8.0
-        )
-    return polynomials
-
-
-#: Orders from which the expansion is used. With nine terms its error is below
-#: 1e-15 relative for every argument, already at order 50.
-_LARGE_ORDER = 64.0
-_DEBYE = _debye_polynomials(9)
-
-
-def _log_bessel_ratio(order: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """``log K_{a-1/2}(z) - log K_{1/2}(z)`` for one-dimensional `order` and `z`."""
-    out = np.empty(order.shape)
-    large = order >= _LARGE_ORDER
-    out[large] = _log_bessel_ratio_expansion(order[large], z[large])
-    out[~large] = _log_bessel_ratio_recurrence(order[~large], z[~large])
-    return out
-
-
-def _log_bessel_ratio_expansion(order: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """:func:`_log_bessel_ratio` by Debye's expansion, for large orders."""
-    nu = order - 0.5
-    slope = nu / z
-    root = np.hypot(1.0, slope)
-    # The factor e^{-z} of K_{1/2}(z) is taken out of the exponent of K_nu(z)
-    # algebraically, because z can be far larger than what is left.
-    exponent = nu * (np.arcsinh(slope) - slope / (1.0 + root))
-    series = sum(
-        polynomial(slope / root) / (-nu) ** k for k, polynomial in enumerate(_DEBYE)
+    omega = lam_arr / mean
+    log_moment = order * np.log(mean) + _log_tilted_moment(
+        order, 0.0, -0.5, omega, omega
     )
-    return exponent - 0.5 * np.log(root) + np.log(series)
-
-
-def _log_bessel_ratio_recurrence(order: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """:func:`_log_bessel_ratio` by recurrence, for small orders."""
-    # Longest recurrence first, so that the elements still running are always
-    # the leading ones.
-    longest = np.argsort(-order)
-    order, z = order[longest], z[longest]
-    steps = np.floor(order)
-    nu = order - steps - 0.5  # in [-1/2, 1/2)
-
-    # `kve` carries the factor e^z, which cancels in both ratios.
-    k_nu = _kve(np.abs(nu), z)
-    out = np.log(k_nu / np.sqrt(np.pi / (2.0 * z)))  # K_{1/2} is elementary
-    ratio = _kve(nu + 1.0, z) / k_nu
-    for step in range(int(np.max(steps, initial=0.0))):
-        running = slice(int(np.searchsorted(-steps, -step)))
-        out[running] += np.log(ratio[running])
-        ratio = 2.0 * (nu[running] + step + 1.0) / z[running] + 1.0 / ratio[running]
-    return out[np.argsort(longest)]
-
-
-def _kve(nu: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """``e^z K_nu(z)`` for ``0 <= nu <= 3/2``, valid at every ``z > 0``.
-
-    `scipy.special.kve` loses its argument reduction above about ``z = 1e9``
-    and returns NaN. Two terms of the large-argument expansion are exact to
-    double precision from ``z = 1e8``.
-    """
-    large = z > 1.0e8
-    with np.errstate(invalid="ignore"):
-        near = kve(nu, np.where(large, 1.0, z))
-    far = np.sqrt(np.pi / (2.0 * z)) * (1.0 + (4.0 * nu**2 - 1.0) / (8.0 * z))
-    return np.where(large, far, near)
+    return (_cgf(t_arr, mu_arr, lam_arr, np) + log_moment)[()]
 
 
 # ============================================================

@@ -36,7 +36,12 @@ import numpy as np
 import sympy as sp
 
 from jumufraktiv.registry import make_prior_spec, read_hyperparameters, register_prior
-from jumufraktiv.special import Expint, log_upper_gamma_scaled, refuse_jax
+from jumufraktiv.special import (
+    Expint,
+    log_upper_gamma_scaled,
+    product_keeps_its_digits,
+    refuse_jax,
+)
 from jumufraktiv.symbols import param, t, theta, u
 
 # ============================================================
@@ -67,17 +72,18 @@ def _log_expectation(order, t_val, u_val, gamma1_val, gamma2_val, g1_val, g2_val
     with np.errstate(over="ignore"):
         span1 = np.maximum((np.minimum(u_val, g2_val) - g1_val) / g1_val, 0.0)
         span2 = np.maximum((u_val - g2_val) / g2_val, 0.0)
+        z1, z2 = -t_val * g1_val, -t_val * g2_val
 
     below = (
         math.log(gamma1_val)
         + order * math.log(g1_val)
-        + log_upper_gamma_scaled(order - gamma1_val, -t_val * g1_val, span1)
+        + log_upper_gamma_scaled(order - gamma1_val, z1, span1)
     )
     above = (
         math.log(gamma2_val)
         - gamma1_val * math.log1p((g2_val - g1_val) / g1_val)
         + order * math.log(g2_val)
-        + log_upper_gamma_scaled(order - gamma2_val, -t_val * g2_val, span2)
+        + log_upper_gamma_scaled(order - gamma2_val, z2, span2)
     )
     # A nan truncation gives nan, which `logaddexp` would also warn about.
     with np.errstate(invalid="ignore"):
@@ -353,7 +359,9 @@ def broken_power_law_log_mgf_derivative(
     Returns
     -------
     float or numpy.ndarray
-        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``.
+        ``log D^order M(t)`` in the broadcast shape of ``order`` and ``t_val``,
+        and ``nan`` where ``t_val * g1_val`` or ``t_val * g2_val`` leaves the
+        range of float64.
 
     Raises
     ------
@@ -368,9 +376,11 @@ def broken_power_law_log_mgf_derivative(
         raise ValueError(
             "E[Theta ** a] diverges for a >= gamma2; derivative at t = 0 does not exist"
         )
-    return _log_expectation(
-        order, t_val, np.inf, gamma1_val, gamma2_val, g1_val, g2_val
-    )
+    out = _log_expectation(order, t_val, np.inf, gamma1_val, gamma2_val, g1_val, g2_val)
+    t_arr = np.asarray(t_val, dtype=float)
+    kept = product_keeps_its_digits(t_arr, g1_val)
+    kept &= product_keeps_its_digits(t_arr, g2_val)
+    return np.where(kept, out, np.nan)[()]
 
 
 # ============================================================
@@ -443,6 +453,9 @@ def broken_power_law_factory(params):
         cgf_jax=lambda t_val: broken_power_law_cgf_jax(t_val, *values),
         pdf_func=lambda theta_val: broken_power_law_pdf(theta_val, *values),
         logpdf_func=lambda theta_val: broken_power_law_logpdf(theta_val, *values),
+        log_mgf_derivative=lambda order, t_val: broken_power_law_log_mgf_derivative(
+            order, t_val, *values
+        ),
         mgf_finite_below=0.0,
         imgf_sym=imgf_sym,
         imgf=lambda t_val, u_val: broken_power_law_imgf(t_val, u_val, *values),

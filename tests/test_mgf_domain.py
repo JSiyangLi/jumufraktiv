@@ -135,16 +135,14 @@ def _exact_moment_ratio(density, low, high):
     return float(numerator / denominator)
 
 
-def test_the_origin_is_exact_for_a_prior_whose_moment_exists():
-    """At `r = b` the uniform posterior's formula reads 0/0, and its value is finite.
-
-    The origin goes to the expectation route, which integrates `E[Theta^a]`.
-    """
+@pytest.mark.parametrize("method", ["auto", "expectation"])
+def test_the_origin_is_exact_for_a_prior_whose_moment_exists(method):
+    """At `r = b` the uniform posterior's symbolic MGF reads 0/0, and it is finite."""
     mp.mp.dps = 40
     expected = _exact_moment_ratio(
         lambda x: mp.mpf(1) / mp.mpf("1.5"), mp.mpf("0.5"), mp.mpf(2)
     )
-    post = _posterior("uniform")
+    post = _posterior("uniform", method=method)
 
     assert float(post.post_mgf(RATE, log=False)) == pytest.approx(expected, rel=1e-10)
     assert expected == pytest.approx(141.4041138, rel=1e-8)

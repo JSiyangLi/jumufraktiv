@@ -45,4 +45,5 @@ REFERENCE = PriorReference(
         # The jump at g2 falls on the 8th of the 41 panel edges.
         log_support=(np.log(0.4), np.log(0.4) + 5.0 * np.log(1.5 / 0.4)),
     ),
+    log_mgf_derivative=True,
 )

@@ -395,7 +395,11 @@ def dispatched(order, t, p, method, **kwargs):
 
 @pytest.mark.parametrize(
     ("p", "method"),
-    [(p, method) for p in PARAMETERS for method in ("auto", "symbolic", "bell")],
+    [
+        (p, method)
+        for p in PARAMETERS
+        for method in ("auto", "expectation", "symbolic", "bell")
+    ],
 )
 @pytest.mark.parametrize("order", [1, 2, 5])
 def test_integer_orders(p, order, method):
@@ -413,22 +417,23 @@ def test_integer_orders(p, order, method):
         (1.5, -0.01517, (0.5, 1.4999, 1.0, 6.5586)),
     ],
 )
-def test_auto_resolves_the_jump_at_the_break(order, t, p):
-    """The density jumps by gamma2 / gamma1 at g2, inside the quadrature range."""
-    assert dispatched(order, t, p, "auto") == pytest.approx(
+def test_the_quadrature_resolves_the_jump_at_the_break(order, t, p):
+    """The density jumps by gamma2 / gamma1 at g2, inside the range."""
+    assert dispatched(order, t, p, "expectation") == pytest.approx(
         log_exact(order, t, p), abs=1e-9
     )
 
 
+@pytest.mark.parametrize("method", ["auto", "expectation"])
 @pytest.mark.parametrize("g1", [1e-14, 1e13])
-def test_auto_does_not_depend_on_the_unit_of_theta(g1):
+def test_the_result_does_not_depend_on_the_unit_of_theta(g1, method):
     p = (0.8, 2.2, g1, 30.0 * g1)
-    assert dispatched(1, -1.0 / g1, p, "auto") == pytest.approx(
+    assert dispatched(1, -1.0 / g1, p, method) == pytest.approx(
         log_exact(1, -1.0 / g1, p), abs=1e-8
     )
 
 
-@pytest.mark.parametrize("method", ["auto", "scipy"])
+@pytest.mark.parametrize("method", ["auto", "expectation", "scipy"])
 def test_a_fractional_order(method):
     assert dispatched(1.5, -1.0, ORDINARY, method) == pytest.approx(
         log_exact(1.5, -1.0, ORDINARY), abs=1e-9
@@ -439,7 +444,7 @@ def test_a_fractional_order(method):
     ("order", "p"),
     [(2, ORDINARY), (1, (1.0, 3.0, 0.5, 2.0)), (2, (2.0, 3.0, 0.5, 2.0))],
 )
-@pytest.mark.parametrize("method", ["auto", "symbolic", "bell"])
+@pytest.mark.parametrize("method", ["auto", "expectation", "symbolic", "bell"])
 def test_an_integer_moment_between_the_slopes(order, p, method):
     """E[theta**a] is finite for gamma1 <= a < gamma2, and M^(a)(0) is it."""
     assert dispatched(order, 0.0, p, method) == pytest.approx(
@@ -484,7 +489,7 @@ def test_incomplete_derivative(method, upper):
 # --------------------------------------------------------------------------
 # A whole posterior
 # --------------------------------------------------------------------------
-@pytest.mark.parametrize("method", ["auto", "symbolic"])
+@pytest.mark.parametrize("method", ["auto", "expectation", "symbolic"])
 def test_poisson_posterior(method):
     data, scale = [1, 3, 2], 0.7
     a, b = sum(data), scale * len(data)
