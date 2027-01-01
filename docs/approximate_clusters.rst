@@ -104,15 +104,18 @@ removes the jumps first.
 The package therefore estimates :math:`\log Z` a second time, by importance sampling. It draws points
 from a mixture of two distributions and averages the ratio of the integrand to the density of that
 mixture. 10 000 points come from a distribution close to the integrand around :math:`\hat z`. Another
-2000 come from the distribution that the parameters would have without the observations they share,
-which covers every mode of their priors. The package then fits the first distribution to the weighted
-draws and repeats, until two rounds in which no few draws dominate the average agree within 0.1, and
-at most 20 times. The draws are the same in every run.
+2000 come from the distribution that the parameters would have without the observations they share. It
+has every mode of the priors, and a draw can lie in any combination of them. The package then fits the
+first distribution to the weighted draws and repeats, until two rounds in which no few draws dominate
+the average agree within 0.1, and at most 20 times. The draws are the same in every run. Draws seldom
+or never reach a combination of modes with a small weight, or one among many. The next paragraph gives
+the rule for that case.
 
 - The result is refused if the two estimates of :math:`\log Z` differ by more than 0.5. An error of
   0.5 multiplies a Bayes factor by 1.6, and the usual scales for Bayes factors count a difference of
   1 in :math:`\log Z` as weak evidence. The limit is a convention, and a stricter one can be applied
-  to ``estimated_error``.
+  to ``estimated_error``. It holds for each cluster. The errors of several approximate clusters add up
+  in the evidence of the model.
 - It is also refused if no two rounds agree, because too few draws fall where the integrand has its
   mass.
 
@@ -120,6 +123,32 @@ The package returns the approximation because it has no random error and varies 
 and the hyperparameters, as the fit of a hyperparameter needs. The field ``estimated_error`` is the
 approximation minus the sampling estimate, whose standard error is about 0.03 or less. So
 ``log_contribution - laplace.estimated_error`` of a cluster is the sampling estimate.
+
+**Separate modes.** A mixture prior, for instance of sources that are off or on, can have several modes.
+If :math:`k` parameters have two each, the integrand can have up to :math:`2^k` maxima. The search and
+the draws can then both miss the one that holds the integral, and agree on a wrong result. So the
+package looks at the parameters without the observations that they share. The *own curve* of a parameter
+is its prior density in :math:`\log \theta` times the factors of the observations that involve this
+parameter alone. Two maxima of it are separate modes if the logarithm of the curve falls by at least 1
+between them and the lower one.
+
+The product of the own curves is the integrand without the shared observations. Let
+:math:`Z_\text{own}` be its integral, :math:`w_i` the share of the own curve of parameter :math:`i` that
+lies outside the mode of :math:`\hat z_i`, and :math:`S` the largest value of the product of the other
+factors, :math:`\beta_j^{a_j} e^{-b_j \beta_j}` of the shared observations. The part of :math:`Z` in
+which parameter :math:`i` is in another mode is then at most
+
+.. math::
+
+   w_i \, Z_\text{own} \, S .
+
+The modes of parameter :math:`i` are *settled* if this is at most :math:`0.05 / k` of the
+approximation. The cluster is refused if they are not settled for two or more parameters. The weight of
+a mode alone does not decide this, because a large shared count can outweigh a prior weight of
+:math:`10^{-4}` or less. One parameter with unsettled modes is accepted, because the search visits each
+of its modes and the draws for one parameter cover all of them. Every prior with one mode in
+:math:`\log \theta` is settled if no other observation involves its parameter alone. These are all
+priors of the package except the mixtures. The jump of the broken power law makes no second mode.
 
 When the approximation is used
 ------------------------------
@@ -139,8 +168,9 @@ When the approximation is used
 - ``force_approximation=True`` approximates every cluster of two or more parameters. Comparing the
   result with the exact one shows the error for data like yours.
 
-A model with an approximate cluster emits a ``UserWarning`` with the number of such clusters. Its
-``repr`` gives the number too, and :attr:`~jumufraktiv.MGFLinearModel.clusters` says which they are.
+A model with an approximate cluster emits a ``UserWarning`` with the number of such clusters and the
+sum of their estimated errors. Its ``repr`` gives the number too, and
+:attr:`~jumufraktiv.MGFLinearModel.clusters` says which they are.
 
 The approximation covers the evidence alone. ``post_raw_moment``, ``post_mgf``, ``posterior`` and
 ``post_ratio_cdf`` raise ``NotImplementedError`` for the parameters of an approximate cluster, and
@@ -265,7 +295,7 @@ prior                  exposure 3             exposure 30 exposure 300
 ``"truncated normal"`` 0.10 (1.92)            0.15 (none) 0.06 (none)
 ``"uniform"``          0.43 (1.47), 9 refused 0.18 (none) 0.05 (none)
 ``"pareto"``           0.26 (none), 3 refused 0.25 (none) 0.14 (none)
-``"broken power law"`` 0.10 (none), 5 refused 0.19 (none) 0.15 (none)
+``"broken power law"`` 0.33 (none), 4 refused 0.19 (none) 0.15 (none)
 ====================== ====================== =========== ============
 
 **Many parameters that share one count.** The third table is for a single Poisson count :math:`n`
@@ -299,22 +329,22 @@ or concentrated near 0. Without the check it would return an error of 2.3 for :m
 that one parameter can fall while others rise. Counts for each parameter alone reduce the error.
 Broad priors with an end or a jump have errors of this kind for two parameters already.
 
-In the three tables ``estimated_error`` differs from the error by at most 0.02. It cannot show the part
-of an integral that both the search and the draws miss. Priors with several separate modes are the most
-likely to cause that. ``tests/benchmarks/laplace_errors.py`` prints every table on this page, and
-``tests/laplace_reference.py`` holds the hyperparameters of the first two.
+In the three tables ``estimated_error`` differs from the error by at most 0.02. It cannot show the
+part of an integral that both the search and the draws miss. The rule for separate modes is there to
+refuse the clusters in which that was found. ``tests/benchmarks/laplace_errors.py`` prints every
+table on this page, and ``tests/laplace_reference.py`` holds the hyperparameters of the first two.
 
 For a comparison of models that turns on a difference of 1 in the log evidence, read
 ``estimated_error`` of every approximate cluster, or check the approximation with another method.
 
-**Size and time.** A cluster of 12 parameters takes a few tenths of a second, one of 50 takes one to two
-seconds, and one of 100 four to six. A refusal takes longer, because the sampling repeats. The sampling
-can check few clusters of more than 100 parameters. Some of 130 parameters with 300 counts each were
-accepted in about 10 seconds, and all of 200 that were tried were refused after about 45 seconds. Most of
-the time goes into linear algebra on small matrices. A linear-algebra library that starts more threads
-than there are free cores can make a cluster of 50 parameters take ten times as long or more. Setting the
-environment variable ``OPENBLAS_NUM_THREADS=1``, or the one of your library, before Python starts avoids
-that.
+**Size and time.** A cluster of 12 parameters takes a few tenths of a second, one of 50 takes one to
+two seconds, and one of 100 four to six. A cluster that could not be checked takes longer, because
+the sampling repeats. The sampling can check few clusters of more than 100 parameters. Some of 130
+parameters with 300 counts each were accepted in about 10 seconds, and all of 200 that were tried
+were refused after about 45 seconds. Most of the time goes into linear algebra on small matrices. A
+linear-algebra library that starts more threads than there are free cores can make a cluster of 50
+parameters take ten times as long or more. Setting the environment variable
+``OPENBLAS_NUM_THREADS=1``, or the one of your library, before Python starts avoids that.
 
 Clusters that are refused
 -------------------------
@@ -323,16 +353,18 @@ The approximation raises a ``ValueError`` that names the cluster in these cases:
 
 - **The approximation is unreliable.** It differs by more than 0.5 from the estimate by importance
   sampling. The error message gives both numbers, without a constant that they share.
+- **Several parameters have separate modes that are not settled.** The error message names them. More
+  observations that involve one of these parameters alone separate its modes.
 - **The approximation could not be checked.** The sampling fails where a large count fixes the sum of
   several parameters to a small fraction of itself and little else tells them apart. The parameters
   then lie on a thin curved surface, which few draws hit. It can also fail for more than about 100
   parameters.
 - **The integrand has more than one maximum.** The approximation describes the highest one. It is
   refused if the integral around the others, by the Laplace approximation without corrections, is more
-  than 0.05 of that around the highest. The search starts from the values that the unshared
-  observations suggest, and from those that each parameter would have if it explained every observation
-  that involves it. It then moves one parameter at a time to another local maximum of its own, on a
-  grid with steps of 0.05 in :math:`\log \theta`, until no move leads higher.
+  than 0.05 of that around the highest. The search starts from the highest points of the own curves, and
+  from those of the curves that each parameter has if it explains every observation that involves it. It
+  then moves one parameter at a time to another local maximum of these two curves, on a grid with steps
+  of 0.05 in :math:`\log \theta`, until no move leads higher.
 - **A search fails.** It does not converge, or meets a density that is zero or undefined. A prior
   built by hand needs its ``support`` and its ``breakpoints``, and its density must be positive
   between them.
@@ -363,7 +395,7 @@ prior                  hyperparameters                         refused several m
 ``"beta prime"``       a=1, b=1, scale=1                       3       3              0          0
 ``"pareto"``           alpha=1, xi=0.2                         39      17             22         0
 ``"broken power law"`` gamma1=0.5, gamma2=1.5, g1=0.1, g2=2    40      21             19         0
-``"broken power law"`` gamma1=0.8, gamma2=2, g1=0.3, g2=5      40      19             21         0
+``"broken power law"`` gamma1=0.8, gamma2=2, g1=0.3, g2=5      40      18             22         0
 ====================== ======================================= ======= ============== ========== =========
 
 The last three priors are refused in most of these data sets, because the integrand then has several

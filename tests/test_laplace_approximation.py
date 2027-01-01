@@ -304,11 +304,19 @@ def test_a_search_beside_an_edge_goes_on():
     check_error(approximate(*arguments), MGFLinearModel(*arguments).evidence(), 0.26)
 
 
-def test_the_sampling_notices_a_maximum_that_the_search_missed(monkeypatch):
-    """With every parameter at 4.3, near 5, the log evidence would be -32.4."""
-    low = np.full(6, math.log(4.3))
-    monkeypatch.setattr(_Integrand, "mode", lambda self: self.climb(low))
-    refused("could not be checked", *on_off(SIX, [0] * 6, 7503, 0.0)[0])
+# Off, near 0.05, or on, near 1.
+RARE = {"weights": [0.99, 0.01], "alpha": [20.0, 400.0], "beta": [400.0, 400.0]}
+
+
+@pytest.mark.parametrize("count,on", [(60, False), (300, True)])
+def test_one_parameter_with_two_modes(count, on):
+    """The shared count shows which mode holds the integral, against its weight."""
+    low = MGFPrior.from_registry("gamma", {"alpha": 100.0, "beta": 400.0})
+    rare = MGFPrior.from_registry("gamma mixture", RARE)
+    arguments = [rare, low], [count], [[300.0, 300.0]]
+    model = approximate(*arguments)
+    check_error(model, MGFLinearModel(*arguments).evidence(), 0.002)
+    assert (model.clusters[0].laplace.mode[0] > 0.5) == on
 
 
 def test_an_improper_prior():
@@ -561,10 +569,47 @@ def test_two_close_maxima_are_told_apart():
 
 
 def test_a_second_maximum_with_a_small_share_is_left_out():
-    """The smaller one holds 1.7 per cent of the integral."""
-    arguments = narrow_modes(10.0, 200), [6, 2, 4], COUPLED
+    """The smaller one holds 1.9 per cent of the integral."""
+    arguments = [narrow_modes(10.0, 200), registry("gamma")], [4, 3, 1], COUPLED
     exact = MGFLinearModel(*arguments).evidence()
-    assert approximate(*arguments).evidence() - exact == pytest.approx(-0.017, abs=2e-3)
+    assert approximate(*arguments).evidence() - exact == pytest.approx(-0.019, abs=2e-3)
+
+
+def test_the_second_starting_point_finds_another_maximum():
+    """It holds a third of the integral, and most draws miss it."""
+    data, design, offset = overlapping_sources("pareto", 12, 3, 1)
+    refused("more than one maximum", registry("pareto"), data, design, offset=offset)
+
+
+def test_the_share_of_a_maximum_includes_the_jump_of_the_density():
+    """Without the jumps the second maximum would hold less than 0.05."""
+    params = {"gamma1": 0.5, "gamma2": 5.0, "g1": 0.05, "g2": 2.0}
+    prior = MGFPrior.from_registry("broken power law", params)
+    refused("more than one maximum", prior, [21, 21], [[10, 4], [4, 10]])
+
+
+def test_separate_modes_of_several_parameters_are_refused():
+    """The search ends at a combination that holds 1 per cent of the integral.
+
+    The mean of the shared count is 1224 with the first two parameters on or with the
+    last three. Draws around one of them never reach the other.
+    """
+    rare = MGFPrior.from_registry("gamma mixture", RARE)
+    design = np.array([[600.0, 600, 400, 400, 400]])
+    refused("modes for the parameters 0, 1, 2, 3, 4 of .* alone", rare, [1224], design)
+    # A count of its own tells for each of them whether it is on.
+    own = np.vstack([design, 50.0 * np.eye(5)])
+    model = approximate(rare, [1224, 48, 51, 1, 3, 2], own)
+    on = np.array(model.clusters[0].laplace.mode) > 0.5
+    assert on.tolist() == [True, True, False, False, False]
+
+
+def test_observations_alone_give_a_power_law_no_separate_modes():
+    """Each count has a background, and the density jumps at the break."""
+    prior = registry("broken power law")
+    design = np.vstack([20.0 * np.eye(2), [1.0, 1.0]])
+    arguments = prior, [60, 50, 5], design, [10.0, 10.0, 0.0]
+    check_error(approximate(*arguments), MGFLinearModel(*arguments).evidence(), 0.1)
 
 
 def test_a_cluster_whose_integral_diverges_is_refused():

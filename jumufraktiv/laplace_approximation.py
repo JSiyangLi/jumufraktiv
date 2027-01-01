@@ -41,6 +41,13 @@ with its jumps removed, by a constant factor on each side. It holds a parameter 
 end or at a kink where :math:`\ell` falls in both directions. The integral
 :math:`I_i` uses the density with its ends and jumps.
 
+**Separate modes.** The curve of a parameter is its prior times the observations that
+involve no other parameter. Where the curves of two or more parameters have several
+separate modes, the number of combinations grows exponentially, and the search and the
+draws can both miss the one that holds the integral. The approximation is refused if
+other modes could hold a part of the integral for two or more parameters, by an upper
+bound on that part.
+
 **The check.** Importance sampling with fixed draws estimates the same integral. The
 approximation is refused where the two differ by more than ``MAX_ERROR``, and where the
 sampling cannot estimate the integral. The approximation is returned because it has no
@@ -55,7 +62,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import stats
+from scipy import signal, stats
 from scipy.special import ndtri_exp
 
 from jumufraktiv.MGFPrior_class import MGFPrior
@@ -104,6 +111,10 @@ _SAME_MODE = 1e-3
 #: highest one. The approximation leaves it out. Without this limit the result would
 #: also jump where the highest maximum changes.
 _NEGLIGIBLE = 0.05
+#: Two maxima of the curve of one parameter are separate modes if the logarithm falls by
+#: at least this much between them and the lower one. The sampling covers two modes
+#: with a shallower dip between them.
+_DIP = 1.0
 #: Each piece of the support is scanned for starting values in steps of at most this
 #: in ``log(theta)``.
 _SCAN_STEP = 0.05
@@ -224,7 +235,7 @@ class _LogPrior:
         for start, stop in itertools.pairwise(self._edges):
             steps = math.ceil((stop - start) / _SCAN_STEP)
             pieces.append(np.linspace(start, stop, steps + 1))
-        return np.concatenate(pieces)
+        return np.unique(np.concatenate(pieces))
 
 
 class _Integrand:
@@ -255,6 +266,11 @@ class _Integrand:
         self.own._points = np.where(improper, points, own_points)
         self.own._design, self.own._offset = design[alone], offset[alone]
         self.own._powers = powers[alone]
+        # The largest value of the factor that `own` leaves out.
+        a, b, d = powers[~alone], rates[~alone], offset[~alone]
+        mean = np.maximum(a / b, d)
+        rest = np.where(b > 0.0, a * np.log(mean) - b * (mean - d), np.inf)
+        self._most_shared = np.inf if improper.any() else float(rest.sum())
 
     def likelihood(self, z: np.ndarray) -> np.ndarray:
         """Everything but the priors, at `z` of shape (..., k)."""
@@ -286,22 +302,23 @@ class _Integrand:
     # ------------------------------------------------------------------
     # Search for the mode
     # ------------------------------------------------------------------
-    def peaks(self, i: int, z: np.ndarray, log_density: np.ndarray) -> np.ndarray:
-        """The maximum on the grid `z`, and the local ones, with parameter `i` alone.
+    def peaks(
+        self, i: int, z: np.ndarray, log_density: np.ndarray, depth: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The log integrand on the grid `z` with parameter `i` alone, and its maxima.
 
-        `log_density` is its prior at `z`. Each observation that involves `i` is
-        explained by `i` and the offset.
+        `log_density` is the prior of `i` at `z`. Each observation that involves `i` is
+        explained by `i` and the offset. The maxima are indices into `z`, the highest
+        first. The others have a dip of at least `depth` on the way to a higher one.
         """
         rows, theta = self._design[:, i] > 0.0, np.exp(z)
         mean = self._offset[rows] + theta[:, None] * self._design[rows, i]
         curve = log_density + self._orders[i] * z + self._points[i] * theta
         curve += np.log(mean) @ self._powers[rows]
-        curve = np.pad(curve, 1, constant_values=-np.inf)
         curve[np.isnan(curve)] = -np.inf
-        # Rounding gives a flat curve many maxima, which do not count.
-        peak = curve[1:-1] > curve[:-2] + self._near
-        peak &= curve[1:-1] >= curve[2:]
-        return np.append(z[curve[1:-1].argmax()], z[peak])
+        padded = np.pad(curve, 1, constant_values=-np.inf)
+        found = signal.find_peaks(padded, prominence=depth)[0] - 1
+        return curve, np.append(curve.argmax(), found)
 
     def starts(self) -> tuple[list[np.ndarray], list[tuple[int, float]]]:
         """Two starting points, and the values to move single parameters to.
@@ -315,10 +332,54 @@ class _Integrand:
             z = prior.scan()
             log_density = prior(z)
             for i in columns:
-                found = [f.peaks(i, z, log_density) for f in (self.own, self)]
-                best[:, i] = [peaks[0] for peaks in found]
+                # Rounding gives a flat curve many maxima, which do not count.
+                found = [
+                    z[f.peaks(i, z, log_density, self._near)[1]]
+                    for f in (self.own, self)
+                ]
+                best[:, i] = [tops[0] for tops in found]
                 moves += [(i, at) for at in np.unique(np.concatenate(found))]
         return [*best], moves
+
+    def unsettled(self, mode: np.ndarray, value: float) -> list[int]:
+        r"""The parameters whose other modes could matter, if there are several.
+
+        Without the shared observations the integrand is the product of one curve for
+        each parameter. The factor of the shared observations is at most
+        ``exp(_most_shared)``. So the integral over the region in which parameter `i`
+        is in another mode of its curve is at most that value times the integrals of
+        the curves, the one of `i` over its other modes alone. The modes of `i` are
+        settled if this is negligible beside the result, whose logarithm is `value`.
+        """
+        k, own, cuts = mode.size, self.own, {}
+        for prior, columns in self._shared:
+            z = prior.scan()
+            log_density = prior(z)
+            for i in columns:
+                curve, tops = own.peaks(i, z, log_density, _DIP)
+                cuts[i] = [
+                    math.exp(z[a + curve[a:b].argmin()])
+                    for a, b in itertools.pairwise(np.unique(tops))
+                ]
+        several = [i for i in range(k) if cuts[i]]
+        if len(several) < 2:
+            return []
+
+        def log_integral(line):
+            return PosteriorTable(line, 0.0, 0.0).log_theta_moments()[0]
+
+        whole = [log_integral(own.along(i, mode)) for i in range(k)]
+        bound = float(own(mode)) + sum(whole) + self._most_shared
+        unsettled = []
+        for i in several:
+            low, high = self.priors[i].prior.support
+            pieces = list(itertools.pairwise([low, *cuts[i], high]))
+            del pieces[np.searchsorted(cuts[i], math.exp(mode[i]))]
+            others = [log_integral(own.along(i, mode, support=ends)) for ends in pieces]
+            log_share = np.logaddexp.reduce(others) - whole[i]
+            if bound + log_share > value + math.log(_NEGLIGIBLE / k):
+                unsettled.append(i)
+        return unsettled
 
     def maxima(self, starts, found) -> list[tuple]:
         """The maxima in `found` and those reached from `starts`, the highest first.
@@ -329,7 +390,12 @@ class _Integrand:
         for start in starts:
             maximum = self.climb(start)
             if all(np.abs(maximum[0] - z).max() > _SAME_MODE for _, z, *_ in found):
-                found.append((float(self(maximum[0])), *maximum))
+                # The height of the integrand itself, with its jumps.
+                height = float(self(maximum[0])) - sum(
+                    float(prior.jump(maximum[0][columns]).sum())
+                    for prior, columns in self._shared
+                )
+                found.append((height, *maximum))
         return sorted(found, key=lambda one: -one[0])
 
     def mode(self) -> tuple[np.ndarray, ...]:
@@ -450,14 +516,22 @@ class _Integrand:
     # ------------------------------------------------------------------
     # One parameter at a time, and all of them by sampling
     # ------------------------------------------------------------------
-    def along(self, i: int, mode: np.ndarray, power: float = 1.0) -> MGFPrior:
+    def along(
+        self,
+        i: int,
+        mode: np.ndarray,
+        power: float = 1.0,
+        support: tuple[float, float] | None = None,
+    ) -> MGFPrior:
         """The integrand as a function of parameter `i` alone, as a density.
 
         The logarithm of ``theta[i]`` has the density ``exp(power * (l - l(mode)))``,
         not normalised, where `l` is the log integrand with the other parameters held
-        at `mode`. This density keeps its jumps.
+        at `mode`. This density keeps its jumps. `support` restricts it to a part of
+        the support of the prior.
         """
         this = self.priors[i]
+        low, high = support or this.prior.support
         others = -float(self.likelihood(mode) + this(mode[i]))
 
         def log_integrand(theta):
@@ -469,8 +543,8 @@ class _Integrand:
         return MGFPrior(
             name=this.prior.name,
             logpdf_func=log_integrand,
-            support=this.prior.support,
-            breakpoints=this.prior.breakpoints,
+            support=(low, high),
+            breakpoints=tuple(x for x in this.prior.breakpoints if low < x < high),
         )
 
     def normal_scores(
@@ -505,7 +579,7 @@ class _Integrand:
         """Estimate the logarithm of the integral by importance sampling.
 
         The draws are the same in every call. One part of them comes from the product
-        of the densities of `own`, which covers every mode of the priors. The others
+        of the densities of `own`, which has every mode of the priors. The others
         come from a multivariate t distribution for the scores of `normal_scores`. Its
         first covariance is that of the approximation, and each round of draws gives
         the mean and the covariance for the next one.
@@ -645,7 +719,8 @@ def laplace_approximation(
     ------
     ValueError
         If a search fails, if other maxima hold more than 1 / 20 of the integral around
-        the highest one, if the matrix of second derivatives is not finite or not
+        the highest one, if several parameters have separate modes that could matter,
+        if the matrix of second derivatives is not finite or not
         positive definite, if the matrix :math:`C` of the module docstring is not
         positive definite, or if importance sampling disagrees with the result or
         cannot check it.
@@ -679,6 +754,17 @@ def laplace_approximation(
         log_integrals, mean, variance = np.transpose(lines)
         log_coupling, precision = _coupling(hessian, mean - mode, variance)
         value = peak + float(log_integrals.sum()) + log_coupling
+        unsettled = integrand.unsettled(mode, value)
+        if len(unsettled) > 1:
+            names = ", ".join(map(str, unsettled))
+            raise ValueError(
+                f"the priors and the observations of one parameter alone leave "
+                f"separate modes for the parameters {names} of the cluster, counted "
+                f"from 0. The number of combinations of these modes grows "
+                f"exponentially, and a search can miss the one that holds the "
+                f"integral. Observations of these parameters alone would separate the "
+                f"modes. {_INSTEAD}"
+            )
         sampled = integrand.sampled(mode, precision)
     if not abs(value - sampled) <= MAX_ERROR:
         raise ValueError(

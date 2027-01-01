@@ -35,8 +35,9 @@ without a deprecation period.
 - **`MGFLinearModel(approximation="laplace")`** gives the evidence of clusters that are too large to
   expand or that share an observation of fractional order, by a corrected Laplace approximation. The
   default raises an error, as before. Each approximation is checked by importance sampling and refused
-  where the two differ by more than 0.5 in the log evidence. The model warns, `clusters` holds the
-  estimated errors, and posterior results of an approximate cluster are refused.
+  where the two differ by more than 0.5 in the log evidence. A cluster in which several parameters have
+  separate modes is refused too, unless observations of each parameter alone show its mode. The model warns,
+  `clusters` holds the estimated errors, and posterior results of an approximate cluster are refused.
   `force_approximation=True` applies it to every coupled cluster. The new page "Approximate clusters"
   gives the formula and its measured errors.
 - **Closed forms for the derivatives of the `pareto`, `uniform`, `heaviside` and
