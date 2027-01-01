@@ -318,7 +318,9 @@ def test_a_linear_model_refuses_an_improper_posterior():
 
     # An order of 1/2 has no expansion, and the same order decides.
     pareto = registry_prior("pareto", alpha=0.4, xi=1.0)
-    with pytest.raises(ValueError, match=r"1 is improper at a = 0\.5, b = 0\. .*'pareto'"):
+    with pytest.raises(
+        ValueError, match=r"1 is improper at a = 0\.5, b = 0\. .*'pareto'"
+    ):
         MGFLinearModel(
             [gamma, pareto],
             [0.5],
