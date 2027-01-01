@@ -1,4 +1,4 @@
-"""A posterior density tabulated over the whole of its mass.
+"""Integrals of a posterior density, where derivatives of the MGF lose digits.
 
 :class:`~jumufraktiv.MGFDerivative` takes the posterior CDF and moments from
 derivatives of the prior's MGF. Two quantities lose their digits on the way: a
@@ -7,14 +7,27 @@ and the upper tail probability (as ``1 - CDF``) once the CDF rounds to 1.
 :class:`PosteriorTable` integrates the density for both. It also gives
 :meth:`~jumufraktiv.MGFDerivative.post_quantile` its starting points and
 brackets, which would otherwise take many evaluations of the CDF.
+
+A raw moment, the posterior MGF and the predictive density are ratios of two
+derivatives, whose logarithms can be too large for their difference to be accurate.
+:class:`CentredPosterior` computes the ratio from integrals about the peak of the
+posterior.
 """
+
+import copy
 
 import numpy as np
 
 from jumufraktiv.numeric_expectation import (
+    _EPS,
     _NEGLIGIBLE_PANEL,
+    DEFAULT_TOL,
     RULE_NODES,
     RULE_WEIGHTS,
+    _log_ratio,
+    expectationDeriv,
+    over_first_prior,
+    peak_of_integrand,
     resolve_panels,
 )
 from jumufraktiv.root_finding import bisectioned_newton_np
@@ -22,6 +35,107 @@ from jumufraktiv.root_finding import bisectioned_newton_np
 #: The table ends where the log density of log(theta) has fallen by this much,
 #: which is where its exponential, relative to the peak, leaves float64.
 _DROP = 700.0
+
+#: Largest `digits_lost` at which a method named by the caller is used.
+MAX_LOSS = 1e-5
+
+
+def digits_lost(order, t, log_abs):
+    """Estimate the relative error of a ratio of two derivatives at this size.
+
+    The ratio is the exponential of a difference of two logarithms. Each is a sum of
+    terms such as ``log Gamma(a)`` and ``a log|t|``, so its rounding is that of the
+    largest term, which can be larger than the sum.
+
+    Parameters
+    ----------
+    order, t, log_abs : float or numpy.ndarray
+        Order, evaluation point, and ``log D^a M(t)`` there.
+
+    Returns
+    -------
+    float or numpy.ndarray
+    """
+    log_t = np.log(np.where(np.equal(t, 0.0), 1.0, np.abs(t)))
+    largest = 1.0 + np.log(np.maximum(order, 1.0)) + np.abs(log_t)
+    return _EPS * (np.abs(log_abs) + order * largest)
+
+
+class CentredPosterior:
+    """Posterior expectations as integrals about a peak of the posterior.
+
+    With ``theta0`` at the peak of the integrand of ``D^a M(t)``,
+
+    .. math::
+
+        \\log D^a M(t) = a\\log\\theta_0 + t\\theta_0
+            + \\log E\\big[(\\Theta/\\theta_0)^a e^{t(\\Theta - \\theta_0)}\\big].
+
+    The first two terms hold almost all of a large logarithm. In the ratio of two
+    derivatives they leave ``q log(theta0) + r theta0``, where ``q`` and ``r`` are
+    the differences of the orders and of the points, so nothing large is subtracted.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        Prior supplying a density.
+    order, t : float
+        The order ``a`` and the evaluation point ``t = -b``.
+    tol : float, optional
+        Relative tolerance of each integral.
+    """
+
+    def __init__(self, prior, order, t, tol=DEFAULT_TOL):
+        self.prior, self.order, self.t, self._tol = prior, order, t, tol
+        self.theta0 = float(
+            peak_of_integrand(prior, np.array([order]), np.array([t]))[0]
+        )
+        self._log_mass = self._integral(0.0, 0.0)
+
+    def _integral(self, q, r, u=None):
+        """Log of the centred integral at the order ``a + q`` and point ``t + r``."""
+        return expectationDeriv(
+            np.add(self.order, q),
+            self.prior,
+            np.add(self.t, r),
+            u=u,
+            complete=u is None,
+            tol=self._tol,
+            _theta0=self.theta0,
+        )[0]
+
+    def log_expectation(self, q=0.0, r=0.0, u=None):
+        """Log of the posterior expectation of ``theta^q e^(r theta)``, below `u`.
+
+        Parameters
+        ----------
+        q, r, u : float or numpy.ndarray
+            They broadcast against each other. Without `u` the whole posterior counts.
+
+        Returns
+        -------
+        float or numpy.ndarray
+        """
+        factor = np.multiply(q, np.log(self.theta0)) + np.multiply(r, self.theta0)
+        return factor + (self._integral(q, r, u) - self._log_mass)
+
+    def weighted(self, prior):
+        """The same normalising constant beside another prior.
+
+        `prior` is the first prior with its density multiplied by a function of
+        ``theta``, which becomes a factor of :meth:`log_expectation`.
+        """
+        out = copy.copy(self)
+        out.prior = prior
+        return out
+
+    def log_tilt(self, theta):
+        """Log of the posterior density over the prior density at each `theta`."""
+        return (
+            self.order * _log_ratio(theta, self.theta0)
+            + self.t * (theta - self.theta0)
+            - self._log_mass
+        )
 
 
 class PosteriorTable:
@@ -47,6 +161,7 @@ class PosteriorTable:
     """
 
     def __init__(self, prior, order, t):
+        prior, order, t = over_first_prior(prior, order, t)
         panels, tail, rounding = resolve_panels(prior, order, t, _DROP)
         self._integrand = panels.integrand
         # The estimate carries a safety factor of 4, which `moments_about_mean`

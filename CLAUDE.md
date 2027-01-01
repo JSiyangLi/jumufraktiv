@@ -133,7 +133,7 @@ them.
 |---|---|
 | `like_stats/` | the fourteen likelihood modules, which supply `a(y)`, `b(y)`, `c(y)`, and their shared input handling in `_common.py` |
 | `MGFLinearModel_class.py` | several latent parameters behind `β = d + R Θ`. It splits the evidence into derivatives for one parameter each and refuses what does not split. `clusters` reports the parts |
-| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio |
+| `posterior_table.py` | the posterior density integrated over a grid of cells, for central moments, upper tails, quantile brackets and the CDF of a ratio. `CentredPosterior`, for ratios of derivatives whose logarithms are large |
 | `root_finding.py` | vectorised bisection and Newton solvers, NumPy and JAX |
 | `special.py` | incomplete-gamma functions on the log scale, `expint`, the SymPy function `Expint` |
 | `symbols.py`, `logsum.py`, `symbolic_cache.py` | canonical SymPy symbols, log-space subtraction, memo of derivatives and compiled functions |
@@ -144,12 +144,14 @@ them.
 
 **Layer rules**
 
-- `MGFDerivative` differentiates nothing itself: it asks `mgfDerivative`. The exception is
-  `PosteriorTable`, which integrates the posterior density with the panels of
-  `numeric_expectation`. A central moment as a difference of raw moments, and an upper tail
-  as `1 − CDF`, lose their digits, and no backend offers those integrals.
-- `MGFLinearModel` asks `mgfDerivative` for every derivative. It looks at whether a prior
-  declares a closed form only to choose between an expansion and one quadrature.
+- `MGFDerivative` differentiates nothing itself: it asks `mgfDerivative`. The exceptions are
+  `PosteriorTable` and `CentredPosterior`, which integrate the posterior density with
+  `numeric_expectation`. A central moment as a difference of raw moments, an upper tail
+  as `1 − CDF`, and a ratio of two derivatives with large logarithms lose their digits, and
+  no backend offers those integrals.
+- `MGFLinearModel` asks `mgfDerivative` for every derivative, except in a ratio of two with
+  large logarithms. It looks at whether a prior declares a closed form only to choose between
+  an expansion and one quadrature.
 - `derivativeDispatch` reads priors through the `MGFPrior` interface only. It must not know
   which distribution it is handling.
 - Priors never import from the inference layer.
@@ -597,6 +599,24 @@ not a substitute.
 of two integrals can be written as one integral over the interval between them, use that:
 `special.log_upper_gamma_scaled(a, z, span)` does it for the Pareto and broken power-law
 priors, and for the derivatives of the uniform and heaviside priors at `t ≤ 0`.
+
+**A ratio of two derivatives** (a raw moment, the posterior MGF, the predictive, the CDF, the
+evidence of an update) is the exponential of a difference of two logarithms, and its relative
+error is their absolute one. At `a = 2`, `b = 1e12` and a prior that starts at 3 they are
+about 3e12, which leaves four digits. `digits_lost` in `posterior_table.py` estimates the
+loss from the sizes of `log Dᵃ M(t)`, `a log a` and `a log|t|`. Past `1e-10`, `auto` and
+`expectation` use `CentredPosterior`, which integrates `(θ/θ₀)^a e^{t(θ−θ₀)} p(θ)` with `θ₀`
+at the peak and adds `q log θ₀ + r θ₀` for the changes `q` and `r` of the order and the
+point. Every other method raises above `MAX_LOSS`. Pass `q` and `r` themselves, because
+`t + r` rounds.
+
+- A `_PosteriorPrior` with such a normaliser holds a `CentredPosterior` in `_centred` and
+  declares no closed form. Its own density, evaluated at a rounded `θ` on the side of a narrow
+  peak, has few digits, so `over_first_prior` and `expectationDeriv` integrate the first prior.
+- `MGFLinearModel` takes `θ₀` near the peak of its own posterior, which can be far from that
+  of a posterior used as its prior.
+- The result carries the rounding of the prior density, as every integral does, and is
+  refused above `1e-2`.
 
 **Quantiles are solved in log space.** Below the median `post_quantile` solves
 `log F(x) = log p`, above it `log(1 − F(x)) = log(1 − p)`, and `tol` is a tolerance on that

@@ -69,12 +69,16 @@ from jumufraktiv.MGFDerivative_class import (
 )
 from jumufraktiv.MGFPrior_class import MGFPrior
 from jumufraktiv.numeric_expectation import (
+    DEFAULT_TOL,
+    _log_ratio,
     check_integral_exists,
     expectation_is_available,
     expectationDeriv,
     log_prior_density,
+    over_first_prior,
+    peak_of_integrand,
 )
-from jumufraktiv.posterior_table import PosteriorTable
+from jumufraktiv.posterior_table import MAX_LOSS, PosteriorTable, digits_lost
 from jumufraktiv.symbols import t as t_symbol
 
 #: Largest size of a polynomial expansion in several latent parameters, in
@@ -241,6 +245,9 @@ class MGFLinearModel:
     :math:`D^a e^{t\\beta} = \\beta^a e^{t\\beta}` holds only for
     :math:`\\beta > 0`.
 
+    Joint posterior moments and the joint MGF are ratios. At large orders or rates they
+    follow the rule in the notes of :class:`~jumufraktiv.MGFDerivative`.
+
     Examples
     --------
     >>> # Four counts in two groups. Each group's rate is a known multiple of
@@ -320,6 +327,11 @@ class MGFLinearModel:
             raise ValueError(
                 f"design must be a 2-D array with one row per observation: "
                 f"expected shape ({m}, n), got {self.design.shape}"
+            )
+        if self.design.shape[1] == 0:
+            raise ValueError(
+                "design has no columns, so the model has no latent parameter. It "
+                "needs one column per latent parameter."
             )
         offset_arr = _non_negative(offset, "offset")
         if offset_arr.shape not in {(), (1,), (m,)}:
@@ -460,21 +472,65 @@ class MGFLinearModel:
     # ========================================================
     # THE EXPECTATION EVERYTHING COMES FROM
     # ========================================================
-    def _log_expectation(self, q: ArrayLike = 0.0, r: ArrayLike = 0.0) -> float:
-        """`log c(y) E[Π_i Θ_i^{q_i} e^{r_i Θ_i} Π_j β_j^{a_j} e^{-b_j β_j}]`.
+    def _log_posterior_expectation(
+        self, q: ArrayLike = 0.0, r: ArrayLike = 0.0
+    ) -> float:
+        """`log E[Π_i Θ_i^{q_i} e^{r_i Θ_i} | y]`, a joint moment or MGF.
 
-        The evidence is the value at `q = r = 0`, and every joint posterior
-        moment or MGF is a ratio of two such values. `q` and `r` broadcast to
-        shape (n,).
+        `q` and `r` broadcast to shape (n,).
         """
-        return self._log_total(self._log_cluster_factors(q, r))
+        theta0 = self._centres
+        below = (
+            self._log_factors
+            if theta0 is None
+            else self._log_cluster_factors(theta0=theta0)
+        )
+        above = self._log_cluster_factors(q, r, theta0)
+        return float(sum(new - old for new, old in zip(above, below, strict=True)))
+
+    @cached_property
+    def _centres(self) -> np.ndarray | None:
+        """A point near the peak of each latent parameter's posterior, shape (n,).
+
+        It is the peak without the offsets. `None` where the factors are small enough
+        that the difference of two of their logarithms keeps its digits.
+        """
+        several = self._several
+        orders = self._orders + self._a[several] @ (self.design[several] > 0.0)
+        factors = np.empty(orders.shape)
+        for plan, factor in zip(self._plan, self._log_factors, strict=True):
+            factors[plan.columns] = factor
+        lost = np.max(digits_lost(orders, self._points, factors))
+        if lost <= DEFAULT_TOL:
+            return None
+        if self.method not in {"auto", "expectation"}:
+            if lost <= MAX_LOSS:
+                return None
+            raise ValueError(
+                f"method='{self.method}' gives this posterior quantity a relative "
+                f"error of about {lost:.0e}, and the limit is {MAX_LOSS:g}. It is a "
+                "ratio of derivatives with large logarithms. Use method='auto', "
+                "which integrates the densities about the peak of the posterior."
+            )
+        theta0 = np.empty(orders.shape)
+        for prior in {id(prior): prior for prior in self.priors}.values():
+            chosen = np.array([each is prior for each in self.priors])
+            theta0[chosen] = peak_of_integrand(
+                prior, orders[chosen], self._points[chosen]
+            )
+        return theta0
 
     def _log_cluster_factors(
-        self, q: ArrayLike = 0.0, r: ArrayLike = 0.0
+        self,
+        q: ArrayLike = 0.0,
+        r: ArrayLike = 0.0,
+        theta0: np.ndarray | None = None,
     ) -> list[float]:
-        """The log of the factor of each cluster in that expectation.
+        """`log E[Π_i Θ_i^{q_i} e^{r_i Θ_i} Π_j β_j^{a_j} e^{-b_j β_j}]`, by cluster.
 
-        Factors free of `Θ` are left out: they are in `_log_free`.
+        Factors free of `Θ` are left out: they are in `_log_free`. The evidence is
+        the value at `q = r = 0`. With `theta0`, shape (n,), each factor is divided
+        by a number that does not depend on `q` or `r`.
         """
         orders = self._orders + q
         points = self._points + r
@@ -490,15 +546,29 @@ class MGFLinearModel:
         # One batch for every derivative the expansions need.
         column = self._column
         batch = self._log_derivatives(
-            column, orders[column] + self._power, points[column]
+            column, orders[column] + self._power, points[column], theta0
         )
+        shift = np.zeros(orders.shape)
+        if theta0 is not None:
+            shift = q * np.log(theta0) + r * theta0
+            batch += shift[column] + self._power * np.log(theta0)[column]
         pieces = iter(np.split(batch, self._ends[:-1]))
         factors = []
         for plan in self._plan:
             log_terms = plan.expansion
             if log_terms is None:
                 i = plan.columns[0]
-                factors.append(self._log_integral(i, orders[i], points[i], plan.rows))
+                centre = None if theta0 is None else theta0[i]
+                weighted = self._weighted(i, orders[i], points[i], plan.rows, centre)
+                first, order, point = over_first_prior(
+                    self.priors[i], orders[i], points[i]
+                )
+                if centre is None and first is not self.priors[i]:
+                    posterior = self.priors[i]._centred.weighted(weighted)
+                    value = posterior.log_expectation(orders[i], points[i])
+                else:
+                    value, _ = expectationDeriv(order, weighted, point, _theta0=centre)
+                factors.append(shift[i] + value)
                 continue
             for values in np.ix_(*(next(pieces) for _ in log_terms.shape)):
                 log_terms = log_terms + values
@@ -552,10 +622,20 @@ class MGFLinearModel:
                 out = grown
         return out
 
-    def _log_integral(
-        self, column: int, order: float, point: float, rows: np.ndarray
-    ) -> float:
-        """`log ∫ θ^order e^{point θ} p(θ) Π_{j in rows} (d_j + R_j θ)^{a_j} dθ`."""
+    def _weighted(
+        self,
+        column: int,
+        order: float,
+        point: float,
+        rows: np.ndarray,
+        theta0: float | None = None,
+    ) -> MGFPrior:
+        """The density `p(θ) Π_{j in rows} (d_j + R_j θ)^{a_j}`, as a prior.
+
+        `order` and `point` are those at which it is integrated. With `theta0`, it is
+        divided by the value of that product at `theta0`. Where the prior is a
+        posterior that holds a `CentredPosterior`, `p` is its first prior.
+        """
         prior = self.priors[column]
         d, r, a = self.offset[rows], self.design[rows, column], self._a[rows]
         check_integral_exists(order + a.sum(), point, np.inf, prior)
@@ -566,22 +646,35 @@ class MGFLinearModel:
         tilt = getattr(prior, "_order", 0.0), getattr(prior, "_rate", 0.0)
         mode = _mode_of_factors(order + tilt[0], point - tilt[1], d, r, a)
         breakpoints = {*prior.breakpoints, *([mode] if lower < mode < upper else [])}
-        log_density = log_prior_density(prior)
-        weighted = MGFPrior(
+        first = over_first_prior(prior, order, point)[0]
+        log_density = log_prior_density(first)
+
+        def log_factors(theta):
+            factors = d + r * theta[..., None]
+            if theta0 is None:
+                return np.log(factors) @ a
+            return _log_ratio(factors, d + r * theta0) @ a
+
+        return MGFPrior(
             name=prior.name,
-            logpdf_func=lambda theta: (
-                log_density(theta) + np.log(d + r * theta[..., None]) @ a
-            ),
+            logpdf_func=lambda theta: log_density(theta) + log_factors(theta),
             support=prior.support,
             breakpoints=tuple(breakpoints),
-            mgf_finite_below=prior.mgf_finite_below,
+            mgf_finite_below=first.mgf_finite_below,
         )
-        return expectationDeriv(order, weighted, point)[0]
 
     def _log_derivatives(
-        self, column: np.ndarray, orders: np.ndarray, points: np.ndarray
+        self,
+        column: np.ndarray,
+        orders: np.ndarray,
+        points: np.ndarray,
+        theta0: np.ndarray | None = None,
     ) -> np.ndarray:
-        """`log D^a M_i(t)` for each column, order and point, in one call a prior."""
+        """`log D^a M_i(t)` for each column, order and point, in one call a prior.
+
+        With `theta0`, each derivative is divided by `theta0^a e^{t theta0}`, and the
+        normalising constant of a prior that holds a `CentredPosterior` is left out.
+        """
         out = np.zeros(orders.size)
         owner = np.array([id(prior) for prior in self.priors])[column]
         for prior in {id(prior): prior for prior in self.priors}.values():
@@ -591,9 +684,19 @@ class MGFLinearModel:
             known = (orders == 0.0) & (points == 0.0) & proper
             chosen = (owner == id(prior)) & ~known
             request = orders[chosen], points[chosen]
-            out[chosen], sign = mgfDerivative(
-                request[0], prior, method=self.method, t=request[1], **self._options
-            )
+            if theta0 is None:
+                out[chosen], sign = mgfDerivative(
+                    request[0], prior, method=self.method, t=request[1], **self._options
+                )
+            else:
+                first, order, point = over_first_prior(prior, *request)
+                out[chosen], sign = expectationDeriv(
+                    order,
+                    first,
+                    point,
+                    tol=self._options.get("tol", DEFAULT_TOL),
+                    _theta0=theta0[column[chosen]],
+                )
             if np.any(sign < 0):
                 raise ValueError(
                     "a derivative of the prior MGF came out negative, which "
@@ -736,7 +839,7 @@ class MGFLinearModel:
         1.500000
         """
         q = self._per_column(q, "q")
-        value = self._log_expectation(q=q) - self._log_evidence
+        value = self._log_posterior_expectation(q=q)
         return value if log else _exp(value)
 
     def post_mgf(self, r: ArrayLike, log: bool = True) -> float:
@@ -778,7 +881,7 @@ class MGFLinearModel:
                     f"posterior MGF of latent parameter {column} is computed; "
                     f"r must be below {bound - self._points[column]:g}"
                 )
-        value = self._log_expectation(r=r) - self._log_evidence
+        value = self._log_posterior_expectation(r=r)
         return value if log else _exp(value)
 
     def _per_column(self, values: ArrayLike, name: str) -> np.ndarray:

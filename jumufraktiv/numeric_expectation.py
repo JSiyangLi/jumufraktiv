@@ -969,12 +969,41 @@ class _ScaledIntegrand:
         self.pieces = pieces
         self.peak = peak
         self.slope = pieces.order + 1.0
-        self.density_at_peak = height - (self.slope * np.log(peak) + pieces.t * peak)
+        every = np.arange(peak.size)
+        self.density_at_peak = pieces.density_at(peak[None], every)[0]
 
-        # One scale per element, so that its pieces add up.
+        # One scale per element, so that its pieces add up. It is the height of the
+        # highest piece, and `highest` gives the row of that piece.
         self.offset = np.full(n_elements, -np.inf)
         np.maximum.at(self.offset, pieces.element, height)
-        self.shift = height - self.offset[pieces.element]
+        self.highest = np.zeros(n_elements, dtype=int)
+        at_top = height == self.offset[pieces.element]
+        self.highest[pieces.element[at_top]] = every[at_top]
+        # A difference of two heights would carry the rounding of both.
+        top = self.highest[pieces.element]
+        self.shift = self._height_above(peak[top], every) + (
+            self.density_at_peak - self.density_at_peak[top]
+        )
+
+    def _height_above(self, theta, rows):
+        """``(a + 1) log(peak / theta) + t (peak - theta)``, for the given rows."""
+        peak = self.peak[rows]
+        return self.slope[rows] * _log_ratio(peak, theta) + self.pieces.t[rows] * (
+            peak - theta
+        )
+
+    def log_scale_about(self, theta0, elements):
+        """Log of the integrand at each element's peak, measured from `theta0`.
+
+        The part left out is ``a log(theta0) + t theta0``, which can be many orders
+        of magnitude larger than what is returned.
+        """
+        rows = self.highest[elements]
+        return (
+            self._height_above(theta0, rows)
+            + np.log(theta0)
+            + self.density_at_peak[rows]
+        )
 
     def exponent(self, z, rows):
         """Return the log integrand relative to the element's peak.
@@ -1328,13 +1357,14 @@ def resolve_panels(prior, order, t, drop):
         size = panels.integrals()
         if not np.all(np.isfinite(size)):
             _refuse_undefined(0, describe)
-        # `theta` rounds too, which shifts a steep integrand by its slope in
-        # log(theta) times the rounding. The halves give the slope.
+        # The distance from the peak rounds too, which shifts a steep integrand by
+        # its slope in log(theta) times the rounding. The halves give the slope.
         with np.errstate(divide="ignore", invalid="ignore"):
             steps = np.abs(np.log(panels.halves[0] / panels.halves[1]))
         slope = 2.0 * np.where(np.isfinite(steps), steps, 0.0) / panels.width
         tolerance = np.maximum(_PANEL_TOL, rounding[panels.rows])
-        tolerance = np.maximum(tolerance, 16.0 * _EPS * slope)
+        distance = np.minimum(np.abs(panels.left) + panels.width, 1.0)
+        tolerance = np.maximum(tolerance, 16.0 * _EPS * slope * distance)
         rough = np.abs(panels.whole - size) > tolerance * size
         rough &= size > np.max(size) * _NEGLIGIBLE_PANEL
         if not np.any(rough):
@@ -1360,7 +1390,7 @@ def resolve_panels(prior, order, t, drop):
     return panels, tail, rounding
 
 
-def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
+def _log_expectation(log_density, edges, scan, order, t, u, tol, name, theta0=None):
     """Compute the log of each requested integral.
 
     Parameters
@@ -1377,6 +1407,8 @@ def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
         Relative tolerance for each integral.
     name : str
         The prior's name, for error messages.
+    theta0 : numpy.ndarray, shape (n,), optional
+        Return the log of ``E[(Theta / theta0)^a exp(t (Theta - theta0))]`` instead.
 
     Returns
     -------
@@ -1414,7 +1446,11 @@ def _log_expectation(log_density, edges, scan, order, t, u, tol, name):
         below = _evaluate(log_density, np.nextafter(u[empty], 0.0))
         if np.any(np.isposinf(u[empty]) | (below > -np.inf)):
             raise _no_mass_error(name)
-    results[held] = panels.integrand.offset[held] + np.log(total[held])
+    if theta0 is None:
+        scale = panels.integrand.offset[held]
+    else:
+        scale = panels.integrand.log_scale_about(theta0[held], np.flatnonzero(held))
+    results[held] = scale + np.log(total[held])
     return results
 
 
@@ -1468,13 +1504,18 @@ def check_integral_exists(order, t, u, prior):
     limit = float(getattr(prior, "max_finite_moment", np.inf))
     name = getattr(prior, "name", "this prior")
 
-    # The bound itself diverges except at the origin, where `E[Theta^a]` may
-    # exist and `max_finite_moment` decides.
+    # A positive bound is refused itself. The integral diverges there for most priors
+    # and orders, and the prior does not say for which. At the origin it is
+    # `E[Theta^a]`, and `max_finite_moment` decides.
     beyond = untruncated & ((t > bound) if bound == 0.0 else (t >= bound))
     if np.any(beyond):
+        point = np.max(t[beyond])
+        fails, end = "diverges", ""
+        if point == bound:
+            fails, end = "is not computed", ", and the end of that range is refused"
         raise ValueError(
-            f"D^a M(t) = E[Theta^a e^(t Theta)] diverges at t = {t[beyond][0]:.6g} "
-            f"for prior '{name}': its MGF is finite only for t < {bound:g}."
+            f"D^a M(t) = E[Theta^a e^(t Theta)] {fails} at t = {point:.6g} for prior "
+            f"'{name}': its MGF is finite only for t <= {bound:g}{end}."
         )
     no_moment = untruncated & (t == 0.0) & (order >= limit)
     if np.any(no_moment):
@@ -1608,6 +1649,47 @@ def _check_against_mgf(prior, t, tol):
     prior._compared = (subject, {**compared, **results})
 
 
+def over_first_prior(prior, order, t):
+    """Return the request ``(prior, order, t)`` as one of the first prior.
+
+    Around its narrow peak, the density of a posterior with a large order or rate is
+    known to a few digits only. Such a posterior, used as a prior, holds a
+    `CentredPosterior` in `_centred`, and the density of the first prior is
+    integrated in place of its own. Any other prior is returned as it is.
+    """
+    centred = getattr(prior, "_centred", None)
+    if centred is None:
+        return prior, order, t
+    return centred.prior, centred.order + order, centred.t + t
+
+
+def peak_of_integrand(prior, order, t):
+    """Return the ``theta`` near which ``theta^(order + 1) e^(t theta) p(theta)`` peaks.
+
+    Parameters
+    ----------
+    prior : MGFPrior
+        Prior supplying a density.
+    order, t : numpy.ndarray, shape (n,)
+        Derivative orders and evaluation points.
+
+    Returns
+    -------
+    numpy.ndarray, shape (n,)
+    """
+    prior, order, t = over_first_prior(prior, order, t)
+    request = order, t, np.full(order.shape, np.inf)
+    pieces, nodes, values = _split_into_pieces(*_scan_support(prior), *request)
+    if np.unique(pieces.element).size < order.size:
+        raise _no_mass_error(prior.name)
+    peak, height, _ = _locate_peak(pieces, nodes, values)
+    # The highest piece of each element comes last and is the one that is kept.
+    ascending = np.argsort(height)
+    out = np.empty(order.shape)
+    out[pieces.element[ascending]] = peak[ascending]
+    return out
+
+
 def expectationDeriv(
     order,
     prior,
@@ -1616,6 +1698,7 @@ def expectationDeriv(
     complete=True,
     log=True,
     tol=DEFAULT_TOL,
+    _theta0=None,
 ):
     """Evaluate ``D^order M(t)`` as ``E[Theta^order e^{t Theta}]``.
 
@@ -1642,6 +1725,11 @@ def expectationDeriv(
         its own. Defaults to :data:`DEFAULT_TOL`. Where rounding in the density
         is larger than ``tol`` the result carries that rounding, up to a relative
         1e-2, above which it is refused.
+    _theta0 : float or array-like, optional
+        Return ``D^order M(t) / (theta0^order e^{t theta0})`` instead, which is
+        ``E[(Theta / theta0)^order e^{t (Theta - theta0)}]``. Near the peak of the
+        integrand its logarithm is small, where that of ``D^order M(t)`` can be too
+        large for the difference of two of them to keep its digits.
 
     Returns
     -------
@@ -1701,13 +1789,23 @@ def expectationDeriv(
         raise ValueError("Derivative order must be non-negative.")
     check_integral_exists(orders, t_values, u_values, prior)
 
-    if complete:
+    theta0 = None
+    if _theta0 is not None:
+        theta0 = np.ravel(np.broadcast_to(_theta0, shape))
+
+    # The density of such a posterior is not integrated; see `over_first_prior`.
+    centred = getattr(prior, "_centred", None)
+    if complete and centred is None:
         _check_against_mgf(prior, t_values, tol)
 
     results = np.full(orders.shape, -np.inf)
     # Nothing lies below the support, so those points need no quadrature.
     pending = np.flatnonzero(u_values > _support_edges(prior)[0])
-    if pending.size:
+    if centred is not None:
+        results[pending] = centred.log_expectation(
+            orders[pending], t_values[pending], u_values[pending]
+        )
+    elif pending.size:
         name = getattr(prior, "name", "?")
         if np.any(u_values[pending] < _THETA_MIN):
             raise ValueError(
@@ -1727,6 +1825,7 @@ def expectationDeriv(
                 u_values[part],
                 tol,
                 name,
+                None if theta0 is None else theta0[part],
             )
 
     results = results.reshape(shape)

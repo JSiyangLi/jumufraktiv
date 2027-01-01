@@ -73,7 +73,8 @@ def test_outside_the_radius_it_refuses_rather_than_returning_the_formula(r_value
     """`E[exp(r*theta)]` is infinite here; the formula is finite and positive."""
     post = _posterior("gamma")
 
-    with pytest.raises(ValueError, match="posterior MGF does not exist"):
+    fails = "is not computed" if r_value == 6.0 else "does not exist"
+    with pytest.raises(ValueError, match=f"posterior MGF {fails}"):
         post.post_mgf(r_value, log=False)
 
 

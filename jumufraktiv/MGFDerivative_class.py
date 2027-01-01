@@ -69,10 +69,16 @@ from jumufraktiv.like_stats.Rayleigh import cRayleigh, eachRayleigh, readyRaylei
 from jumufraktiv.like_stats.Weibull import cWeibull, eachWeibull, readyWeibull
 from jumufraktiv.MGFPrior_class import MGFPrior, missing_formula
 from jumufraktiv.numeric_expectation import (
+    DEFAULT_TOL,
     check_integral_exists,
     expectation_is_available,
 )
-from jumufraktiv.posterior_table import PosteriorTable
+from jumufraktiv.posterior_table import (
+    MAX_LOSS,
+    CentredPosterior,
+    PosteriorTable,
+    digits_lost,
+)
 from jumufraktiv.root_finding import solve_root
 from jumufraktiv.special import Expint
 
@@ -292,9 +298,10 @@ def _check_scale_length(parameter_scale: float | np.ndarray, n: int) -> None:
 # ============================================================
 # A posterior in the form of a prior
 # ============================================================
-def _posterior_log_density(prior, order, rate, log_norm, theta_val):
+def _posterior_log_density(prior, order, rate, log_norm, theta_val, centred=None):
     """``log p(theta) + order*log(theta) - rate*theta - log_norm``, elementwise.
 
+    `centred`, a `CentredPosterior`, supplies the last three terms where given.
     `theta` is strictly positive and finite, so the result is ``-inf`` elsewhere,
     and ``nan`` stays ``nan``.
     """
@@ -311,7 +318,10 @@ def _posterior_log_density(prior, order, rate, log_norm, theta_val):
             log_prior = np.log(density)
     else:
         raise ValueError("No numeric PDF function available for this prior.")
-    log_density = log_prior + order * np.log(safe) - rate * safe - log_norm
+    if centred is None:
+        log_density = log_prior + order * np.log(safe) - rate * safe - log_norm
+    else:
+        log_density = log_prior + centred.log_tilt(safe)
     return np.where(inside, log_density, -np.inf)
 
 
@@ -341,8 +351,17 @@ class _PosteriorPrior(MGFPrior):
             log_norm = log_norm + base._log_norm
             base = base._base
 
+        # Where `log_norm` is too large to be subtracted, every form below comes from
+        # integrals about the peak, and those that would subtract it are absent.
+        self._centred = None
+        # A named method needs the closed forms, and has its own limit.
+        limit = DEFAULT_TOL if posterior.method in {"auto", "expectation"} else MAX_LOSS
+        if digits_lost(order, -rate, log_norm) > limit:
+            tol = posterior._deriv_kwargs.get("tol", DEFAULT_TOL)
+            self._centred = CentredPosterior(base, order, -rate, tol)
+
         # Not the posterior itself, which would keep every earlier one alive.
-        self._has_expression = posterior._deriv_is_symbolic
+        self._has_expression = posterior._deriv_is_symbolic and self._centred is None
         self._simplify = posterior.simplify
         # A posterior built without closed forms stays without them.
         self._method = "expectation" if posterior.method == "expectation" else "auto"
@@ -401,7 +420,7 @@ class _PosteriorPrior(MGFPrior):
 
     def _shifted(self, closed_form, order):
         """A closed form of the first prior, as one of this posterior's MGF."""
-        if closed_form is None:
+        if closed_form is None or self._centred is not None:
             return None
         rate, log_norm = self._rate, self._log_norm
 
@@ -413,11 +432,18 @@ class _PosteriorPrior(MGFPrior):
     def _logpdf(self, theta_val):
         """``log p(theta | y)``, elementwise."""
         return _posterior_log_density(
-            self._base, self._order, self._rate, self._log_norm, theta_val
+            self._base,
+            self._order,
+            self._rate,
+            self._log_norm,
+            theta_val,
+            self._centred,
         )[()]
 
     def _log_mgf(self, t_val, u_val=None):
         """``log E[exp(t * theta); theta <= u]`` under the posterior."""
+        if self._centred is not None:
+            return self._centred.log_expectation(r=t_val, u=u_val)
         log_abs, _ = mgfDerivative(
             order=self._order,
             prior=self._base,
@@ -460,7 +486,7 @@ class _PosteriorPrior(MGFPrior):
 
     @functools.cached_property
     def pdf_sym(self):
-        if self._base.pdf_sym is None:
+        if self._base.pdf_sym is None or self._centred is not None:
             return None
         return (
             self._base.pdf_sym
@@ -580,6 +606,14 @@ class MGFDerivative:
     principle**: the return type depends only on whether free symbols remain.
     Numeric methods are vectorised over array inputs, with tuple-vectorisation
     over ``(t, u)`` pairs.
+
+    Posterior moments, the posterior MGF, the predictive density and the CDF are
+    ratios of two derivatives. Where the logarithms of the two are so large, at a
+    large ``a`` or ``b``, that their difference is not accurate to a relative
+    ``1e-10``, ``'auto'`` and ``'numeric'`` integrate the density about the peak of
+    the posterior. Any other method raises a ``ValueError`` once the estimated error
+    of the ratio exceeds ``1e-5``. The result carries the rounding of the prior
+    density, and the likelihood constant ``log c(y)`` of large new data rounds too.
 
     Examples
     --------
@@ -951,7 +985,7 @@ class MGFDerivative:
         points = np.asarray(r_values, dtype=float) - float(rate)
 
         # Strictly past the bound is always divergent. The bound itself is
-        # divergent too, except at the origin, which has its own guard: there
+        # refused too, except at the origin, which has its own guard: there
         # `D^a M(0) = E[Theta^a]` and admissibility depends on the ORDER as well
         # as the prior, which is what `max_finite_moment` decides. Refusing
         # `t = 0` here would pre-empt that and reject orders it admits.
@@ -962,12 +996,13 @@ class MGFDerivative:
 
         offending = np.asarray(r_values, dtype=float)[outside]
         largest_r = float(bound) + float(rate)
+        fails = "does not exist" if np.any(points > bound) else "is not computed"
         raise ValueError(
-            f"the posterior MGF does not exist at r = "
+            f"the posterior MGF {fails} at r = "
             f"{', '.join(f'{value:g}' for value in np.atleast_1d(offending)[:4])}"
             f"{' ...' if offending.size > 4 else ''}. It evaluates the prior's "
             f"MGF at t = r - b with b = {float(rate):g}, and this prior's MGF "
-            f"is finite only for t < {bound:g}, so E[exp(r*theta)] diverges "
+            f"is finite only for t <= {bound:g}, so E[exp(r*theta)] diverges "
             f"for r above {largest_r:g}."
         )
 
@@ -1241,6 +1276,34 @@ class MGFDerivative:
         return log_abs - (self.log_abs if log_norm is None else log_norm)
 
     @functools.cached_property
+    def _digits_lost(self):
+        """Estimated relative error of a ratio from `_log_ratio`."""
+        order, _, rate, log_norm = self._mgf_over_first_prior()
+        return digits_lost(order, -rate, self.log_abs + log_norm)
+
+    @functools.cached_property
+    def _centred(self):
+        """The posterior about its peak, or `None` where `_log_ratio` is accurate."""
+        if self._digits_lost <= DEFAULT_TOL:
+            return None
+        order, prior, rate, _ = self._mgf_over_first_prior()
+        tol = self._deriv_kwargs.get("tol", DEFAULT_TOL)
+        return CentredPosterior(prior, order, -rate, tol)
+
+    def _centred_for(self, method):
+        """`_centred` for the methods that use it. Any other loses the digits."""
+        if method in {"auto", "expectation"}:
+            return self._centred
+        if self._digits_lost > MAX_LOSS:
+            raise ValueError(
+                f"method='{method}' gives this posterior quantity a relative error of "
+                f"about {self._digits_lost:.0e}, and the limit is {MAX_LOSS:g}. It is "
+                "a ratio of two derivatives with large logarithms. Use method='auto', "
+                "which integrates the density about the peak of the posterior."
+            )
+        return None
+
+    @functools.cached_property
     def _integrated_log_abs(self):
         """The normalising constant by the route that integrates the density.
 
@@ -1388,8 +1451,9 @@ class MGFDerivative:
         if np.any(np.isnan(theta_arr)):
             raise ValueError("theta_val contains NaN.")
 
+        order, prior, rate, log_norm = self._mgf_over_first_prior()
         log_post = _posterior_log_density(
-            self.prior, self.a, self.b, self.log_abs, theta_arr
+            prior, order, rate, self.log_abs + log_norm, theta_arr, self._centred
         )
 
         # Check numerical validity of log-posterior
@@ -1543,15 +1607,16 @@ class MGFDerivative:
             # A stand-in is evaluated wherever u is out of the support, and its
             # result discarded, so that the array stays one batched call.
             u_eval = np.where(in_support, u_arr, np.max(u_arr[in_support]))
-            log_abs, sign = self._deriv_numeric(-self.b, u=u_eval, complete=False)
-            log_ratio = self._log_ratio(
-                (
-                    np.where(in_support, log_abs, -np.inf),
-                    np.where(in_support, sign, 1.0),
-                ),
-                "CDF",
-                self._integrated_log_abs,
-            )
+            centred = self._centred_for(self.method)
+            if centred is None:
+                log_ratio = self._log_ratio(
+                    self._deriv_numeric(-self.b, u=u_eval, complete=False),
+                    "CDF",
+                    self._integrated_log_abs,
+                )
+            else:
+                log_ratio = centred.log_expectation(u=u_eval)
+            log_ratio = np.where(in_support, log_ratio, -np.inf)
         # The slack covers the tolerance of the backends.
         if np.any(log_ratio > 1e-6):
             advice = (
@@ -1791,10 +1856,15 @@ class MGFDerivative:
             for name in ("a", "b", "log_c")
         )
 
-        log_pred_vals = log_c_vals + self._log_ratio(
-            self._combined_derivative(self.a + a_vals, -(self.b + b_vals)),
-            "predictive density",
-        )
+        centred = self._centred_for(self.method)
+        if centred is None:
+            log_ratio = self._log_ratio(
+                self._combined_derivative(self.a + a_vals, -(self.b + b_vals)),
+                "predictive density",
+            )
+        else:
+            log_ratio = centred.log_expectation(q=a_vals, r=-b_vals)
+        log_pred_vals = log_c_vals + log_ratio
         result = log_pred_vals if log else np.exp(log_pred_vals)
 
         return float(result[0]) if scalar_input or not individual else result
@@ -1952,16 +2022,20 @@ class MGFDerivative:
         if r_val is None:
             raise ValueError("For numeric evaluation, r must be provided.")
 
-        order, prior, rate, log_norm = self._mgf_over_first_prior()
-        derivative = mgfDerivative(
-            order=order,
-            prior=prior,
-            method=self.method,
-            t=np.atleast_1d(r_arr) - rate,
-            simplify=self.simplify,
-            **self._deriv_kwargs,
-        )
-        log_ratio = self._log_ratio(derivative, "MGF") - log_norm
+        centred = self._centred_for(self.method)
+        if centred is None:
+            order, prior, rate, log_norm = self._mgf_over_first_prior()
+            derivative = mgfDerivative(
+                order=order,
+                prior=prior,
+                method=self.method,
+                t=np.atleast_1d(r_arr) - rate,
+                simplify=self.simplify,
+                **self._deriv_kwargs,
+            )
+            log_ratio = self._log_ratio(derivative, "MGF") - log_norm
+        else:
+            log_ratio = centred.log_expectation(r=np.atleast_1d(r_arr))
         result = log_ratio if log else np.exp(log_ratio)
 
         # A posterior with a symbolic derivative returns a float for one value of
@@ -2113,6 +2187,8 @@ class MGFDerivative:
                 ) from e
 
         # ---- Numeric path (vectorized) ----
+        elif centred := self._centred_for(canonical_method(numerator_method)):
+            log_ratio = centred.log_expectation(q=q_arr)
         else:
             log_ratio = self._log_ratio(
                 mgfDerivative(
@@ -2425,6 +2501,8 @@ class MGFDerivative:
         # `exp` in the table can put the first cell a rounding above the support.
         support_start = self.prior.support[0] if self.prior.support else 0.0
         low[low <= support_start * (1.0 + 1e-13)] = support_start
+        # Both can be the same float64 where the posterior is narrower than that.
+        high = np.maximum(high, np.nextafter(low, np.inf))
 
         def flat(given):
             return np.broadcast_to(np.asarray(given, dtype=float), p_arr.shape).ravel()
