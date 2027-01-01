@@ -39,6 +39,8 @@ FIELDS = (*REQUIRED, "Limits")
 NOT_PROVED = "Not proved"
 # A field that starts with one of these names nothing on purpose.
 NOTHING = re.compile(r"(none|no code)\b", re.IGNORECASE)
+# A card folds a list of links that is longer than this.
+LONGEST_LIST = 5
 
 
 class ProofError(ValueError):
@@ -458,6 +460,19 @@ def html(text: str) -> nodes.raw:
     return nodes.raw("", text, format="html")
 
 
+def fold(summary: str, content: list[nodes.Node], label: str = "") -> list[nodes.Node]:
+    """Return content that opens with a press on its summary.
+
+    Args:
+        summary: The text that is always shown.
+        content: What the fold hides.
+        label: What a screen reader says in place of the summary.
+    """
+    spoken = f' aria-label="{label}"' if label else ""
+    start = html(f"<details><summary{spoken}>{summary}</summary>")
+    return [start, *content, html("</details>")]
+
+
 def code_link(name: str, url: str | None) -> nodes.Element:
     """Return a name as code, which links to its source if the address is known."""
     literal = nodes.literal("", name)
@@ -499,9 +514,15 @@ class ProofDirective(Directive):
         """Return the name, which links to the source, the words and the Lean code."""
         statement = self.proofs.statement(name)
         link = code_link(statement.name, self.proofs.lean.get(statement.name))
-        # Highlighting would make the page 3 times larger.
+        # Syntax colours would make the page 3 times larger. Emphasis on every line puts
+        # each one in an element, and the style indents the rest of a line that wraps.
+        every_line = list(range(1, statement.lean.count("\n") + 2))
         lean = nodes.literal_block(
-            statement.lean, statement.lean, language="text", classes=["proof-lean"]
+            statement.lean,
+            statement.lean,
+            language="text",
+            highlight_args={"hl_lines": every_line},
+            classes=["proof-lean"],
         )
         return [
             nodes.paragraph("", "", link, classes=["proof-name"]),
@@ -532,10 +553,8 @@ class ProofExplorer(ProofDirective):
         card += self.facts(entry)
         names = [*entry.lean_names, *self.proofs.added[entry.slug]]
         count = "statement" if len(names) == 1 else "statements"
-        card += html(f"<details><summary>{len(names)} {count} in Lean</summary>")
-        for name in names:
-            card += self.statement_nodes(name)
-        card += html("</details>")
+        statements = [node for name in names for node in self.statement_nodes(name)]
+        card += fold(f"{len(names)} {count} in Lean", statements)
         return self.label(card, entry.slug)
 
     def facts(self, entry: Entry) -> nodes.definition_list:
@@ -567,8 +586,14 @@ class ProofExplorer(ProofDirective):
                 [nodes.reference("", text, refuri=f"#{other.slug}", internal=True)]
                 for text, other in others
             ]
+            links = bullets(items, "proof-links")
+            if len(items) > LONGEST_LIST:
+                noun = "definitions" if name == "Definitions" else "results"
+                summary = f"{len(items)} {noun}"
+                folded = fold(summary, [links], f"{name}: {summary}")
+                links = nodes.container("", *folded)
             if items:
-                rows.append((name, bullets(items, "proof-links")))
+                rows.append((name, links))
         on_map = nodes.reference(
             "", "Show on the map", refuri=f"map.html#map-{entry.slug}", internal=True
         )

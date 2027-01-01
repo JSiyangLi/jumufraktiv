@@ -6,9 +6,8 @@ of the prior. The main formulas behind it are proved in `Lean <https://lean-lang
 computer checks each step of a proof.
 
 Each result states its conditions. If your prior, your likelihood and your data meet them, the formula is
-exact. The numbers that the package returns come from Python code, which evaluates the formula with rounded
-numbers. No proof covers this code. The tests named with :doc:`each result <results>` compare its output
-with known values.
+exact. The package evaluates the formula numerically in Python. No proof covers this code. The tests named
+with :doc:`each result <results>` compare its output with known values.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -28,8 +27,14 @@ with known values.
 From the prior to the posterior
 -------------------------------
 
-The main quantity in the formulas is the derivative :math:`D^a M(-b)` of the MGF. An arrow means that a row
-uses the rows above it. Each box is a link to its results.
+The likelihood is the probability or the density of the data for a given parameter :math:`\theta`. In the
+package it has the form :math:`c\, \theta^a e^{-b\theta}`. The data enter through the order :math:`a`, the rate
+:math:`b` and the constant :math:`c`. For Poisson counts, :math:`a` is the total count and :math:`b` is the total
+exposure.
+
+The main quantity in the formulas is :math:`D^a M(-b)`. It is the derivative of order :math:`a` of the MGF
+:math:`M` of the prior, at the point :math:`-b`. The arrows give the order of the calculation. Each box is a
+link to its results.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -51,8 +56,7 @@ uses the rows above it. Each box is a link to its results.
 
       .. math:: L(\theta) = c\, \theta^a e^{-b\theta}
 
-      The likelihoods of the package have this form. The data enter through :math:`a`, :math:`b` and
-      :math:`c`.
+      The likelihood of all observations together has this form.
 
 .. rst-class:: proof-arrow
 
@@ -110,13 +114,14 @@ uses the rows above it. Each box is a link to its results.
 
       .. math:: p(y) = C \sum_k w_k \prod_j D^{A_j + k_j} M_j(-B_j)
 
-      An observation can depend on several parameters, each with its own prior. If its order is whole, its
-      likelihood multiplies out to a finite sum over :math:`k`. Independent groups have one term.
+      An observation can depend on several parameters, each with its own prior. If its order is a whole
+      number, its likelihood multiplies out to a finite sum over :math:`k`. Independent groups have one
+      term.
 
 How to read a result
 --------------------
 
-The evidence is the probability of the data averaged over the prior. Its theorem is the example here.
+The evidence is the integral of the likelihood over the prior. Its theorem is the example here.
 
 **In words.** Suppose that the likelihood has the form :math:`c\,\theta^a e^{-b\theta}`. Then its integral
 over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, taken at :math:`-b`.
@@ -169,10 +174,11 @@ What is not proved
 ------------------
 
 The proofs do not cover the Python code, its numerical integration, its tolerances or its rounding. The
-approximation for large clusters has :doc:`measured errors </approximate_clusters>` and no proof. The
 following parts have no proof either:
 
 .. proof-limits::
+
+The page :doc:`/approximate_clusters` gives the measured errors of the corrected Laplace approximation.
 
 Check the proofs yourself
 -------------------------

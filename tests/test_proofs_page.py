@@ -190,6 +190,40 @@ def test_every_result_has_a_card_and_a_place_on_the_map():
     assert {link.partition("#")[2].removeprefix("map-") for link in links} <= slugs
 
 
+def test_a_long_list_of_links_is_folded():
+    """A card shows up to five links, and a longer list opens with a press."""
+    lists = [
+        node
+        for node in build(".. proof-explorer::").findall(nodes.bullet_list)
+        if "proof-links" in node["classes"]
+    ]
+    folded = [node for node in lists if isinstance(node.parent, nodes.container)]
+    assert folded
+    for node in lists:
+        assert (node in folded) == (len(node) > extension.LONGEST_LIST)
+    for node in folded:
+        start, _, end = node.parent
+        assert f">{len(node)} " in start.astext()
+        assert end.astext() == "</details>"
+
+
+def test_every_line_of_lean_can_be_indented():
+    """The style needs an element for each line, which Sphinx makes of these numbers."""
+    for page in ("index", "results"):
+        (block,) = (b for b in directive_blocks(page) if "limits" not in b)
+        for code in build(block).findall(nodes.literal_block):
+            lines = code.astext().splitlines()
+            assert code["highlight_args"]["hl_lines"] == [*range(1, len(lines) + 1)]
+
+
+def test_what_is_not_proved_is_a_list():
+    """Each part without a proof is an item, and the list keeps its bullets."""
+    (found,) = build(".. proof-limits::").children
+    assert isinstance(found, nodes.bullet_list)
+    assert len(found) == len(re.findall("^- ", extension.Proofs().limits, re.M))
+    assert "proof-links" not in found["classes"]
+
+
 def test_the_explained_theorem_must_contain_the_explained_parts():
     """The reading on the first page cannot describe a condition that Lean lacks."""
     (block,) = (b for b in directive_blocks("index") if "proof-statement" in b)

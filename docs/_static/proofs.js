@@ -43,7 +43,7 @@
       { rootMargin: "100% 0%" },
     );
     for (const card of cards) {
-      const fold = card.querySelector("details");
+      const fold = card.querySelector(":scope > details");
       fold.classList.add(LATER);
       // A click, a key and the browser's own search all open a fold with this event.
       fold.addEventListener("toggle", () => typeset(fold));
@@ -51,6 +51,13 @@
       near.observe(card);
     }
     window.addEventListener("beforeprint", () => cards.forEach(typeset));
+  }
+
+  // -- Lean statements ---------------------------------------------------------
+
+  // The rest of a line that wraps starts to the right of the line's own indentation.
+  for (const line of document.querySelectorAll(".proof-lean .hll")) {
+    line.style.setProperty("--indent", `${line.textContent.search(/\S|$/)}ch`);
   }
 
   // -- The search on the page of results ---------------------------------------
@@ -141,9 +148,9 @@
     const diagram = document.createElement("div");
     diagram.className = "proof-diagram";
     diagram.innerHTML = `
-      <div><p>Its proof uses</p><ul></ul></div>
+      <div><p>Its proof uses</p><ul class="proof-chips"></ul></div>
       <div class="proof-selected" tabindex="-1"><strong></strong><a>Formula and conditions</a></div>
-      <div><p>Needed for</p><ul></ul></div>`;
+      <div><p>Needed for</p><ul class="proof-chips"></ul></div>`;
     const [below, above] = diagram.querySelectorAll("ul");
     const middle = diagram.querySelector(".proof-selected");
 
@@ -178,7 +185,7 @@
       const slug = location.hash.replace("#map-", "");
       if (results.has(slug)) {
         show(slug);
-        diagram.scrollIntoView({ block: "nearest" });
+        diagram.scrollIntoView({ block: "start" });
         // The link that was pressed may be gone. The focus also has the title read aloud.
         middle.focus({ preventScroll: true });
       }

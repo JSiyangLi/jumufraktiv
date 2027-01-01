@@ -31,9 +31,12 @@
   border-top: 1px solid var(--color-background-border);
 }
 
-.proof-card summary {
+.proof-card > details > summary {
   margin: 0 -1.25rem;
   padding: 0.7rem 1.25rem;
+}
+
+.proof-card summary {
   color: var(--color-foreground-secondary);
   cursor: pointer;
 }
@@ -47,14 +50,26 @@
   font-weight: 600;
 }
 
-/* A wide formula, table or statement scrolls inside its card. */
-.proof-card div.math,
-.proof-lean pre {
+/* A wide formula scrolls inside its card. */
+.proof-card div.math {
   overflow-x: auto;
 }
 
 .proof-lean pre {
   font-size: 0.85em;
+}
+
+/* One line of Lean. What does not fit continues 4 characters to the right of its start.
+   The theme colours these elements, and a shorter selector would leave that in place. */
+.proof-lean .highlight pre .hll {
+  --hang: calc(var(--indent, 0ch) + 4ch);
+  display: block;
+  margin: 0;
+  padding: 0 0 0 var(--hang);
+  background: none;
+  overflow-wrap: anywhere;
+  text-indent: calc(-1 * var(--hang));
+  white-space: pre-wrap;
 }
 
 /* Names of tests and theorems are longer than a phone is wide. */
@@ -143,8 +158,7 @@ dl.proof-parts > dd {
 /* -- The map, and the arrows between the rows of the overview -- */
 
 .proof-links,
-.proof-chips,
-.proof-diagram ul {
+.proof-chips {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -157,13 +171,11 @@ dl.proof-parts > dd {
   margin: 0.4rem 0 1.25rem;
 }
 
-.proof-chips p,
-.proof-diagram li {
+.proof-chips p {
   margin: 0;
 }
 
 .proof-chips a,
-.proof-diagram li a,
 .proof-selected {
   display: block;
   padding: 0.4rem 0.7rem;
@@ -176,8 +188,7 @@ dl.proof-parts > dd {
   text-decoration: none;
 }
 
-.proof-chips a:hover,
-.proof-diagram li a:hover {
+.proof-chips a:hover {
   border-color: var(--color-brand-primary);
 }
 
@@ -186,36 +197,31 @@ dl.proof-parts > dd {
   color: var(--color-background-primary);
 }
 
-/* The gaps are as wide as the arrows in them. */
+/* From top to bottom: what the proof uses, the result, and what needs the result. */
 .proof-diagram {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: 2rem;
   margin: 1.5rem 0 2rem;
   padding: 1rem;
   scroll-margin-top: 4rem;
   border: 1px solid var(--color-background-border);
   border-radius: 0.5rem;
   background: var(--color-background-secondary);
-}
-
-.proof-diagram > div {
-  position: relative;
+  text-align: center;
 }
 
 .proof-diagram > div > p {
-  margin: 0 0 0.4rem;
+  margin: 0;
   font-size: var(--font-size--small);
 }
 
-.proof-diagram li + li {
-  margin-top: 0.4rem;
+.proof-diagram .proof-chips {
+  justify-content: center;
+  margin: 0.4rem 0 0;
 }
 
 .proof-selected {
+  width: fit-content;
+  margin: 0 auto;
   border: 2px solid var(--color-brand-primary);
-  text-align: center;
 }
 
 .proof-selected > a {
@@ -225,20 +231,8 @@ dl.proof-parts > dd {
 
 .proof-diagram > :first-child::after,
 .proof-diagram > :last-child::before {
-  position: absolute;
-  top: calc(50% - 1rem);
-  width: 2rem;
-  content: "→";
-  line-height: 2rem;
-  text-align: center;
-}
-
-.proof-diagram > :first-child::after {
-  left: 100%;
-}
-
-.proof-diagram > :last-child::before {
-  right: 100%;
+  display: block;
+  content: "↓";
 }
 
 .proof-diagram > .proof-empty::before,
@@ -254,12 +248,9 @@ dl.proof-parts > dd {
 .proof-arrow,
 .proof-diagram > ::before,
 .proof-diagram > ::after {
+  margin: 0;
   color: var(--color-foreground-muted);
   font-size: 1.25rem;
-}
-
-.proof-arrow {
-  margin: 0;
   line-height: 2rem;
   text-align: center;
 }
@@ -273,25 +264,6 @@ dl.proof-parts > dd {
 
   dl.proof-facts > dd {
     margin-bottom: 0.7rem;
-  }
-
-  .proof-diagram {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .proof-diagram > :first-child::after,
-  .proof-diagram > :last-child::before {
-    right: auto;
-    left: calc(50% - 1rem);
-    content: "↓";
-  }
-
-  .proof-diagram > :first-child::after {
-    top: 100%;
-  }
-
-  .proof-diagram > :last-child::before {
-    top: -2rem;
   }
 }
 

@@ -1,21 +1,38 @@
 # Theorem map
 
 Each result in words and as a formula, with its conditions, the Python code that uses it and the tests
-that check the code. $M$ is the moment-generating function (MGF) of the prior $\mu$, and $D^a M$ is its
-derivative of real order $a$. The names after "Lean" are in the namespace `Jumufraktiv`, and
+that check the code. The names after "Lean" are in the namespace `Jumufraktiv`, and
 [`STATEMENTS.md`](STATEMENTS.md) gives each of them in words and in Lean.
 
 The documentation is built from this file. It adds a search box and a map of which result uses which.
+
+These symbols and terms have the same meaning in every result, unless the result says otherwise:
+
+- **Prior $\mu$:** the distribution of the unknown parameter $\theta > 0$ before the data. A proper prior has
+  the total mass 1. An improper prior has an infinite total mass.
+- **Moment-generating function (MGF):** $M(t) = \int e^{t\theta}\, \mu(d\theta)$. If $M$ is finite at $t$, it is
+  finite at every smaller point. The last point where $M$ is finite is the largest such $t$, if there is one.
+- **Heavy-tailed prior:** a proper prior whose MGF is infinite at every $t > 0$.
+- **Derivative $D^a M$:** the derivative of the order $a$. A whole order is 0, 1, 2 and so on, and $M^{(n)}$ is
+  the ordinary derivative of the whole order $n$. At other orders it is the Liouville-Caputo derivative.
+- **Moment of order $q$:** the integral of $\theta^q$ over a distribution.
+- **Likelihood:** the probability or the density of the data for a given $\theta$. In the package it has the form
+  $c\,\theta^a e^{-b\theta}$ with a constant $c$, an order $a$ and a rate $b$.
+- **Evidence:** the integral of the likelihood over the prior.
+- **Posterior:** the distribution of $\theta$ given the data $y$. It is the prior times the likelihood, divided
+  by the evidence.
+- **$\sigma$-finite prior:** its range can be divided into a sequence of sets with finite mass. Every prior with a
+  density is $\sigma$-finite.
 
 ## From the prior to the evidence
 
 ### Derivatives of the moment-generating function are integrals
 
-Let $M$ be the moment-generating function of a prior $\mu$ on positive values. Its derivative of any real order $a$ is an integral over the prior. This is the identity behind every result of the package. At a whole order, and below the last point where $M$ is finite, the derivative is the ordinary one. A prior of finite mass has a finite $M$ at every $t \le 0$.
+Let $M$ be the moment-generating function of a prior $\mu$ on positive values. Its derivative of any real order $a$ is an integral over the prior. Each ordinary derivative of $e^{t\theta}$ multiplies it by $\theta$. The derivative of order $a$ multiplies it by $\theta^a$, also when $a$ is not whole. The formulas for the evidence and the posterior follow from this identity. At a whole order, and below the last point where $M$ is finite, the derivative is the ordinary one. A prior of finite mass has a finite $M$ at every $t \le 0$.
 
 $$ D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
 
-- **Holds when:** the prior has only positive values and $M$ is finite at $t$. The prior may be improper. The last point where $M$ is finite is included, and the derivative of a whole order is taken from the left.
+- **Holds when:** the prior has only positive values and $M$ is finite at $t$. The prior may be improper. The point $t$ may be the last point where $M$ is finite. The derivative of a whole order is taken from the left.
 - **Used by:** `mgfDerivative` in `derivativeDispatch.py`, and `numeric_expectation.py`, which computes the integral
 - **Tested by:** `test_analytic_reference.py::test_integer_derivative_matches_closed_form`, `test_default_quadrature.py::test_unlike_points_do_not_hide_each_other`, `test_default_quadrature.py::test_a_request_larger_than_one_block_keeps_its_order`, `test_broken_power_law.py::test_an_integer_moment_between_the_slopes`
 - **Lean:** `priorMgf`, `caputoDeriv_priorMgf`, `caputoDeriv_natCast_priorMgf`, `integrable_exp_of_nonpos`, `Example.flat`, `Example.caputoDeriv_flat`
@@ -23,7 +40,7 @@ $$ D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
 
 ### When a derivative exists
 
-Below the last point where $M$ is finite, every derivative exists. At that point itself, which is $t = 0$ for a heavy-tailed prior, the derivative of order $n + 1$ from the left exists exactly when the integral of $\theta^{n+1} e^{t\theta}$ is finite. If the integral is finite at one order, it is finite at every smaller order.
+Below the last point where $M$ is finite, every derivative exists. At the last point itself a derivative can fail to exist. This point is $t = 0$ for a heavy-tailed prior. The derivative of order $n + 1$ from the left exists exactly when the integral of $\theta^{n+1} e^{t\theta}$ is finite. If the integral is finite at one order, it is finite at every smaller order down to 0.
 
 $$ M^{(n)} \text{ has a derivative from the left at } t \iff \int \theta^{n+1} e^{t\theta}\, \mu(d\theta) < \infty $$
 
@@ -34,13 +51,13 @@ $$ M^{(n)} \text{ has a derivative from the left at } t \iff \int \theta^{n+1} e
 
 ### The derivatives are positive
 
-A derivative of $M$ of any order is positive where it exists, because $\theta^a e^{t\theta}$ is positive. A computed value that is negative, zero or infinite is therefore wrong.
+A derivative of $M$ of any order is positive where it exists, because $\theta^a e^{t\theta}$ is positive. Where the integral is finite, a computed value that is negative, zero or infinite is wrong.
 
 $$ D^a M(t) > 0 \iff \int \theta^a e^{t\theta}\, \mu(d\theta) < \infty $$
 
-- **Holds when:** the prior has only positive values and is not zero, and $M$ is finite at $t$. In Lean the left side is 0 where the integral is infinite.
+- **Holds when:** the prior has only positive values, and its total mass is not 0. $M$ is finite at $t$. In Lean the left side is 0 where the integral is infinite.
 - **Used by:** `_check_result_is_possible` in `derivativeDispatch.py` and `MGFDerivative._store_result`, which refuse any other value
-- **Tested by:** `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
+- **Tested by:** `test_explicit_backends.py::test_a_removable_singularity_is_refused`, `test_design_principles.py::test_a_negative_evidence_raises_rather_than_returning_a_sign`, `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
 - **Lean:** `caputoDeriv_priorMgf_pos_iff`
 
 ### Observations multiply to one likelihood
@@ -76,6 +93,7 @@ $$ p(y_1, \ldots, y_n) = \Big(\prod_i \frac{E_i^{y_i}}{y_i!}\Big)\, M^{(A)}\Big(
 - **Used by:** `like_stats/Poisson.py`, `MGFDerivative.evidence`
 - **Tested by:** `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`, `test_analytic_reference.py::test_evidence_matches_closed_form`
 - **Lean:** `poisson_eq_kernel`, `integral_prod_poisson`, `Example.evidence_flat`
+- **Limits:** the evidence can be infinite only under an improper prior. Lean then gives both sides the value 0, and the package raises an error.
 
 ### Gamma observations with known shapes
 
@@ -87,10 +105,11 @@ $$ p(y_1, \ldots, y_n) = \Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\
 - **Used by:** `like_stats/Gamma.py`, `MGFDerivative.evidence`
 - **Tested by:** `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`, `test_deferred_construction.py::TestConstruction::test_evidence_matches_the_closed_form`
 - **Lean:** `gammaPDFReal_eq_kernel`, `integral_prod_gammaPDFReal`, `Example.evidence_gammaLikelihood`
+- **Limits:** if the evidence is infinite, Lean gives both sides the value 0. The package then raises an error.
 
-### Observations of a known multiple of the parameter
+### Known exposures and scale factors
 
-An observation can depend on $s_i\theta$ with a known $s_i \ge 0$, such as an exposure. Its likelihood keeps the same form in $\theta$: the order $a_i$ stays, the rate becomes $b_i s_i$, and the constant becomes $c_i s_i^{a_i}$.
+An observation can depend on $s_i\theta$ with a known factor $s_i \ge 0$, such as an exposure. Its likelihood has the same form in $\theta$. The order $a_i$ stays the same, the rate becomes $b_i s_i$, and the constant becomes $c_i s_i^{a_i}$.
 
 $$ \int \prod_i c_i\, (s_i\theta)^{a_i} e^{-b_i s_i\theta}\, \mu(d\theta) = \Big(\prod_i c_i s_i^{a_i}\Big)\, D^{A} M\Big(-\sum_i b_i s_i\Big), \qquad A = \sum_i a_i $$
 
@@ -98,17 +117,6 @@ $$ \int \prod_i c_i\, (s_i\theta)^{a_i} e^{-b_i s_i\theta}\, \mu(d\theta) = \Big
 - **Used by:** `MGFDerivative._likelihood_statistics`, which applies `parameter_scale` to the statistics of each observation
 - **Tested by:** `test_parameter_scale.py::test_the_statistics_are_those_of_the_scaled_likelihood`, `test_parameter_scale.py::test_the_evidence_is_an_integral_of_the_scaled_likelihood`
 - **Lean:** `kernel_mul`, `integral_prod_kernel_mul`
-
-### The evidence of an improper prior is arbitrary
-
-An improper prior is known only up to a constant factor $K$. The factor multiplies the evidence and cancels in the posterior. Every positive number is the evidence for some choice of $K$, and the posterior is the same for all of them.
-
-$$ \int L\, d(K\mu) = K \int L\, d\mu, \qquad \mathrm{post}(K\mu, L) = \mathrm{post}(\mu, L) $$
-
-- **Holds when:** $0 < K < \infty$, for every likelihood $L$. The parameter can be a vector. Every positive number is reached when the evidence under $\mu$ is finite and positive.
-- **Used by:** `refuse_improper` in `MGFPrior_class.py`, through which `MGFDerivative.evidence` raises an error when `is_proper` is false. The posterior quantities stay available.
-- **Tested by:** `test_improper_priors.py::test_the_posterior_does_not_depend_on_the_constant`, `test_improper_priors.py::test_a_posterior_is_a_proper_prior`
-- **Lean:** `posterior_smul`, `exists_smul_evidence_eq`, `posterior_const_mul`
 
 ## Likelihoods
 
@@ -139,9 +147,9 @@ $$ f(y \mid \theta) = c(y)\, \theta^{a(y)} e^{-b(y)\theta} $$
 - **Lean:** `gaussianPDFReal_eq_kernel`, `halfNormal_eq_kernel`, `rayleigh_eq_kernel`, `maxwellBoltzmann_eq_kernel`, `laplace_eq_kernel`, `levy_eq_kernel`, `inverseGamma_eq_kernel`, `weibull_eq_kernel`, `paretoPDFReal_eq_kernel`, `burrXII_eq_kernel`, `dagum_eq_kernel`, `gompertz_eq_kernel`, `integral_prod_of_eq_kernel`
 - **Limits:** the normal and the Pareto density are those of Mathlib. The other ten are written out in the theorems.
 
-### Each continuous likelihood has the integral 1
+### Continuous likelihoods integrate to 1
 
-With the $a$, $b$ and $c$ of the package, each continuous likelihood integrates to 1 over the observation, for every value of the unknown parameter. This confirms the constants $c$, and it is what the total of the predictive density needs.
+With the $a$, $b$ and $c$ of the package, each continuous likelihood integrates to 1 over the observation, for every value of the unknown parameter. This confirms the constants $c$. The predictive density, which is the density of a new observation given the data, has the total 1 for this reason.
 
 $$ \int c(y)\, \theta^{a(y)} e^{-b(y)\theta}\, dy = 1 \quad \text{for every } \theta > 0 $$
 
@@ -158,10 +166,21 @@ The posterior is the prior weighted by the likelihood and divided by the evidenc
 
 $$ \mathrm{post}(d\theta) = \frac{L(\theta)\, \mu(d\theta)}{\int L\, d\mu}, \qquad L(\theta) = c\, \theta^a e^{-b\theta} $$
 
-- **Holds when:** $c > 0$, and the prior has no negative values and gives mass to positive numbers. The evidence is finite for $a \ge 0$ if $M$ is finite at some $t_0 > -b$. For any other nonnegative likelihood, and for a parameter that is a vector, the posterior has the total mass 1 exactly when the evidence is finite and not 0.
+- **Holds when:** $c > 0$. The prior has no negative values and gives mass to positive numbers. For a prior with only positive values and $a \ge 0$, the evidence is finite if $M$ is finite at some $t_0 > -b$. For any other nonnegative likelihood, the posterior has the total mass 1 exactly when the evidence is finite and not 0. The parameter can then also be a vector.
 - **Used by:** `MGFDerivative.post_density`, which multiplies by the density of the prior, and `check_posterior_is_proper` in `numeric_expectation.py`, which refuses an infinite evidence
 - **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_improper_priors.py::test_data_that_add_no_decay_leave_the_posterior_improper`, `test_improper_priors.py::test_a_proper_prior_can_leave_the_posterior_improper`
 - **Lean:** `posterior`, `isProbabilityMeasure_posterior_iff`, `integrable_kernel`, `integral_kernel_pos_iff`, `isProbabilityMeasure_posterior_kernel_iff`, `Example.isProbabilityMeasure_heavyTail_iff`
+
+### The density of the posterior
+
+The density of the posterior is the density of the prior times the likelihood, divided by the evidence. The constant $c$ of the likelihood cancels.
+
+$$ p(\theta \mid y) = \frac{p(\theta)\, \theta^a e^{-b\theta}}{D^a M(-b)} $$
+
+- **Holds when:** $c > 0$. The prior has a density and only positive values. $M$ is finite at $-b$, and the evidence of the observations is finite. The order $a$ is any real number, and the prior may be improper.
+- **Used by:** `MGFDerivative.post_density`, `MGFDerivative.to_prior_object`
+- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_improper_priors.py::test_the_posterior_does_not_depend_on_the_constant`
+- **Lean:** `posterior_kernel_withDensity`, `posterior_withDensity`
 
 ### Averages over the posterior
 
@@ -174,16 +193,17 @@ $$ \int f\, d\,\mathrm{post} = \frac{\int f(\theta)\, L(\theta)\, \mu(d\theta)}{
 - **Tested by:** `test_analytic_reference.py::test_post_raw_moment_matches_conjugate_gamma`, `test_analytic_reference.py::test_post_mgf_matches_conjugate_gamma`
 - **Lean:** `integral_posterior`, `integrable_posterior_iff`
 
-### The posterior depends on sums of the data
+### Moments of the posterior
 
-The posterior depends on Poisson counts through the sums of the counts and of the exposures. It depends on gamma observations through the sums of the shapes and of the observations.
+The moment of any real order $q$, also a negative one, is a ratio of two derivatives of $M$ at $-b$. It is finite exactly when the integral of $\theta^{a+q} e^{-b\theta}$ over the prior is finite. At $b = 0$, if the prior has finite moments below the order $m$, the posterior has them below $m - a$.
 
-$$ \mathrm{post}\Big(\mu, \prod_i L_i\Big) = \mathrm{post}\big(\mu,\; c\, \theta^{A} e^{-B\theta}\big) $$
+$$ \int \theta^q\, \mathrm{post}(d\theta) = \frac{D^{a+q} M(-b)}{D^a M(-b)} $$
 
-- **Holds when:** the prior has only positive values. For gamma observations every $y_i > 0$. Here $c$ is the product of the constants, and $A$ and $B$ are the sums of the $a_i$ and $b_i$.
-- **Used by:** `MGFDerivative`, which keeps `a`, `b` and `log_c` in place of the data
-- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`
-- **Lean:** `posterior_prod_poisson`, `posterior_prod_gammaPDFReal`
+- **Holds when:** $c > 0$, and the prior has only positive values. $M$ is finite at $-b$, and the evidence is finite.
+- **Used by:** `MGFDerivative.post_raw_moment`, and `_PosteriorPrior`, which lowers `max_finite_moment` by $a$ at $b = 0$
+- **Tested by:** `test_analytic_reference.py::test_post_raw_moment_matches_conjugate_gamma`, `test_posterior_digits.py::test_a_large_order`, `test_beta_prime_prior.py::test_the_posterior_without_exposure`, `test_sequential_update.py::test_moments_at_the_origin_after_an_update`
+- **Lean:** `integral_rpow_posterior`, `integrable_rpow_posterior_iff`, `Example.posterior_half_moment`, `Example.posterior_moment_heavyTail`, `Example.integrable_posterior_heavyTail_iff`
+- **Limits:** the package takes only orders with $a + q \ge 0$
 
 ### The moment-generating function of the posterior
 
@@ -191,33 +211,81 @@ It is a ratio of two derivatives of the moment-generating function $M$ of the pr
 
 $$ \int e^{r\theta}\, \mathrm{post}(d\theta) = \frac{D^a M(r - b)}{D^a M(-b)} $$
 
-- **Holds when:** $c > 0$, the prior has only positive values, and $M$ is finite at $-b$ and at $r - b$. This includes $r = b$ under a heavy-tailed prior. The evidence is finite.
+- **Holds when:** $c > 0$, and the prior has only positive values. $M$ is finite at $-b$ and at $r - b$. The evidence is finite. The point $r = b$ is included under a heavy-tailed prior.
 - **Used by:** `MGFDerivative.post_mgf`
 - **Tested by:** `test_analytic_reference.py::test_post_mgf_matches_conjugate_gamma`, `test_sequential_update.py::test_the_mgf_at_the_end_of_its_domain_after_an_update`, `test_mgf_domain.py::test_the_origin_is_exact_for_a_prior_whose_moment_exists`, `test_closed_form_derivatives.py::test_a_posterior_used_as_a_prior_inherits_a_power_law_form`
 - **Lean:** `priorMgf_posterior`, `Example.posterior_mgf_flat`
+- **Limits:** the package raises an error where $r - b$ is the last point at which $M$ is finite, unless this point is 0. Where the integral behind $D^a M(r - b)$ is infinite, Lean gives both sides the value 0, and the package raises an error.
 
-### Moments of the posterior
+### Derivatives of the posterior's MGF
 
-The moment of any real order $q$, also a negative one, is a ratio of two derivatives of $M$ at $-b$. It is finite exactly when the integral of $\theta^{a+q} e^{-b\theta}$ over the prior is finite. At $b = 0$ the posterior therefore has finite moments up to an order that is lower by $a$ than for the prior.
+The posterior can be the prior of the next data. The derivatives of its moment-generating function $M_{\mathrm{post}}$ are ratios of derivatives for the first prior. The order on the right is $a + q$, and the point is $t - b$. A formula for the first prior therefore also gives the derivatives after each update.
 
-$$ \int \theta^q\, \mathrm{post}(d\theta) = \frac{D^{a+q} M(-b)}{D^a M(-b)} $$
+$$ D^q M_{\mathrm{post}}(t) = \frac{D^{a+q} M(t - b)}{D^a M(-b)} $$
 
-- **Holds when:** $c > 0$, the prior has only positive values, and $M$ is finite at $-b$. The evidence is finite.
-- **Used by:** `MGFDerivative.post_raw_moment`, and `_PosteriorPrior`, which lowers `max_finite_moment` by $a$ at $b = 0$
-- **Tested by:** `test_analytic_reference.py::test_post_raw_moment_matches_conjugate_gamma`, `test_posterior_digits.py::test_a_large_order`, `test_beta_prime_prior.py::test_the_posterior_without_exposure`, `test_sequential_update.py::test_moments_at_the_origin_after_an_update`
-- **Lean:** `integral_rpow_posterior`, `integrable_rpow_posterior_iff`, `Example.posterior_half_moment`, `Example.posterior_moment_heavyTail`, `Example.integrable_posterior_heavyTail_iff`
-- **Limits:** the package takes only orders with $a + q \ge 0$
+- **Holds when:** $c > 0$, and the first prior has only positive values. $M$ is finite at $-b$ and at $t - b$, and $M_{\mathrm{post}}$ is finite at $t$. The evidence of the first observations is finite. The orders $a$ and $q$ are any real numbers.
+- **Used by:** `_PosteriorPrior._shifted`, which turns the closed form of the first prior into one of the posterior
+- **Tested by:** `test_closed_form_derivatives.py::test_a_posterior_used_as_a_prior_inherits_a_power_law_form`, `test_analytic_route.py::test_an_update_keeps_the_closed_form`
+- **Lean:** `caputoDeriv_priorMgf_posterior`
 
-### A prior with all mass at zero
+### The distribution function of the posterior
 
-This prior, written $\delta_0$, gives the evidence 0 for every order $a > 0$. The results for the posterior therefore need a prior that gives mass to positive numbers.
+The posterior probability of $\theta \le u$ is a ratio of two derivatives at $-b$. The numerator uses the incomplete moment-generating function, which integrates the prior up to $u$ only. Its derivatives follow the same formula as those of $M$.
 
-$$ \int c\, \theta^a e^{-b\theta}\, \delta_0(d\theta) = 0 \quad \text{for } a > 0 $$
+$$ P(\theta \le u \mid y) = \frac{D^a M(-b; u)}{D^a M(-b)}, \qquad M(t; u) = \int_{\theta \le u} e^{t\theta}\, \mu(d\theta), \qquad D^a M(t; u) = \int_{\theta \le u} \theta^a e^{t\theta}\, \mu(d\theta) $$
 
-- **Holds when:** always. At the order 0 the evidence is $c$.
-- **Used by:** `MGFPrior`, whose `support` starts at 0 or above, and `MGFDerivative._store_result`, which refuses an evidence of 0
-- **Tested by:** `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
-- **Lean:** `integral_kernel_dirac_zero`
+- **Holds when:** $c > 0$, and the prior has only positive values. $M$ is finite at $-b$, and the evidence of the observations is finite. The order $a$ is any real number. The formula for $D^a M(t; u)$ holds at every real $t$ if the prior has finite mass on $\theta \le u$. This mass is finite if $M$ is finite at some point.
+- **Used by:** `MGFDerivative.post_cdf`, and the incomplete functions in `MGFdictionary/`
+- **Tested by:** `test_analytic_reference.py::test_post_cdf_matches_conjugate_gamma`, `test_incomplete_mgf.py::test_the_posterior_cdf_is_available_and_right_for_every_prior`, `test_incomplete_mgf.py::test_the_incomplete_mgf_matches_quadrature`
+- **Lean:** `posterior_real_Iic`, `incompleteMgf`, `caputoDeriv_incompleteMgf`, `integrableOn_kernel_Iic`, `measure_Iic_ne_top`
+- **Limits:** the closed forms of $M(t; u)$ for single priors are not part of this result. For $a < 0$ the integral up to $u$ can be infinite, and Lean then gives both sides the value 0.
+
+### Quantiles and equal-tailed intervals
+
+Let $F(u) = P(\theta \le u \mid y)$. The quantile at the probability $p$ is the $u$ with $F(u) = p$. The posterior has exactly one quantile at each probability between 0 and 1. Here $\alpha$ is the probability of an interval. The quantiles at $(1 - \alpha)/2$ and $(1 + \alpha)/2$ enclose the probability $\alpha$ and leave $(1 - \alpha)/2$ on each side.
+
+$$ F(l) = \tfrac{1 - \alpha}{2},\quad F(u) = \tfrac{1 + \alpha}{2} \quad\Longrightarrow\quad P(l < \theta \le u \mid y) = \alpha $$
+
+- **Holds when:** $c > 0$. The prior has only positive values, and its total mass is not 0. No single point has positive mass. No interval without mass lies between two parts of the prior. The evidence is finite. The statement on the interval holds for $\alpha \ge 0$ and every probability distribution that has these quantiles.
+- **Used by:** `MGFDerivative.post_quantile`, which solves $F(u) = p$, and `MGFDerivative.post_interval`
+- **Tested by:** `test_numerical_guards.py::test_post_quantile_matches_the_conjugate_quantile_function`, `test_numerical_guards.py::test_post_interval_brackets_the_requested_mass`
+- **Lean:** `existsUnique_quantile`, `real_Ioc_of_quantiles`
+- **Limits:** the result says that the quantile exists. It does not cover the convergence of the root finder.
+
+### Central moments from raw moments
+
+The binomial formula turns the raw moments of the posterior into its moments about any point $m$. With $m$ equal to the posterior mean these are the central moments, and $n = 2$ gives the variance.
+
+$$ E\big[(\theta - m)^n \mid y\big] = \sum_{j=0}^n \binom{n}{j}\, \frac{D^{a+j} M(-b)}{D^a M(-b)}\, (-m)^{n-j} $$
+
+- **Holds when:** $c > 0$, and the prior has only positive values. $M$ is finite at $-b$, and the evidence of the observations is finite. The posterior has a finite moment of the whole order $n$. The order $a$ is any real number.
+- **Used by:** `MGFDerivative._central_from_raw`, which `MGFDerivative.post_central_moment` uses for an explicit `numerator_method`, for free hyperparameters, and at $b = 0$ with a heavy-tailed prior
+- **Tested by:** `test_posterior_summaries.py::test_an_explicit_numerator_method_gives_the_same_central_moments`, `test_posterior_summaries.py::test_central_moments_with_a_power_law_tail`
+- **Lean:** `integral_sub_pow_posterior`
+- **Limits:** rounding is not covered. The terms cancel for a narrow posterior, and the package then raises an error.
+
+### The predictive density of new observations
+
+The predictive density of a new observation is the average of its likelihood over the posterior. It is a ratio of two derivatives. It is also the evidence of the new observation with the posterior as the prior. The new observation has the likelihood $c'\, \theta^{a'} e^{-b'\theta}$. Several new observations share the parameter, so their joint density uses the sums of their orders and rates.
+
+$$ p(y_{\mathrm{new}} \mid y) = c'\, \frac{D^{a + a'} M(-b - b')}{D^a M(-b)} $$
+
+- **Holds when:** $c > 0$, and the prior has only positive values. $M$ is finite at $-b$ and at $-b - b'$. The evidence of the first observations is finite. The orders $a$ and $a'$ are any real numbers, and the prior may be improper.
+- **Used by:** `MGFDerivative.post_predictive`, with the joint density for `individual=False`
+- **Tested by:** `test_analytic_reference.py::test_post_predictive_matches_negative_binomial`, `test_posterior_predictive.py::test_joint_predictive_equals_the_evidence_of_the_update`
+- **Lean:** `integral_kernel_posterior`, `integral_prod_kernel_posterior`
+- **Limits:** if the evidence of all observations together is infinite, Lean gives both sides the value 0
+
+### Predictive densities have total 1
+
+The formula for the predictive density gives the total 1 over the new observation. For Poisson counts it is a sum over $y = 0, 1, 2, \dots$, and for the continuous likelihoods it is an integral.
+
+$$ \sum_{y=0}^\infty \frac{E^y}{y!}\, \frac{D^{a+y} M(-b - E)}{D^a M(-b)} = 1 $$
+
+- **Holds when:** the prior has only positive values, and its total mass is not 0. $M$ is finite at $-b$, and the evidence of the first observations is finite and positive. The order $a$ is any real number. In the general form the new likelihood $c(y)\, \theta^{a(y)} e^{-b(y)\theta}$ is a density in $y$ for every $\theta > 0$. The functions $a$, $b$ and $c$ are measurable, with $b(y), c(y) \ge 0$.
+- **Used by:** no code. It is a property of the values that `MGFDerivative.post_predictive` returns.
+- **Tested by:** `test_analytic_reference.py::test_predictive_masses_sum_to_one`, `test_posterior_predictive.py::test_the_predictive_under_every_registry_prior`
+- **Lean:** `hasSum_predictive_poisson`, `integral_predictive_kernel`, `integral_integral_density`
 
 ### Updating in steps
 
@@ -225,7 +293,7 @@ The posterior of the first data can be the prior of the next data. The result is
 
 $$ \mathrm{post}\big(\mathrm{post}(\mu, L_1), L_2\big) = \mathrm{post}(\mu, L_1 L_2), \qquad (a, b) \to (a + a',\, b + b') $$
 
-- **Holds when:** $L_1 \ge 0$ and the first evidence $\int L_1\, d\mu$ is finite. The first prior may be improper, and the parameter can be a vector. The formula for the orders and rates needs a prior with only positive values.
+- **Holds when:** $L_1 \ge 0$, $L_2$ is measurable, and the first evidence $\int L_1\, d\mu$ is finite. The first prior may be improper, and the parameter can be a vector. The formula for the orders and rates needs a prior with only positive values.
 - **Used by:** `MGFDerivative.update`, `MGFDerivative.to_prior_object`, and `_PosteriorPrior`, which keeps the first prior and adds the orders and rates
 - **Tested by:** `test_sequential_update.py::test_updating_twice_matches_conditioning_on_everything_at_once`, `test_sequential_update.py::test_the_conjugate_update_lands_on_the_known_posterior`, `test_parameter_scale.py::test_updating_equals_conditioning_on_everything_at_once`
 - **Lean:** `posterior_posterior`, `posterior_posterior_kernel`
@@ -241,85 +309,38 @@ $$ p(y_1, y_2) = p(y_1)\, p(y_2 \mid y_1) $$
 - **Tested by:** `test_sequential_update.py::test_evidence_factorises_across_a_sequential_update`, `test_sequential_update.py::test_the_pareto_evidence_factorises`
 - **Lean:** `integral_mul_eq_mul_integral_posterior`
 
-### The transform of the posterior as a prior
+### The posterior depends on sums of the data
 
-The derivatives of the moment-generating function of the posterior are ratios of derivatives for the first prior, at a higher order and a shifted point. A formula for the first prior therefore serves every later step.
+The posterior depends on Poisson counts through the sums of the counts and of the exposures. It depends on gamma observations through the sums of the shapes and of the observations.
 
-$$ D^q M_{\mathrm{post}}(t) = \frac{D^{a+q} M(t - b)}{D^a M(-b)} $$
+$$ \mathrm{post}\Big(\mu, \prod_i L_i\Big) = \mathrm{post}\big(\mu,\; c\, \theta^{A} e^{-B\theta}\big) $$
 
-- **Holds when:** the first prior has only positive values, $a$ and $q$ are any real numbers, $M$ is finite at $-b$ and at $t - b$, and $M_{\mathrm{post}}$ is finite at $t$
-- **Used by:** `_PosteriorPrior._shifted`, which turns the closed form of the first prior into one of the posterior
-- **Tested by:** `test_closed_form_derivatives.py::test_a_posterior_used_as_a_prior_inherits_a_power_law_form`, `test_analytic_route.py::test_an_update_keeps_the_closed_form`
-- **Lean:** `caputoDeriv_priorMgf_posterior`
+- **Holds when:** the prior has only positive values. For gamma observations every $y_i > 0$. Here $c$ is the product of the constants, and $A$ and $B$ are the sums of the $a_i$ and $b_i$.
+- **Used by:** `MGFDerivative`, which keeps `a`, `b` and `log_c` in place of the data
+- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`
+- **Lean:** `posterior_prod_poisson`, `posterior_prod_gammaPDFReal`
 
-### The predictive density of new observations
+### The evidence of an improper prior is arbitrary
 
-The predictive density of a new observation is the average of its likelihood over the posterior. It is a ratio of two derivatives, and it equals the evidence of an update with that observation. Several new observations share the parameter, so their joint density uses the sums of their orders and rates.
+An improper prior is known only up to a constant factor $K$. The factor multiplies the evidence and cancels in the posterior. Every positive number is the evidence for some choice of $K$, and the posterior is the same for all of them.
 
-$$ p(y_{\mathrm{new}} \mid y) = c'\, \frac{D^{a + a'} M(-b - b')}{D^a M(-b)} $$
+$$ \int L\, d(K\mu) = K \int L\, d\mu, \qquad \mathrm{post}(K\mu, L) = \mathrm{post}(\mu, L) $$
 
-- **Holds when:** the prior has only positive values, $a$ and $a'$ are any real numbers, and $M$ is finite at $-b$ and at $-b - b'$. The prior may be improper.
-- **Used by:** `MGFDerivative.post_predictive`, with the joint density for `individual=False`
-- **Tested by:** `test_analytic_reference.py::test_post_predictive_matches_negative_binomial`, `test_posterior_predictive.py::test_joint_predictive_equals_the_evidence_of_the_update`
-- **Lean:** `integral_kernel_posterior`, `integral_prod_kernel_posterior`
+- **Holds when:** $0 < K < \infty$. The likelihood $L$ can be any function, and the parameter can be a vector. Every positive number is the evidence for some $K$ if the evidence under $\mu$ is finite and positive.
+- **Used by:** `refuse_improper` in `MGFPrior_class.py`, through which `MGFDerivative.evidence` raises an error when `is_proper` is false. The posterior quantities stay available.
+- **Tested by:** `test_improper_priors.py::test_the_posterior_does_not_depend_on_the_constant`, `test_improper_priors.py::test_a_posterior_is_a_proper_prior`
+- **Lean:** `posterior_smul`, `exists_smul_evidence_eq`, `posterior_const_mul`
 
-### Predictive densities have total 1
+### A prior with all mass at zero
 
-The formula for the predictive density gives the total 1 over the new observation. For Poisson counts it is a sum over $y = 0, 1, 2, \dots$, and for the continuous likelihoods it is an integral.
+This prior, written $\delta_0$, gives the evidence 0 for every order $a > 0$. The results for the posterior therefore need a prior that gives mass to positive numbers.
 
-$$ \sum_{y=0}^\infty \frac{E^y}{y!}\, \frac{D^{a+y} M(-b - E)}{D^a M(-b)} = 1 $$
+$$ \int c\, \theta^a e^{-b\theta}\, \delta_0(d\theta) = 0 \quad \text{for } a > 0 $$
 
-- **Holds when:** the prior has only positive values and is not zero, $a$ is any real number, $M$ is finite at $-b$, and the evidence of the first data is finite. In the general form the new likelihood is a density with $b(y), c(y) \ge 0$.
-- **Used by:** no code. It is a property of the values that `MGFDerivative.post_predictive` returns.
-- **Tested by:** `test_analytic_reference.py::test_predictive_masses_sum_to_one`, `test_posterior_predictive.py::test_the_predictive_under_every_registry_prior`
-- **Lean:** `hasSum_predictive_poisson`, `integral_predictive_kernel`, `integral_integral_density`
-
-### The distribution function of the posterior
-
-The posterior probability of $\theta \le u$ is a ratio of two derivatives at $-b$. The numerator uses the incomplete moment-generating function, which integrates the prior up to $u$ only. Its derivatives follow the same formula as those of $M$.
-
-$$ P(\theta \le u \mid y) = \frac{D^a M(-b; u)}{D^a M(-b)}, \qquad M(t; u) = \int_{\theta \le u} e^{t\theta}\, \mu(d\theta), \qquad D^a M(t; u) = \int_{\theta \le u} \theta^a e^{t\theta}\, \mu(d\theta) $$
-
-- **Holds when:** the prior has only positive values, $a$ is any real number, and $M$ is finite at $-b$. The formula for $D^a M(t; u)$ holds at every $t$, positive or not, when the prior has finite mass on $\theta \le u$. This mass is finite if $M$ is finite at some point.
-- **Used by:** `MGFDerivative.post_cdf`, and the incomplete functions in `MGFdictionary/`
-- **Tested by:** `test_analytic_reference.py::test_post_cdf_matches_conjugate_gamma`, `test_incomplete_mgf.py::test_the_posterior_cdf_is_available_and_right_for_every_prior`, `test_incomplete_mgf.py::test_the_incomplete_mgf_matches_quadrature`
-- **Lean:** `posterior_real_Iic`, `incompleteMgf`, `caputoDeriv_incompleteMgf`, `integrableOn_kernel_Iic`, `measure_Iic_ne_top`
-- **Limits:** the closed forms of $M(t; u)$ for single priors are not part of this result. For $a < 0$ the integral up to $u$ can be infinite, and Lean then gives both sides the value 0.
-
-### Quantiles and equal-tailed intervals
-
-The posterior has one and only one quantile at each probability between 0 and 1. The quantiles at $(1 - \alpha)/2$ and $(1 + \alpha)/2$ enclose the probability $\alpha$ and leave $(1 - \alpha)/2$ on each side.
-
-$$ F(l) = \tfrac{1 - \alpha}{2},\quad F(u) = \tfrac{1 + \alpha}{2} \quad\Longrightarrow\quad P(l < \theta \le u \mid y) = \alpha $$
-
-- **Holds when:** the prior has only positive values and gives no mass to a single point, no interval without mass lies between two parts of the prior, and the evidence is finite. The statement on the interval holds for every distribution that has these quantiles.
-- **Used by:** `MGFDerivative.post_quantile`, which solves $F(u) = p$, and `MGFDerivative.post_interval`
-- **Tested by:** `test_numerical_guards.py::test_post_quantile_matches_the_conjugate_quantile_function`, `test_numerical_guards.py::test_post_interval_brackets_the_requested_mass`
-- **Lean:** `existsUnique_quantile`, `real_Ioc_of_quantiles`
-- **Limits:** the result says that the quantile exists. It does not cover the convergence of the root finder.
-
-### The density of the posterior
-
-The density of the posterior is the density of the prior times the likelihood, divided by the evidence. The constant $c$ of the likelihood cancels.
-
-$$ p(\theta \mid y) = \frac{p(\theta)\, \theta^a e^{-b\theta}}{D^a M(-b)} $$
-
-- **Holds when:** the prior has a density and only positive values, $a$ is any real number, and $M$ is finite at $-b$. The prior may be improper.
-- **Used by:** `MGFDerivative.post_density`, `MGFDerivative.to_prior_object`
-- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_improper_priors.py::test_the_posterior_does_not_depend_on_the_constant`
-- **Lean:** `posterior_kernel_withDensity`, `posterior_withDensity`
-
-### Central moments from raw moments
-
-The binomial formula turns the raw moments of the posterior into its moments about any point $m$. With $m$ equal to the posterior mean these are the central moments, and $n = 2$ gives the variance.
-
-$$ E\big[(\theta - m)^n \mid y\big] = \sum_{j=0}^n \binom{n}{j}\, \frac{D^{a+j} M(-b)}{D^a M(-b)}\, (-m)^{n-j} $$
-
-- **Holds when:** the prior has only positive values, $a$ is any real number, $M$ is finite at $-b$, and the posterior has a finite moment of order $n$
-- **Used by:** `MGFDerivative._central_from_raw`, which `MGFDerivative.post_central_moment` uses for an explicit `numerator_method`, for free hyperparameters, and at $b = 0$ with a heavy-tailed prior
-- **Tested by:** `test_posterior_summaries.py::test_an_explicit_numerator_method_gives_the_same_central_moments`, `test_posterior_summaries.py::test_central_moments_with_a_power_law_tail`
-- **Lean:** `integral_sub_pow_posterior`
-- **Limits:** rounding is not covered. The terms cancel for a narrow posterior, and the package then raises an error.
+- **Holds when:** always. At the order 0 the evidence is $c$.
+- **Used by:** `MGFPrior`, whose `support` starts at 0 or above, and `MGFDerivative._store_result`, which refuses an evidence of 0
+- **Tested by:** `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
+- **Lean:** `integral_kernel_dirac_zero`
 
 ## Independent groups
 
@@ -333,29 +354,31 @@ $$ \int \prod_i f_i(\theta_{g(i)})\, \mu(d\theta) = \prod_j \int \prod_{i:\, g(i
 - **Used by:** `MGFLinearModel.clusters`, for a design with one non-zero entry in each row and no offset
 - **Tested by:** `test_linear_model.py::test_a_block_design_is_a_product_over_groups`
 - **Lean:** `integral_pi_prod_comp`
+- **Limits:** Lean gives an integral that is not finite the value 0. If the factor of a group is infinite, both sides are 0 in Lean, and the formula says nothing about the evidence.
 
 ### The evidence of independent groups
 
-For likelihoods $c_i\, \theta^{a_i} e^{-b_i\theta}$ the factor of a group is a derivative for its own prior. The constant $c_j$ is the product over the observations of group $j$, and $A_j$ and $B_j$ are the sums. A group without observations has the factor 1 under a probability prior.
+For likelihoods $c_i\, \theta^{a_i} e^{-b_i\theta}$ the factor of a group is a derivative for its own prior. The constant $c_j$ is the product over the observations of group $j$, and $A_j$ and $B_j$ are the sums. A group without observations has the factor 1 under a proper prior.
 
 $$ p(y) = \prod_j c_j\, D^{A_j} M_j(-B_j) $$
 
-- **Holds when:** each prior is $\sigma$-finite and has only positive values, and $M_j$ is finite at $-B_j$ for every group with $A_j \ne 0$. The orders are real numbers, and the priors may be improper.
-- **Used by:** `MGFLinearModel.evidence`, for a design with one non-zero entry in each row and no offset. `MGFLinearModel` leaves out a parameter that is in no row.
+- **Holds when:** each prior is $\sigma$-finite and has only positive values. $M_j$ is finite at $-B_j$ for every group with $A_j \ne 0$. The orders are real numbers, and the priors may be improper.
+- **Used by:** `MGFLinearModel.evidence`, for a design with one non-zero entry in each row and no offset. For a parameter in no row, `MGFLinearModel` uses the factor 1 without an integral if its prior is a proper prior of the registry. It raises an error if the prior is improper.
 - **Tested by:** `test_linear_model.py::test_a_block_design_is_a_product_over_groups`, `test_linear_model.py::test_known_parameters_are_split_between_the_groups`, `test_linear_model.py::test_a_parameter_in_no_row_is_not_integrated`, `test_improper_priors.py::test_a_linear_model_with_one_improper_prior`
 - **Lean:** `integral_pi_prod_kernel`, `group_factor_eq_one`, `Example.evidence_groups`
-- **Limits:** if $M_j(-B_j)$ is infinite for a group of order 0, such as a group without observations under an improper prior, Lean gives both sides the value 0, and the formula says nothing about the evidence
+- **Limits:** if the factor of a group is infinite, Lean gives both sides the value 0, and the formula says nothing about the evidence. A group without observations under an improper prior is such a case.
 
 ### Poisson regression with groups
 
-The counts $y_i$ have the means $E_i\, e^{x_i\cdot\beta}\, \theta_{g(i)}$ with known coefficients $\beta$. For group $j$, $A_j$ is the total count and $B_j$ is the total of $E_i\, e^{x_i\cdot\beta}$.
+Here $\beta$ is the vector of the known regression coefficients, and $x_i$ holds the covariates of observation $i$. The counts $y_i$ have the means $E_i\, e^{x_i\cdot\beta}\, \theta_{g(i)}$ with the exposures $E_i$. For group $j$, $A_j$ is the total count and $B_j$ is the total of $E_i\, e^{x_i\cdot\beta}$.
 
 $$ p(y) = \prod_j \Big(\prod_{i:\, g(i) = j} \frac{(E_i\, e^{x_i\cdot\beta})^{y_i}}{y_i!}\Big)\, M_j^{(A_j)}(-B_j) $$
 
-- **Holds when:** each prior is $\sigma$-finite and has only positive values, and $M_j$ is finite at $-B_j$ for every group with a positive total count. Priors of finite mass always meet the last condition. An exposure may be 0.
+- **Holds when:** each prior is $\sigma$-finite and has only positive values. $M_j$ is finite at $-B_j$ for every group with a positive total count. Priors of finite mass always meet this condition. An exposure may be 0.
 - **Used by:** `MGFLinearModel.evidence` with the entries $E_i\, e^{x_i\cdot\beta}$ in `design`
 - **Tested by:** `test_linear_model.py::test_a_block_design_is_a_product_over_groups`, which takes the entries as given numbers
 - **Lean:** `integral_pi_poisson_regression`, `Example.evidence_regression`
+- **Limits:** if the factor of a group is infinite, Lean gives both sides the value 0, and the formula says nothing about the evidence. This can happen only under an improper prior.
 
 ## Several latent parameters
 
@@ -377,13 +400,17 @@ $$ \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i} = C \sum_k w(k) \prod_j \theta_j
 The coefficient $w(k) \ge 0$ is a product of multinomial coefficients and powers of $d_i$ and
 $R_{ij}$. An observation with one term $R_{ij}\, \theta_j$ adds its order $a_i$ to $A_j$.
 
+An example is an observation with the order 2 and $\beta_i = \theta_1 + \theta_2$. Its power is
+$(\theta_1 + \theta_2)^2 = \theta_1^2 + 2\,\theta_1\theta_2 + \theta_2^2$. The sum has three terms, with the
+coefficients 1, 2 and 1.
+
 - **Holds when:** every $\theta_j$ is positive, and the order of each coupled observation is a whole number. The order of an observation with one term can be any real number.
 - **Used by:** `MGFLinearModel._classify`, which finds $C$, $A_j$ and $B_j$, and `MGFLinearModel._expansion`, which finds the coefficients
 - **Tested by:** `test_linear_model.py::test_an_overlapping_design_with_offsets`, through the evidence
 - **Lean:** `LinearModel`, `LinearModel.Valid`, `LinearModel.likelihood_eq`
-- **Limits:** the code treats an order within `int_tol` of a whole number as whole, which the proof does not cover. A fractional order beside an offset is not multiplied out, and the code computes one integral for it.
+- **Limits:** the code treats an order within `int_tol` of a whole number as whole, which the proof does not cover. An observation with an offset and one latent parameter can have a fractional order. Its power is not multiplied out, and the code computes one integral for this parameter. The code also computes one integral for a whole order beside an offset where this is faster.
 
-### Coefficients as an array
+### Adding terms with equal powers
 
 Terms with equal powers of the latent parameters can be added first. The sum then has one term for
 each monomial of a polynomial, and multiplying by one factor $\beta_i$ at a time gives its
@@ -402,11 +429,11 @@ $\theta_j$.
 ### Evidence with several latent parameters
 
 The evidence is a finite sum of products of derivatives, one derivative for each latent parameter.
-No term is negative, so no digits cancel.
+No term of the sum is negative.
 
 $$ \int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta) = C \sum_k w(k) \prod_j D^{A_j + |k|_j} M_j(-B_j) $$
 
-- **Holds when:** each prior has only positive values, each $M_j$ is finite at $-B_j$, the evidence is finite, and the order of each coupled observation is a whole number. The priors may be improper.
+- **Holds when:** each prior has only positive values, and each $M_j$ is finite at $-B_j$. The evidence is finite. The order of each coupled observation is a whole number. The priors may be improper.
 - **Used by:** `MGFLinearModel.evidence`
 - **Tested by:** `test_linear_model.py::test_an_overlapping_design_with_offsets`, `test_linear_model.py::test_an_offset_with_a_whole_order`
 - **Lean:** `LinearModel.integral_likelihood`, `LinearModel.integral_tilt`, `LinearModel.integral_tilt_eq_sum`, `Example.evidence_coupled`
@@ -416,16 +443,18 @@ $$ \int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta) = C \sum_k w
 
 The evidence is finite exactly when the largest power of each latent parameter has a finite
 integral. The moments and the moment-generating function of the joint posterior have the same
-criterion with shifted orders and rates.
+criterion, with the order $A_j + q_j$ and the rate $B_j - r_j$ in place of $A_j$ and $B_j$. For the evidence,
+$q_j = r_j = 0$.
 
 $$ \int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta) < \infty \iff \int \theta^{A_j + E_j} e^{-B_j\theta}\, \mu_j(d\theta) < \infty \ \text{ for every } j $$
 
 Here $E_j$ is the sum of the orders $a_i$ of the coupled observations that involve $\theta_j$.
 
-- **Holds when:** each $c_i$ is positive, no $\beta_i$ is identically 0, and each prior has only positive values, is not the zero measure, and has a finite $M_j(-B_j)$. The sum $A_j$ is at least 0, which holds when no order $a_i$ is negative.
+- **Holds when:** each $c_i$ is positive, and no $\beta_i$ is identically 0. The order of each coupled observation is a whole number. Each prior has only positive values, and its total mass is not 0. For every $j$, $M_j$ is finite at $r_j - B_j$ and $q_j + A_j \ge 0$.
 - **Used by:** the constructor of `MGFLinearModel`, which calls `check_posterior_is_proper` at the order $A_j + E_j$
 - **Tested by:** `test_improper_priors.py::test_a_linear_model_refuses_an_improper_posterior`
 - **Lean:** `LinearModel.integrable_tilt_iff`
+- **Limits:** the constructor applies the same rule to a fractional order beside an offset and to approximated clusters. The proof does not cover these two cases.
 
 ### Poisson counts with offsets
 
@@ -434,14 +463,14 @@ ways to divide the events of each count among the offset and the latent paramete
 
 $$ p(y) = \prod_i \frac{E_i^{y_i}}{y_i!}\, e^{-E_i d_i} \sum_k w(k) \prod_j M_j^{(|k|_j)}\Big(-\sum_i E_i R_{ij}\Big) $$
 
-- **Holds when:** the exposures, the offsets and the design matrix are not negative, and each prior has only positive values. Priors of finite mass need no other condition. With improper priors, each $M_j$ is finite at $-\sum_i E_i R_{ij}$ and the evidence is finite.
+- **Holds when:** no exposure, no offset and no entry of the design matrix is negative. Each prior has only positive values. Priors of finite mass need no other condition. With improper priors, each $M_j$ is finite at $-\sum_i E_i R_{ij}$, and the evidence is finite.
 - **Used by:** `MGFLinearModel.evidence` with `likelihood="poisson"` and the exposures in `scale`
 - **Tested by:** `test_linear_model.py::test_an_overlapping_design_with_offsets`, `test_linear_model.py::test_the_clusters_add_up_to_the_evidence`, which has an exposure of 2
 - **Lean:** `LinearModel.integral_poisson`, `LinearModel.integral_poisson_of_isFiniteMeasure`, `Example.evidence_offset`
 
 ### The evidence as a product over clusters
 
-If the latent parameters fall into clusters that no coupled observation connects, the evidence is a
+If no observation of an order other than 0 connects two clusters of latent parameters, the evidence is a
 product with one factor for each cluster and one constant. This holds for any likelihood functions.
 
 $$ \int \prod_i C_i \prod_\kappa f_{i\kappa}(\theta_\kappa)\, \mu(d\theta) = \prod_i C_i \prod_\kappa \int \prod_i f_{i\kappa}(\theta_\kappa)\, \mu_\kappa(d\theta_\kappa) $$
@@ -450,7 +479,7 @@ In the model with $c_i\, \beta_i^{a_i} e^{-b_i \beta_i}$, an observation without
 adds $c_i\, d_i^{a_i} e^{-b_i d_i}$ to the constant. An observation of order 0 can involve several
 clusters. It adds $c_i e^{-b_i d_i}$ to the constant and one exponential to each cluster.
 
-- **Holds when:** the priors are independent and $\sigma$-finite, and each observation of an order other than 0 involves parameters of at most one cluster. The orders can be any real numbers, and the priors may be improper.
+- **Holds when:** the priors are independent and $\sigma$-finite. Each observation of an order other than 0 involves parameters of at most one cluster. The orders can be any real numbers, and the priors may be improper.
 - **Used by:** `MGFLinearModel.clusters` and `MGFLinearModel.log_constant`
 - **Tested by:** `test_linear_model.py::test_the_clusters_add_up_to_the_evidence`, `test_linear_model.py::test_a_zero_count_couples_nothing`
 - **Lean:** `integral_clusters`, `integral_linear_clusters`, `Example.evidence_separate`
@@ -464,10 +493,11 @@ exactly when the evidence is finite.
 
 $$ \mathbb{E}\Big[\prod_j \theta_j^{q_j} e^{r_j \theta_j} \,\Big|\, y\Big] = \frac{S(A + q,\, r - B)}{S(A,\, -B)}, \qquad S(q, t) = \sum_k w(k) \prod_j D^{q_j + |k|_j} M_j(t_j) $$
 
-- **Holds when:** the evidence and the integral behind the moment are finite, each $c_i$ is positive, each prior has only positive values, and each $M_j$ is finite at $-B_j$ and at $r_j - B_j$. The orders $q_j$ are any real numbers, and the priors may be improper.
+- **Holds when:** each $c_i$ is positive, and the order of each coupled observation is a whole number. Each prior has only positive values, and each $M_j$ is finite at $-B_j$ and at $r_j - B_j$. The evidence and the integral behind the moment are finite. The orders $q_j$ are any real numbers, and the priors may be improper. The statement on the total mass also needs that no $\beta_i$ is identically 0 and that no prior has the total mass 0.
 - **Used by:** `MGFLinearModel.post_raw_moment` with $r = 0$, and `MGFLinearModel.post_mgf` with $q = 0$
 - **Tested by:** `test_linear_model.py::test_an_overlapping_design_with_offsets`, `test_improper_priors.py::test_a_coupled_model_with_an_improper_prior`
 - **Lean:** `LinearModel.integral_tilt_posterior`, `LinearModel.integral_rpow_posterior`, `LinearModel.integral_exp_posterior`, `LinearModel.isProbabilityMeasure_posterior_iff`, `Example.mean_coupled`, `Example.mgf_coupled`
+- **Limits:** the package takes only orders with $A_j + q_j \ge 0$. It gives no moments and no moment-generating function for the parameters of an approximated cluster.
 
 ### The posterior of one latent parameter
 
@@ -477,7 +507,7 @@ count in its rate.
 
 $$ p(\theta_j \mid y)\, d\theta_j \propto \theta_j^{A_j} e^{-B_j \theta_j}\, \mu_j(d\theta_j) $$
 
-- **Holds when:** the evidence is finite and not 0, each $c_i$ is positive, and the priors are $\sigma$-finite with only positive values. The other observations have whole orders where they are coupled.
+- **Holds when:** the evidence is finite and not 0, and each $c_i$ is positive. The priors are $\sigma$-finite and have only positive values. The other observations have whole orders where they are coupled.
 - **Used by:** `MGFLinearModel.posterior`, and `MGFLinearModel.post_ratio_cdf` for each of its two parameters
 - **Tested by:** `test_linear_model.py::test_a_zero_count_couples_nothing`, `test_linear_model.py::test_a_block_design_is_a_product_over_groups`
 - **Lean:** `LinearModel.map_eval_posterior`, `map_eval_posterior`, `Example.mean_separate`
@@ -509,7 +539,7 @@ $$ \mathrm{Gamma}(\alpha, \beta) \to \mathrm{Gamma}(\alpha + a,\, \beta + b) $$
 
 ### The beta-prime density
 
-The density of the beta-prime prior with the shapes $a$ and $b$ and the scale $s$ has the total mass 1. The substitution $\theta = s\, u / (1 - u)$ turns it into the density of the beta distribution.
+Here $a$ and $b$ are the shapes of the beta-prime prior, and $s$ is its scale. Its density has the total mass 1. The substitution $\theta = s\, u / (1 - u)$ turns it into the density of the beta distribution.
 
 $$ p(\theta) = \frac{1}{B(a, b)\, s} \Big(\frac{\theta}{s}\Big)^{a-1} \Big(1 + \frac{\theta}{s}\Big)^{-a-b}, \qquad \theta > 0 $$
 
@@ -520,7 +550,7 @@ $$ p(\theta) = \frac{1}{B(a, b)\, s} \Big(\frac{\theta}{s}\Big)^{a-1} \Big(1 + \
 
 ### Derivatives for the beta-prime prior
 
-Below $t = 0$ the derivatives are values of Tricomi's function $U$. The proofs define $U$ by its integral and show that the integral is finite.
+Here $a$ and $b$ are the shapes of the prior, $s$ is its scale, and $q$ is the order of the derivative. Below $t = 0$ the derivatives are values of Tricomi's function $U(\alpha, \beta, z) = \frac{1}{\Gamma(\alpha)} \int_0^\infty x^{\alpha-1} (1 + x)^{\beta-\alpha-1} e^{-zx}\, dx$. The proofs define $U$ by this integral and show that the integral is finite.
 
 $$ D^q M(t) = s^q\, \frac{\Gamma(a+b)\, \Gamma(a+q)}{\Gamma(a)\, \Gamma(b)}\, U(a+q,\, 1+q-b,\, -st) $$
 
@@ -532,18 +562,18 @@ $$ D^q M(t) = s^q\, \frac{\Gamma(a+b)\, \Gamma(a+q)}{\Gamma(a)\, \Gamma(b)}\, U(
 
 ### Moments of the beta-prime prior
 
-The moment of order $q$ is finite exactly when $q < b$. It is the derivative of $M$ at $t = 0$, which is the last point where $M$ is finite.
+Here $a$ and $b$ are the shapes of the prior, and $s$ is its scale. $M$ is finite at $t$ exactly when $t \le 0$. The moment of order $q > -a$ is finite exactly when $q < b$. It is the derivative of $M$ of order $q$ at $t = 0$, which is the last point where $M$ is finite.
 
 $$ D^q M(0) = \int \theta^q\, \mu(d\theta) = s^q\, \frac{\Gamma(a+q)\, \Gamma(b-q)}{\Gamma(a)\, \Gamma(b)} $$
 
 - **Holds when:** $a, b, s > 0$ and $-a < q < b$
 - **Used by:** `beta_prime_log_mgf_derivative` at $t = 0$, and `max_finite_moment`, which is $b$ for this prior
 - **Tested by:** `test_beta_prime_prior.py::test_the_moments`, `test_beta_prime_prior.py::test_the_moment_of_order_b_is_refused`
-- **Lean:** `integral_rpow_betaPrimeMeasure`, `integrable_rpow_betaPrimeMeasure_iff`, `caputoDeriv_betaPrimeMeasure_zero`, `Example.caputoDeriv_betaPrime_zero`
+- **Lean:** `integrable_exp_betaPrimeMeasure_iff`, `integral_rpow_betaPrimeMeasure`, `integrable_rpow_betaPrimeMeasure_iff`, `caputoDeriv_betaPrimeMeasure_zero`, `Example.caputoDeriv_betaPrime_zero`
 
 ### Power laws on an interval
 
-A power-law prior has the density $C\,\theta^{p-1}$ between a lower limit $\ell \ge 0$ and an upper limit $u$, which may be infinite. At $t < 0$ the derivatives of its moment-generating function are upper incomplete gamma functions $\Gamma(a, z) = \int_z^\infty x^{a-1} e^{-x}\, dx$. The six priors that follow are special cases. The integral $\Gamma(a, z)$ is finite for $z > 0$, and $\Gamma(a, 0) = \Gamma(a)$ for $a > 0$ and $\Gamma(1, z) = e^{-z}$.
+A power-law prior has the density $C\,\theta^{p-1}$ between a lower limit $\ell \ge 0$ and an upper limit $u$, which may be infinite. At $t < 0$ the derivatives of its moment-generating function are upper incomplete gamma functions $\Gamma(a, z) = \int_z^\infty x^{a-1} e^{-x}\, dx$. The Pareto, heaviside, power, truncated log-uniform and uniform priors are special cases. The broken power-law prior is a sum of two power laws. The integral $\Gamma(a, z)$ is finite for $z > 0$, and $\Gamma(a, 0) = \Gamma(a)$ for $a > 0$ and $\Gamma(1, z) = e^{-z}$.
 
 $$ D^a M(t) = C\, s^{-(p+a)} \big(\Gamma(p + a, s\ell) - \Gamma(p + a, su)\big), \qquad s = -t $$
 
@@ -577,7 +607,7 @@ $$ D^a M(t) = \alpha\, \xi^\alpha\, s^{\alpha-a}\, \Gamma(a - \alpha, s\xi), \qu
 
 ### Three improper priors
 
-The heaviside prior has the density 1 above a threshold $k$. The power prior has the density $\theta^{c-1}$ on the positive numbers. The truncated log-uniform prior has the density $1/\theta$ above a limit $\ell$. Each has infinite total mass, and its Laplace transform $M$ is finite for $t < 0$. With $s = -t$ the derivatives are, in this order:
+The heaviside prior has the density 1 above a threshold $k$. The power prior has the density $\theta^{c-1}$ on the positive numbers, where $c$ gives the exponent. The truncated log-uniform prior has the density $1/\theta$ above a limit $\ell$. Each has infinite total mass, and its MGF $M$ is finite for $t < 0$. With $s = -t$ the derivatives are, in this order:
 
 $$ \frac{\Gamma(a + 1, sk)}{s^{a+1}}, \qquad \frac{\Gamma(a + c)}{s^{a+c}}, \qquad \frac{\Gamma(a, s\ell)}{s^a} $$
 
@@ -588,7 +618,7 @@ $$ \frac{\Gamma(a + 1, sk)}{s^{a+1}}, \qquad \frac{\Gamma(a + c)}{s^{a+c}}, \qqu
 
 ### The uniform prior
 
-The uniform prior on the interval from $a$ to $b$ has total mass 1 and a moment-generating function that is finite at every $t$. For $t < 0$ the derivatives are differences of incomplete gamma functions. At every real $t$ they are also a power series, whose terms are positive for $t > 0$.
+Here $a$ and $b$ are the limits of the interval, and $q$ is the order of the derivative. The uniform prior from $a$ to $b$ has total mass 1 and a moment-generating function that is finite at every $t$. For $t < 0$ the derivatives are differences of incomplete gamma functions. At every real $t$ they are also a power series, whose terms are positive for $t > 0$.
 
 $$ D^q M(t) = \frac{\Gamma(q + 1, sa) - \Gamma(q + 1, sb)}{(b - a)\, s^{q+1}}, \quad s = -t > 0, \qquad D^q M(t) = \frac{1}{b - a} \sum_{k=0}^\infty \frac{t^k}{k!}\, \frac{b^{q+1+k} - a^{q+1+k}}{q + 1 + k} $$
 
@@ -600,7 +630,7 @@ $$ D^q M(t) = \frac{\Gamma(q + 1, sa) - \Gamma(q + 1, sb)}{(b - a)\, s^{q+1}}, \
 
 ### The broken power-law prior
 
-The density is a power law with slope $\gamma_1$ between $g_1$ and $g_2$, and another one with slope $\gamma_2$ above $g_2$. It has total mass 1. Each derivative is the sum of the two power-law formulas. The moment of order $q$ is finite exactly for $q < \gamma_2$, also where $q$ lies between the two slopes.
+The density is a power law with slope $\gamma_1$ between $g_1$ and $g_2$, and another one with slope $\gamma_2$ above $g_2$. It has total mass 1. Each derivative is the sum of two power-law formulas. Here $c = -t$ is positive. The moment of order $q$ is finite exactly for $q < \gamma_2$, also where $q$ lies between the two slopes.
 
 $$ D^a M(-c) = c^{-a} \Big\{ \gamma_1 z_1^{\gamma_1} \big[\Gamma(a - \gamma_1, z_1) - \Gamma(a - \gamma_1, z_2)\big] + \gamma_2 (g_1/g_2)^{\gamma_1} z_2^{\gamma_2}\, \Gamma(a - \gamma_2, z_2) \Big\}, \qquad z_i = c\, g_i $$
 
@@ -645,7 +675,7 @@ $$ (p,\ \chi,\ \psi) \;\to\; (p + a,\ \chi,\ \psi + 2b) $$
 
 ### The inverse Gaussian prior
 
-The inverse Gaussian prior with mean $\mu$ and shape $\lambda$ is the generalized inverse Gaussian prior with $p = -1/2$, $\chi = \lambda$ and $\psi = \lambda/\mu^2$. Its moment-generating function is elementary, and its derivatives contain a ratio of Bessel functions.
+Here $\mu$ is the mean of the inverse Gaussian prior, and $\lambda$ is its shape. The prior is the generalized inverse Gaussian prior with $p = -1/2$, $\chi = \lambda$ and $\psi = \lambda/\mu^2$. Its moment-generating function is elementary, and its derivatives contain a ratio of Bessel functions.
 
 $$ M(t) = \exp\!\Big(\frac{\lambda}{\mu} \big(1 - r\big)\Big), \quad r = \sqrt{1 - \frac{2\mu^2 t}{\lambda}}, \qquad D^a M(t) = M(t)\, m^a\, \frac{K_{a-1/2}(\lambda/m)}{K_{1/2}(\lambda/m)}, \quad m = \frac{\mu}{r} $$
 
@@ -672,14 +702,14 @@ The posterior of a mixture is the mixture of the posteriors of its components. E
 
 $$ w_k \;\to\; \frac{w_k\, D^a M_k(-b)}{\sum_j w_j\, D^a M_j(-b)}, \qquad (\alpha_k, \beta_k) \;\to\; (\alpha_k + a,\ \beta_k + b) $$
 
-- **Holds when:** the likelihood is $c\,\theta^a e^{-b\theta}$ with $c > 0$ and a real $a$. Every component with a positive weight has only positive values, its $M_k$ is finite at $-b$, and its evidence is finite. The general version, `posterior_mixture`, allows any nonnegative likelihood. Gamma components need $a > -\alpha_k$ and $b > -\beta_k$.
+- **Holds when:** the likelihood is $c\,\theta^a e^{-b\theta}$ with $c > 0$ and a real $a$. Every component with a positive weight has only positive values. Its $M_k$ is finite at $-b$, and its evidence is finite. The general version, `posterior_mixture`, allows any nonnegative likelihood. Gamma components need $a > -\alpha_k$ and $b > -\beta_k$.
 - **Used by:** the posterior methods of `MGFDerivative` under the `"gamma mixture"` prior. The code integrates the mixture density and does not compute the new weights.
 - **Tested by:** `test_gamma_mixture_prior.py::test_the_posterior_is_the_conjugate_mixture`
 - **Lean:** `posterior_mixture`, `posterior_mixture_kernel`, `posterior_gammaMixture`
 
 ### The truncated normal prior
 
-The normal distribution conditioned on $\theta > \ell$ has a moment-generating function that is finite at every $t$. It contains the probability $S(x) = \frac{1}{\sqrt{2\pi}} \int_x^\infty e^{-y^2/2}\, dy$ that a standard normal variable exceeds $x$.
+Here $\mu$ and $\sigma$ are the mean and the standard deviation of a normal distribution, and $\ell$ is the lower limit of the prior. The prior is this normal distribution conditioned on $\theta > \ell$. Its moment-generating function is finite at every $t$. It contains the probability $S(x) = \frac{1}{\sqrt{2\pi}} \int_x^\infty e^{-y^2/2}\, dy$ that a standard normal variable exceeds $x$.
 
 $$ M(t) = e^{\mu t + \sigma^2 t^2/2}\, \frac{S(\alpha - \sigma t)}{S(\alpha)}, \qquad E[\theta] = \mu + \sigma\, \frac{e^{-\alpha^2/2}}{\sqrt{2\pi}\, S(\alpha)}, \qquad \alpha = \frac{\ell - \mu}{\sigma} $$
 
@@ -693,9 +723,9 @@ $$ M(t) = e^{\mu t + \sigma^2 t^2/2}\, \frac{S(\alpha - \sigma t)}{S(\alpha)}, \
 
 ### The derivative of real order
 
-At a whole order $a$ the derivative is the ordinary one, taken from the left. At any other order it is the Liouville-Caputo derivative with the lower limit $-\infty$. It takes an ordinary derivative of the next whole order $n$ and then an integral. Both use the function on $(-\infty, t]$ only.
+At a whole order $a = 0, 1, 2, \dots$ the derivative is the ordinary one, taken from the left. At any other order it is the Liouville-Caputo derivative with the lower limit $-\infty$. For $a > 0$ it takes an ordinary derivative of the next whole order $n$ and then an integral. For $a < 0$ the formula has $n = 0$ and is an integral of $f$. Every value uses $f$ on $(-\infty, t]$ only.
 
-$$ D^a f(t) = \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t-u)\, du, \qquad n = \lceil a \rceil $$
+$$ D^a f(t) = \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t-u)\, du, \qquad n = \lceil a \rceil \ \text{ for } a > 0, \quad n = 0 \ \text{ for } a < 0 $$
 
 - **Holds when:** this is a definition. At a whole order it is the ordinary derivative of every function with $a$ continuous derivatives around $t$.
 - **Used by:** `mgfDerivative` in `derivativeDispatch.py`, which sends whole and fractional orders to different methods
@@ -704,7 +734,7 @@ $$ D^a f(t) = \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t-u)\, du,
 
 ### Exponentials are eigenfunctions
 
-The derivative of order $a$ of $e^{t\theta}$ multiplies it by $\theta^a$. The formula for $M$ follows, because $M$ is an integral of such exponentials.
+The derivative of order $a$ of $e^{t\theta}$ is $e^{t\theta}$ times the number $\theta^a$. A function that an operator multiplies by a number is called an eigenfunction of the operator. The formula for $M$ follows, because $M$ is an integral of such exponentials.
 
 $$ D^a e^{t\theta} = \theta^a e^{t\theta} $$
 
@@ -719,7 +749,7 @@ The formula for the derivative gives the same value with any whole number $n > a
 
 $$ \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, M^{(n)}(t-u)\, du = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
 
-- **Holds when:** the prior has only positive values, $M$ is finite at some $t_0 \ge t$, $n > a$, and the integral on the right is finite
+- **Holds when:** $n > a$, and the prior has only positive values. $M$ is finite at some $t_0 \ge t$, and the integral on the right is finite.
 - **Used by:** `numeric_fractionalDeriv_grid.py` and `numeric_fractionalDeriv_mpmath.py`, which use $n = \lfloor a \rfloor + 1$
 - **Tested by:** `test_fixed_grid_kernel.py::test_cases_the_old_kernel_got_right_are_unchanged`, `test_explicit_backends.py::test_mpmath_is_accurate_for_a_small_value`, `test_broken_power_law.py::test_a_fractional_moment_between_the_slopes`
 - **Lean:** `integral_iteratedDeriv_priorMgf`, `integrableOn_iteratedDeriv_priorMgf_iff`
@@ -738,11 +768,16 @@ $$ \int_0^\infty u^{\gamma-1}\, M(t-u)\, du < \infty \iff \gamma < \alpha $$
 
 ## Not proved
 
-- That the functions of SciPy and mpmath compute the integrals in the closed forms, which are Tricomi's function
-  $U$, the incomplete gamma function $\Gamma(a, z)$ and the Bessel function $K$.
-- A formula for the derivatives of the truncated normal prior. The package computes them by numerical integration.
-- The closed forms of the incomplete moment-generating functions of single priors, which give the distribution
-  function of the posterior.
-- The closed form of the tempered stable prior. The lognormal, Weibull and Burr XII priors have no closed form.
-- That two latent parameters are independent given the data, which `MGFLinearModel.post_ratio_cdf` uses.
-- How `MGFLinearModel` finds the clusters of latent parameters.
+- No proof shows that the functions of SciPy and mpmath compute the integrals in the closed forms. These
+  integrals are Tricomi's function $U$, the incomplete gamma function $\Gamma(a, z)$ and the Bessel function $K$.
+- No formula for the derivatives of the truncated normal prior is proved. The package computes them by numerical
+  integration.
+- The closed forms of the incomplete moment-generating functions of single priors have no proof. An incomplete
+  moment-generating function gives the distribution function of the posterior.
+- The closed form of the tempered stable prior has no proof. The package has no closed form for the lognormal,
+  Weibull and Burr XII priors.
+- No proof covers the corrected Laplace approximation for clusters of latent parameters.
+- No proof covers the integral that `MGFLinearModel` computes for a fractional order beside an offset.
+- No proof shows that two latent parameters are independent given the data. `MGFLinearModel.post_ratio_cdf` uses
+  this.
+- No proof covers how `MGFLinearModel` finds the clusters of latent parameters.
