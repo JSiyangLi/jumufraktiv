@@ -193,11 +193,11 @@ $\int\!\int f(y \mid \theta)\, P(d\theta)\, \nu(dy) = 1$. For counts $\nu$ count
 integral over $y$ is a sum. -/
 theorem integral_integral_density [MeasurableSpace Y] {ν : Measure Y} [SFinite ν] {P : Measure ℝ}
     [IsProbabilityMeasure P] {f : Y → ℝ → ℝ} (hf : Measurable (Function.uncurry f))
-    (hf₀ : ∀ᵐ θ ∂P, ∀ y, 0 ≤ f y θ) (hf₁ : ∀ᵐ θ ∂P, ∫ y, f y θ ∂ν = 1) :
+    (hf₀ : ∀ᵐ θ ∂P, ∀ᵐ y ∂ν, 0 ≤ f y θ) (hf₁ : ∀ᵐ θ ∂P, ∫ y, f y θ ∂ν = 1) :
     ∫ y, ∫ θ, f y θ ∂P ∂ν = 1 := by
   have hnorm : (fun θ => ∫ y, ‖f y θ‖ ∂ν) =ᵐ[P] fun _ => 1 := by
     filter_upwards [hf₀, hf₁] with θ h₀ h₁
-    simp only [norm_of_nonneg (h₀ _), h₁]
+    rw [integral_congr_ae (h₀.mono fun y hy => norm_of_nonneg hy), h₁]
   rw [integral_integral_swap, integral_congr_ae hf₁]
   · simp
   · refine (integrable_prod_iff' hf.aestronglyMeasurable).2 ⟨?_, ?_⟩
@@ -213,18 +213,20 @@ the constant $c > 0$, $M$ is finite at $-b$, and the first evidence is finite. -
 theorem integral_predictive_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) (hc : 0 < c) (ha : 0 ≤ a)
     (hint : Integrable (fun θ => exp (-b * θ)) μ) (hevid : Integrable (kernel c a b) μ)
     [MeasurableSpace Y] {ν : Measure Y} [SFinite ν] {c' a' b' : Y → ℝ} (hmc : Measurable c')
-    (hma : Measurable a') (hmb : Measurable b') (hc' : ∀ y, 0 ≤ c' y) (ha' : ∀ y, 0 ≤ a' y)
-    (hb' : ∀ y, 0 ≤ b' y) (hdens : ∀ θ, 0 < θ → ∫ y, kernel (c' y) (a' y) (b' y) θ ∂ν = 1) :
+    (hma : Measurable a') (hmb : Measurable b') (hc' : ∀ᵐ y ∂ν, 0 ≤ c' y)
+    (ha' : ∀ᵐ y ∂ν, 0 ≤ a' y) (hb' : ∀ᵐ y ∂ν, 0 ≤ b' y)
+    (hdens : ∀ θ, 0 < θ → ∫ y, kernel (c' y) (a' y) (b' y) θ ∂ν = 1) :
     ∫ y, c' y * (caputoDeriv (a + a' y) (priorMgf μ) (-b - b' y) / caputoDeriv a (priorMgf μ) (-b))
       ∂ν = 1 := by
   have := isProbabilityMeasure_posterior_of_integrable hpos hμ hc hevid
   rw [← integral_integral_density (P := posterior μ (kernel c a b)) (ν := ν)
     (f := fun y θ => kernel (c' y) (a' y) (b' y) θ) (by unfold kernel; fun_prop)
-    ((ae_posterior hpos).mono fun θ hθ y => by have := hc' y; unfold kernel; positivity)
+    ((ae_posterior hpos).mono fun θ hθ => hc'.mono fun y hy => by unfold kernel; positivity)
     ((ae_posterior hpos).mono hdens)]
-  refine integral_congr_ae (.of_forall fun y => ?_)
-  exact (integral_kernel_posterior hpos hc ha (add_nonneg ha (ha' y)) hint
-    (integrable_exp_of_le hpos hint (by linarith [hb' y])) _).symm
+  refine integral_congr_ae ?_
+  filter_upwards [ha', hb'] with y hy hy'
+  exact (integral_kernel_posterior hpos hc ha (add_nonneg ha hy) hint
+    (integrable_exp_of_le hpos hint (by linarith)) _).symm
 
 theorem hasSum_integral_count {f : ℕ → ℝ} (hf : Summable f) :
     HasSum f (∫ y, f y ∂Measure.count) := by
@@ -246,8 +248,8 @@ theorem hasSum_predictive_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠
     rw [← poissonMeasure_real_singleton, poisson_eq_kernel, coe_toNNReal θ hθ.le]
   have h := integral_predictive_kernel hpos hμ hc ha hint hevid (ν := Measure.count)
     (c' := fun y : ℕ => (E : ℝ) ^ y / y !) (a' := fun y => y) (b' := fun _ => E)
-    (by fun_prop) (by fun_prop) (by fun_prop) (fun y => by positivity) (fun y => by positivity)
-    (fun _ => E.coe_nonneg) fun θ hθ =>
+    (by fun_prop) (by fun_prop) (by fun_prop) (.of_forall fun y => by positivity)
+    (.of_forall fun y => by positivity) (.of_forall fun _ => E.coe_nonneg) fun θ hθ =>
       (hasSum_integral_count (hsum hθ).summable).unique (hsum hθ)
   have hi := integrable_count_iff.1 (Integrable.of_integral_ne_zero (h ▸ one_ne_zero))
   exact h ▸ hasSum_integral_count hi.of_norm
