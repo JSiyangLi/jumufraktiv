@@ -28,6 +28,8 @@ without a deprecation period.
   order: the derivative of the MGF as an integral over the prior, and the evidence as such a
   derivative. `proofs/THEOREM_MAP.md` links each theorem to the Python code. The package does not
   ship the folder.
+- **Lean proofs for models**: the evidence of observations in groups, the MGF and the moments of
+  the posterior, and the closed forms of the gamma and beta-prime priors, at whole orders.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too
