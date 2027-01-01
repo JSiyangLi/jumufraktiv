@@ -186,9 +186,9 @@ another package will serve you better.
    gamma conjugate prior.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
-   the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. These priors are built in, for
-   ``MGFPrior.from_registry(name, params={...})``:
+   the negative half of the real line. An improper prior needs a finite transform
+   :math:`\int e^{t\theta} p(\theta)\, d\theta` there in place of the MGF. These
+   priors are built in, for ``MGFPrior.from_registry(name, params={...})``:
 
    ================================== ===================================== ======================================================================================
    name                               density on :math:`\theta > 0`         ``params``
@@ -221,9 +221,12 @@ another package will serve you better.
    ``"beta prime"``, ``"generalized inverse gaussian"`` and ``"truncated normal"``.
    The default method serves every prior.
 
-   A missing, unknown or out-of-range parameter raises a ``ValueError``. The
-   evidence under the improper ``"heaviside"`` prior is defined only up to the
-   constant chosen for its density, which is 1 here.
+   A missing, unknown or out-of-range parameter raises a ``ValueError``.
+
+   The evidence under the improper ``"heaviside"`` prior would contain the
+   constant chosen for its density, so ``evidence()`` raises an error. The
+   constant cancels in every posterior quantity, and those are available where
+   the posterior is proper.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method

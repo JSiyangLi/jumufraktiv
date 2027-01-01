@@ -127,6 +127,7 @@ change. Add the defect to "Open items" in `CLAUDE.md` when you record it.
    function a prior must have. `pdf_func` may stand in for it.
 3. Declare `max_finite_moment`, `mgf_finite_below`, `support` and, where the density jumps
    or has several modes, `breakpoints`. The "Priors" section of `CLAUDE.md` defines them.
+   Declare `is_proper=False` for an improper prior, and `proper=False` in its reference data.
 4. Supply the forms the prior has. The same section lists them, and says what each one makes
    available. Leave out a form that does not exist. Make a symbolic density zero outside the
    support.

@@ -67,9 +67,10 @@ from jumufraktiv.MGFDerivative_class import (
     MGFDerivative,
     _split_kwargs,
 )
-from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.MGFPrior_class import MGFPrior, refuse_improper
 from jumufraktiv.numeric_expectation import (
     check_integral_exists,
+    check_posterior_is_proper,
     expectation_is_available,
     expectationDeriv,
     log_prior_density,
@@ -228,7 +229,7 @@ class MGFLinearModel:
     ValueError
         If shapes disagree, if ``design`` or ``offset`` contains a negative or
         non-finite entry, if some ``beta[j]`` is identically zero, if the
-        evidence diverges, or if coupled whole-number orders are too large to
+        posterior is improper, or if coupled whole-number orders are too large to
         expand.
     NotImplementedError
         If a fractional order falls on an observation involving several latent
@@ -335,6 +336,17 @@ class MGFLinearModel:
         int_tol = self._options.get("int_tol", 1e-12)
         self._classify(int_tol)
         self._expand(int_tol)
+
+        # The order that the largest power of each latent parameter reaches.
+        several = self._several
+        reach = self._orders + (self.design[several] > 0.0).T @ self._a[several]
+        for column, prior in enumerate(self.priors):
+            check_posterior_is_proper(
+                reach[column],
+                self._points[column],
+                prior,
+                f"The posterior of latent parameter {column}",
+            )
 
         self._tables: dict[int, PosteriorTable] = {}
 
@@ -575,6 +587,7 @@ class MGFLinearModel:
             support=prior.support,
             breakpoints=tuple(breakpoints),
             mgf_finite_below=prior.mgf_finite_below,
+            is_proper=prior.is_proper,
         )
         return expectationDeriv(order, weighted, point)[0]
 
@@ -587,8 +600,8 @@ class MGFLinearModel:
         for prior in {id(prior): prior for prior in self.priors}.values():
             # M(0) = 1, whatever part of the prior a float64 cannot hold. A prior
             # built by hand can be unnormalised or diverge, so it is integrated.
-            proper = prior._is_registered and prior.max_finite_moment > 0.0
-            known = (orders == 0.0) & (points == 0.0) & proper
+            normalised = prior._is_registered and prior.is_proper
+            known = (orders == 0.0) & (points == 0.0) & normalised
             chosen = (owner == id(prior)) & ~known
             request = orders[chosen], points[chosen]
             out[chosen], sign = mgfDerivative(
@@ -619,6 +632,12 @@ class MGFLinearModel:
             ``log p(y)`` when constructed with ``log=True``, otherwise
             ``p(y)``.
 
+        Raises
+        ------
+        ValueError
+            If the prior of a latent parameter is improper. Its density has an
+            arbitrary constant factor, which the evidence would contain.
+
         Examples
         --------
         >>> # An identity-link model: a known background of 0.5 adds to every
@@ -630,7 +649,13 @@ class MGFLinearModel:
         >>> print(f"{model.evidence():.6f}")
         -3.591968
         """
+        self._refuse_improper_priors("the evidence")
         return self._log_evidence if self.log else _exp(self._log_evidence)
+
+    def _refuse_improper_priors(self, quantity: str) -> None:
+        """Raise if a prior is improper, since `quantity` contains its constant."""
+        for prior in self.priors:
+            refuse_improper(prior, quantity)
 
     @property
     def clusters(self) -> tuple[Cluster, ...]:
@@ -641,7 +666,8 @@ class MGFLinearModel:
         ordered by their lowest column, and each is a
         :class:`~jumufraktiv.MGFLinearModel_class.Cluster`. The logarithm of the
         evidence is :attr:`log_constant` plus the sum of their
-        ``log_contribution``, up to rounding.
+        ``log_contribution``, up to rounding. Like the evidence, ``clusters`` and
+        :attr:`log_constant` raise a ``ValueError`` if a prior is improper.
 
         Examples
         --------
@@ -676,6 +702,7 @@ class MGFLinearModel:
     @cached_property
     def _parts(self) -> tuple[tuple[Cluster, ...], float]:
         """`clusters` and `log_constant`."""
+        self._refuse_improper_priors("the parts of the evidence")
         a, b, d, design = self._a, self._b, self.offset, self.design
         involved = design > 0.0
         # The factor of each observation that is free of Theta, as in `_classify`.

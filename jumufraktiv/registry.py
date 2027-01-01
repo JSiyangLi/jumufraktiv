@@ -203,6 +203,8 @@ def make_prior_spec(**kwargs):
         - The domain fields ``max_finite_moment``, ``mgf_finite_below``,
           ``support`` and ``breakpoints``, whose defaults claim that every
           moment and the MGF at every ``t`` are finite.
+        - ``is_proper=False`` for an improper prior. The moments and the
+          transform at ``t >= 0`` are then taken to be infinite.
         - The closed forms ``log_mgf_derivative`` and
           ``log_mgf_integer_derivative``.
 
