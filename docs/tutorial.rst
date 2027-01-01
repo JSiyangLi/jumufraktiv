@@ -163,8 +163,10 @@ Improper priors
 ---------------
 
 The density of an improper prior has an infinite integral, so its constant factor is
-arbitrary. The built-in ``"heaviside"`` prior is 1 for :math:`\theta \ge k`. In place
-of an MGF such a prior has the unnormalised Laplace transform
+arbitrary. The built-in ``"heaviside"`` prior is 1 for :math:`\theta \ge k`. The
+``"power"`` prior is :math:`\theta^{c-1}`, where the hyperparameter ``power`` is
+:math:`c > 0`. The ``"truncated log uniform"`` prior is :math:`1/\theta` above
+``lower``. In place of an MGF such a prior has the unnormalised Laplace transform
 :math:`\int e^{t\theta} p(\theta)\, d\theta`, which is finite for :math:`t < 0`:
 
 .. code-block:: python
@@ -179,7 +181,9 @@ of an MGF such a prior has the unnormalised Laplace transform
 The constant cancels in every posterior quantity. The evidence would contain it, so
 ``first.evidence()`` raises an error, and so do ``evidence()``, ``clusters`` and
 ``log_constant`` of an :class:`~jumufraktiv.MGFLinearModel` in which any prior is
-improper. A posterior is proper, so the evidence of later data given the first is
+improper. A Bayes factor against a model with another prior would contain the constant
+too, so these priors cannot be used to compare models by their evidence. A posterior is
+proper, so the evidence of later data given the first is
 available:
 
 .. code-block:: python
@@ -328,8 +332,8 @@ You can name a method:
 ``"symbolic"``    whole; fractional     SymPy; for a fractional order, only where it
                   for some priors       finds a closed form, as for the gamma prior
 ``"bell"``        whole                 Bell polynomials of the cumulants
-``"jax"``         whole                 JAX; not for the Pareto and broken power-law
-                                        priors
+``"jax"``         whole                 JAX; not for the Pareto, broken power-law and
+                                        truncated log-uniform priors
 ``"scipy"``       fractional            trapezoid rule for the fractional integral
 ``"mpmath"``      fractional            the same integral at higher precision, in
                                         seconds per point

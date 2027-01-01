@@ -55,9 +55,12 @@ without a deprecation period.
 - **A built-in Burr XII prior, `"burr xii"`**, with shapes `c` and `k` and a `scale`. The package
   integrates its density for every result. The log-logistic distribution is `k = 1`. The docstring
   gives the scale for a mean of one.
-- **`MGFPrior.is_proper`**, which is `False` for the `heaviside` prior and which a prior built by
+- **`MGFPrior.is_proper`**, which is `False` for the improper priors and which a prior built by
   hand or a registry module can set to `False`. `MGFPrior.unnormalized_laplace_transform(t)` gives
   the integral that takes the place of the MGF of an improper prior.
+- **Two improper reference priors.** `"power"` has density `theta**(power - 1)` on `theta > 0`, and
+  `"truncated log uniform"` has density `1 / theta` above `lower`. The derivatives of their
+  unnormalised transforms have a closed form at every real order. The evidence is refused.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
