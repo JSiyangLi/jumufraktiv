@@ -16,7 +16,7 @@ namespace Jumufraktiv
 open MeasureTheory ProbabilityTheory Set Real Filter
 open scoped Topology
 
-variable {μ : Measure ℝ} {a t t₀ : ℝ} {n : ℕ}
+variable {μ : Measure ℝ} {a t t₀ : ℝ}
 
 /-- The moment-generating function of the prior, $M(t) = \int e^{t\theta}\, \mu(d\theta)$. Lean
 gives it the value 0 where the integral is infinite. -/
@@ -33,67 +33,80 @@ theorem mem_interior_integrableExpSet (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     t ∈ interior (integrableExpSet id μ) :=
   mem_interior.2 ⟨Iio t₀, fun _ hs => integrable_exp_of_le hpos hint (le_of_lt hs), isOpen_Iio, ht⟩
 
+/-- Let $M$ be finite at $t_0$, for a prior with only positive values. Then
+$\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite for every $t < t_0$ and every real $a \ge 0$.
+Only at the last point where $M$ is finite can this integral be infinite. -/
+theorem integrable_rpow_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ)
+    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (ha : 0 ≤ a) :
+    Integrable (fun θ => θ ^ a * exp (t * θ)) μ :=
+  integrable_rpow_mul_exp_of_mem_interior_integrableExpSet
+    (mem_interior_integrableExpSet hpos hint ht) ha
+
+/-- If the integrals of $e^{t\theta}$ and $\theta^{a'} e^{t\theta}$ over a prior with only positive
+values are finite, then so is the integral of $\theta^a e^{t\theta}$ for every real
+$0 \le a \le a'$. The orders with a finite integral at $t$ therefore form an interval that starts
+at 0. At $t = 0$ these integrals are the moments of the prior. -/
+theorem integrable_rpow_of_le (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t * θ)) μ)
+    {a' : ℝ} (hmom : Integrable (fun θ => θ ^ a' * exp (t * θ)) μ) (ha : 0 ≤ a) (haa' : a ≤ a') :
+    Integrable (fun θ => θ ^ a * exp (t * θ)) μ := by
+  refine (hint.add hmom).mono' (by fun_prop) (hpos.mono fun θ hθ => ?_)
+  rw [norm_of_nonneg (by positivity), Pi.add_apply, ← one_add_mul]
+  have : θ ^ a ≤ 1 + θ ^ a' := by
+    obtain h | h := le_total θ 1
+    · exact (rpow_le_one hθ.le h ha).trans (le_add_of_nonneg_right (by positivity))
+    · exact (rpow_le_rpow_of_exponent_le h haa').trans (le_add_of_nonneg_left zero_le_one)
+  gcongr
+
 theorem integrable_pow_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (n : ℕ) :
-    Integrable (fun θ => θ ^ n * exp (t * θ)) μ :=
-  integrable_pow_mul_exp_of_mem_interior_integrableExpSet
-    (mem_interior_integrableExpSet hpos hint ht) n
+    Integrable (fun θ => θ ^ n * exp (t * θ)) μ := by
+  simpa using integrable_rpow_mul_exp hpos hint ht n.cast_nonneg
 
 theorem iteratedDeriv_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (n : ℕ) :
     iteratedDeriv n (priorMgf μ) t = ∫ θ, θ ^ n * exp (t * θ) ∂μ :=
   iteratedDeriv_mgf (mem_interior_integrableExpSet hpos hint ht) n
 
-theorem integrable_pow_of_le (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable (fun θ => exp (t₀ * θ)) μ)
-    (hmom : Integrable (fun θ => θ ^ n * exp (t₀ * θ)) μ) {k : ℕ} (hk : k ≤ n) (ht : t ≤ t₀) :
-    Integrable (fun θ => θ ^ k * exp (t * θ)) μ := by
-  refine (hint.add hmom).mono' (by fun_prop) (hpos.mono fun θ hθ => ?_)
-  rw [norm_of_nonneg (by positivity), Pi.add_apply, ← one_add_mul]
-  have hpow : θ ^ k ≤ 1 + θ ^ n := by
-    obtain h | h := le_total θ 1
-    · exact (pow_le_one₀ hθ.le h).trans (le_add_of_nonneg_right (by positivity))
-    · exact (pow_le_pow_right₀ h hk).trans (le_add_of_nonneg_left zero_le_one)
+/-- Below a point $t_0$ where $M$ is finite, the derivative of whole order $n$ from the left is the
+ordinary $n$-th derivative of $M$. -/
+theorem caputoDeriv_natCast_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
+    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (ht : t < t₀) (n : ℕ) :
+    caputoDeriv n (priorMgf μ) t = iteratedDeriv n (priorMgf μ) t :=
+  caputoDeriv_natCast_of_contDiffAt
+    (analyticAt_mgf (mem_interior_integrableExpSet hpos hint ht)).contDiffAt
+
+theorem tendsto_integral_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ) {f : ℝ → ℝ}
+    (hf : Integrable (fun θ => f θ * exp (t * θ)) μ) :
+    Tendsto (fun s => ∫ θ, f θ * exp (s * θ) ∂μ) (𝓝[≤] t) (𝓝 (∫ θ, f θ * exp (t * θ) ∂μ)) := by
+  have hm (s : ℝ) : AEStronglyMeasurable (fun θ => f θ * exp (s * θ)) μ :=
+    (hf.1.mul (by fun_prop : AEStronglyMeasurable (fun θ => exp ((s - t) * θ)) μ)).congr
+      (.of_forall fun θ => by simp only [Pi.mul_apply, mul_assoc, ← exp_add]; ring_nf)
+  refine tendsto_integral_filter_of_dominated_convergence (fun θ => ‖f θ * exp (t * θ)‖)
+    (.of_forall hm) ?_ hf.norm (.of_forall fun θ =>
+      ((by fun_prop : Continuous fun s => f θ * exp (s * θ)).tendsto t).mono_left
+        nhdsWithin_le_nhds)
+  filter_upwards [self_mem_nhdsWithin] with s (hs : s ≤ t)
+  filter_upwards [hpos] with θ hθ
+  simp only [norm_mul, norm_of_nonneg (exp_pos _).le]
   gcongr
 
-theorem abs_exp_sub_exp_le {s t θ : ℝ} (hθ : 0 < θ) (hs : s ≤ t₀) (ht : t ≤ t₀) :
-    |exp (s * θ) - exp (t * θ)| ≤ |s - t| * (θ * exp (t₀ * θ)) := by
-  have h := (convex_Iic t₀).norm_image_sub_le_of_norm_hasDerivWithin_le
-    (f := fun s => exp (s * θ)) (f' := fun s => exp (s * θ) * θ) (C := θ * exp (t₀ * θ))
-    (fun x _ => by simpa using ((hasDerivAt_id x).mul_const θ).exp.hasDerivWithinAt)
-    (fun x (hx : x ≤ t₀) => by rw [norm_of_nonneg (by positivity), mul_comm]; gcongr) ht hs
-  simpa [mul_comm] using h
-
 theorem hasDerivWithinAt_integral_pow_mul_exp (hpos : ∀ᵐ θ ∂μ, 0 < θ)
-    (hint : Integrable (fun θ => exp (t₀ * θ)) μ) {k : ℕ}
-    (hmom : Integrable (fun θ => θ ^ (k + 1) * exp (t₀ * θ)) μ) (ht : t ≤ t₀) :
-    HasDerivWithinAt (fun s => ∫ θ, θ ^ k * exp (s * θ) ∂μ) (∫ θ, θ ^ (k + 1) * exp (t * θ) ∂μ)
-      (Iic t₀) t := by
-  rw [hasDerivWithinAt_iff_tendsto_slope]
-  have hintk {s : ℝ} (hs : s ≤ t₀) := integrable_pow_of_le hpos hint hmom k.le_succ hs
-  have hslope : ∀ᶠ s in 𝓝[Iic t₀ \ {t}] t,
-      ∫ θ, θ ^ k * ((s - t)⁻¹ * (exp (s * θ) - exp (t * θ))) ∂μ
-        = slope (fun s => ∫ θ, θ ^ k * exp (s * θ) ∂μ) t s := by
-    filter_upwards [self_mem_nhdsWithin] with s hs
-    rw [slope_def_field, ← integral_sub (hintk hs.1) (hintk ht), div_eq_inv_mul,
-      ← integral_const_mul]
-    exact integral_congr_ae (.of_forall fun θ => by ring)
-  refine Tendsto.congr' hslope (tendsto_integral_filter_of_dominated_convergence
-    (fun θ => θ ^ (k + 1) * exp (t₀ * θ)) (.of_forall fun s => by fun_prop) ?_ hmom ?_)
-  · filter_upwards [self_mem_nhdsWithin] with s hs
-    filter_upwards [hpos] with θ hθ
-    have hne : 0 < |s - t| := abs_pos.2 (sub_ne_zero.2 hs.2)
-    rw [norm_mul, norm_mul, norm_inv, norm_of_nonneg (by positivity : (0 : ℝ) ≤ θ ^ k), pow_succ,
-      mul_assoc]
-    refine mul_le_mul_of_nonneg_left ?_ (by positivity)
-    rw [norm_eq_abs, norm_eq_abs, inv_mul_le_iff₀ hne]
-    exact abs_exp_sub_exp_le hθ hs.1 ht
-  · refine .of_forall fun θ => ?_
-    have h : HasDerivAt (fun s => exp (s * θ)) (exp (t * θ) * θ) t := by
-      simpa using ((hasDerivAt_id t).mul_const θ).exp
-    have h' := (hasDerivAt_iff_tendsto_slope.1 h).mono_left
-      (nhdsWithin_mono t (fun s hs => hs.2 : Iic t₀ \ {t} ⊆ {t}ᶜ))
-    convert! h'.const_mul (θ ^ k) using 2
-    ring
+    (hint : Integrable (fun θ => exp (t * θ)) μ) {n : ℕ}
+    (hmom : Integrable (fun θ => θ ^ (n + 1) * exp (t * θ)) μ) :
+    HasDerivWithinAt (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ) (∫ θ, θ ^ (n + 1) * exp (t * θ) ∂μ)
+      (Iic t) t := by
+  have hd {s : ℝ} (hs : s < t) := hasDerivAt_integral_pow_mul_exp_real (X := id)
+    (mem_interior_integrableExpSet hpos hint hs) n
+  have hn : Integrable (fun θ => θ ^ n * exp (t * θ)) μ := by
+    simpa using integrable_rpow_of_le hpos hint (a := n) (a' := (n + 1 : ℕ))
+      (by simpa only [rpow_natCast]) n.cast_nonneg (by simp)
+  refine hasDerivWithinAt_Iic_of_tendsto_deriv (s := Iio t)
+    (fun s hs => (hd hs).differentiableAt.differentiableWithinAt)
+    ((tendsto_integral_mul_exp hpos hn).mono_left (nhdsWithin_mono t Iio_subset_Iic_self))
+    self_mem_nhdsWithin (((tendsto_integral_mul_exp hpos hmom).mono_left
+      (nhdsWithin_mono t Iio_subset_Iic_self)).congr' ?_)
+  filter_upwards [self_mem_nhdsWithin] with s hs
+  exact (hd hs).deriv.symm
 
 theorem integrable_of_tendsto_left {f : ℝ → ℝ → ℝ} {g : ℝ → ℝ} {L : ℝ}
     (hf : ∀ s < t, Integrable (f s) μ) (hf0 : ∀ s < t, 0 ≤ᵐ[μ] f s)
@@ -114,8 +127,6 @@ theorem integrable_of_tendsto_left {f : ℝ → ℝ → ℝ} {g : ℝ → ℝ} {
   simp only [h, h'.liminf_eq]
   exact ENNReal.ofReal_ne_top
 
-/-- The left derivative of the integral of $\theta^n e^{s\theta}$ exists only if the next moment is
-finite. -/
 theorem integrable_of_hasDerivWithinAt (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t * θ)) μ) {n : ℕ} {L : ℝ}
     (h : HasDerivWithinAt (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ) L (Iic t) t) :
@@ -153,25 +164,40 @@ theorem integrable_of_hasDerivWithinAt (hpos : ∀ᵐ θ ∂μ, 0 < θ)
 theorem iteratedDerivWithin_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hint : Integrable (fun θ => exp (t₀ * θ)) μ) (n : ℕ) {t : ℝ} (ht : t ≤ t₀) :
     iteratedDerivWithin n (priorMgf μ) (Iic t₀) t = ∫ θ, θ ^ n * exp (t * θ) ∂μ := by
-  induction n generalizing t with
+  have hlt (n : ℕ) {s : ℝ} (hs : s < t₀) :
+      iteratedDerivWithin n (priorMgf μ) (Iic t₀) s = ∫ θ, θ ^ n * exp (s * θ) ∂μ := by
+    rw [← iteratedDeriv_priorMgf hpos hint hs]
+    exact iteratedDerivWithin_eq_iteratedDeriv (uniqueDiffOn_Iic t₀)
+      (analyticAt_mgf (mem_interior_integrableExpSet hpos hint hs)).contDiffAt hs.le
+  obtain ht | rfl := ht.lt_or_eq
+  · exact hlt n ht
+  induction n with
   | zero => simp [priorMgf]
   | succ n ih =>
-    have hE : EqOn (iteratedDerivWithin n (priorMgf μ) (Iic t₀))
-        (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ) (Iic t₀) := fun s hs => ih hs
-    rw [iteratedDerivWithin_succ, derivWithin_congr hE (ih ht)]
-    have hintt := integrable_exp_of_le hpos hint ht
+    have hE : EqOn (iteratedDerivWithin n (priorMgf μ) (Iic t))
+        (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ) (Iic t) := fun s hs =>
+      (mem_Iic.1 hs).lt_or_eq.elim (hlt n) fun h => h ▸ ih
+    rw [iteratedDerivWithin_succ, derivWithin_congr hE ih]
     by_cases hmom : Integrable (fun θ => θ ^ (n + 1) * exp (t * θ)) μ
-    · obtain rfl | ht' := ht.eq_or_lt
-      · exact (hasDerivWithinAt_integral_pow_mul_exp hpos hint hmom le_rfl).derivWithin
-          (uniqueDiffOn_Iic _ _ self_mem_Iic)
-      · obtain ⟨s, hs, hs'⟩ := exists_between ht'
-        rw [derivWithin_of_mem_nhds (Iic_mem_nhds ht')]
-        exact ((hasDerivWithinAt_integral_pow_mul_exp hpos
-          (integrable_exp_of_le hpos hint hs'.le) (integrable_pow_mul_exp hpos hint hs' _)
-          hs.le).hasDerivAt (Iic_mem_nhds hs)).deriv
+    · exact (hasDerivWithinAt_integral_pow_mul_exp hpos hint hmom).derivWithin
+        (uniqueDiffOn_Iic _ _ self_mem_Iic)
     · rw [integral_undef hmom, derivWithin_zero_of_not_differentiableWithinAt fun h => hmom
-        (integrable_of_hasDerivWithinAt hpos hintt
-          (h.hasDerivWithinAt.mono (Iic_subset_Iic.2 ht)))]
+        (integrable_of_hasDerivWithinAt hpos hint h.hasDerivWithinAt)]
+
+/-- Let $M$ be finite at $t$, for a prior with only positive values. The $n$-th derivative of $M$ on
+$(-\infty, t]$ has a derivative from the left at $t$ exactly when
+$\int \theta^{n+1} e^{t\theta}\, \mu(d\theta)$ is finite. At $t = 0$ the derivative of order
+$n + 1$ therefore exists exactly when the prior has a finite moment of order $n + 1$. -/
+theorem differentiableWithinAt_iteratedDerivWithin_priorMgf_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ)
+    (hint : Integrable (fun θ => exp (t * θ)) μ) (n : ℕ) :
+    DifferentiableWithinAt ℝ (iteratedDerivWithin n (priorMgf μ) (Iic t)) (Iic t) t
+      ↔ Integrable (fun θ => θ ^ (n + 1) * exp (t * θ)) μ := by
+  have h : EqOn (iteratedDerivWithin n (priorMgf μ) (Iic t)) (fun s => ∫ θ, θ ^ n * exp (s * θ) ∂μ)
+      (Iic t) := fun s hs => iteratedDerivWithin_priorMgf hpos hint n hs
+  refine ⟨fun hd => integrable_of_hasDerivWithinAt hpos hint (DifferentiableWithinAt.congr_of_mem hd
+    h.symm self_mem_Iic).hasDerivWithinAt, fun hm => ?_⟩
+  exact .congr_of_mem (hasDerivWithinAt_integral_pow_mul_exp hpos hint hm).differentiableWithinAt
+    h self_mem_Iic
 
 theorem sigmaFinite_of_integrable_exp (hint : Integrable (fun θ => exp (t₀ * θ)) μ) :
     SigmaFinite μ := by
@@ -260,5 +286,33 @@ theorem caputoDeriv_priorMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrable
     exact integral_iteratedDeriv_priorMgf hpos hint le_rfl hmom hn
   · rw [integral_undef hmom, caputoDeriv_of_not_whole h, integral_undef fun h' => hmom
       ((integrableOn_iteratedDeriv_priorMgf_iff hpos hint le_rfl hn).1 h'), mul_zero]
+
+/-- A prior of finite mass on positive values, such as a probability distribution, has a finite
+moment-generating function at every $t \le 0$. -/
+theorem integrable_exp_of_nonpos [IsFiniteMeasure μ] (hpos : ∀ᵐ θ ∂μ, 0 < θ) (ht : t ≤ 0) :
+    Integrable (fun θ => exp (t * θ)) μ :=
+  integrable_exp_of_le hpos (t₀ := 0) (by simp) ht
+
+theorem measure_Ioi_ne_zero (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) : μ (Ioi 0) ≠ 0 := by
+  have h : Ioi 0 =ᵐ[μ] univ := Filter.eventuallyEqSet_univ.2 hpos
+  rwa [measure_congr h, Measure.measure_univ_ne_zero]
+
+theorem integral_pos_iff_integrable {f : ℝ → ℝ} (hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ) (hμ : μ (Ioi 0) ≠ 0)
+    (hf : ∀ θ, 0 ≤ θ → 0 ≤ f θ) (hf' : ∀ θ, 0 < θ → 0 < f θ) :
+    0 < ∫ θ, f θ ∂μ ↔ Integrable f μ := by
+  refine ⟨fun h => .of_integral_ne_zero h.ne', fun h => ?_⟩
+  rw [integral_pos_iff_support_of_nonneg_ae (hnonneg.mono hf) h]
+  exact (pos_iff_ne_zero.2 hμ).trans_le (measure_mono fun θ hθ => (hf' θ hθ).ne')
+
+/-- The derivatives of $M$ are positive. Let the prior have only positive values and not be the zero
+measure, let $M$ be finite at $t$, and let $a \ge 0$. Then $D^a M(t) > 0$ exactly when
+$\int \theta^a e^{t\theta}\, \mu(d\theta)$ is finite. By `integrable_rpow_mul_exp` this holds at
+every $t$ below the last point where $M$ is finite. Otherwise Lean gives $D^a M(t)$ the value 0. -/
+theorem caputoDeriv_priorMgf_pos_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0)
+    (hint : Integrable (fun θ => exp (t * θ)) μ) (ha : 0 ≤ a) :
+    0 < caputoDeriv a (priorMgf μ) t ↔ Integrable (fun θ => θ ^ a * exp (t * θ)) μ := by
+  rw [caputoDeriv_priorMgf hpos hint ha]
+  exact integral_pos_iff_integrable (hpos.mono fun _ => le_of_lt) (measure_Ioi_ne_zero hpos hμ)
+    (fun θ hθ => by positivity) (fun θ hθ => by positivity)
 
 end Jumufraktiv
