@@ -18,7 +18,7 @@ open scoped NNReal
 /-- The Pareto prior with shape 3 and minimum 2 has the fourth derivative
 $M^{(4)}(-1) = 24\, e^{-2}$, although its fourth moment is infinite. -/
 theorem pareto_order_four : caputoDeriv 4 (priorMgf (paretoPrior 3 2)) (-1) = 24 * exp (-2) := by
-  rw [caputoDeriv_paretoPrior (by norm_num) (by norm_num) (by norm_num) (by norm_num),
+  rw [caputoDeriv_paretoPrior (by norm_num) (by norm_num) (by norm_num),
     show (4 : ℝ) - 3 = 1 by norm_num, upperGamma_one]
   norm_num
 
@@ -42,7 +42,7 @@ theorem power_half_order : caputoDeriv (1 / 2) (priorMgf (powerPrior (1 / 2))) (
 $M'(-2) = e^{-1} / 2$. -/
 theorem logUniform_order_one :
     caputoDeriv 1 (priorMgf (logUniformPrior (1 / 2))) (-2) = exp (-1) / 2 := by
-  rw [caputoDeriv_logUniformPrior (by norm_num) (by norm_num) (by norm_num), upperGamma_one]
+  rw [caputoDeriv_logUniformPrior (by norm_num) (by norm_num), upperGamma_one]
   norm_num [rpow_neg_one]
   ring
 
@@ -54,7 +54,7 @@ theorem uniform_second_moment : caputoDeriv 2 (priorMgf (uniformPrior 0 2)) 0 = 
 /-- The uniform prior between 0 and 2 has $M(-1) = (1 - e^{-2}) / 2$, here from the formula with the
 incomplete gamma function at the order 0. -/
 theorem uniform_mgf : caputoDeriv 0 (priorMgf (uniformPrior 0 2)) (-1) = (1 - exp (-2)) / 2 := by
-  rw [caputoDeriv_uniformPrior le_rfl (by norm_num) (by norm_num) le_rfl, zero_add,
+  rw [caputoDeriv_uniformPrior le_rfl (by norm_num) (by norm_num) (by norm_num), zero_add,
     upperGamma_one, upperGamma_one]
   norm_num
 
@@ -62,7 +62,7 @@ theorem uniform_mgf : caputoDeriv 0 (priorMgf (uniformPrior 0 2)) (-1) = (1 - ex
 $M(1) = (e^2 - 1) / 2$. -/
 theorem uniform_series :
     HasSum (fun k : ℕ => 2 ^ k / ((k.factorial : ℝ) * (k + 1))) ((exp 2 - 1) / 2) := by
-  have h := hasSum_caputoDeriv_uniformPrior le_rfl (two_pos (α := ℝ)) le_rfl 1
+  have h := hasSum_caputoDeriv_uniformPrior le_rfl (two_pos (α := ℝ)) neg_one_lt_zero 1
   rw [caputoDeriv_zero, priorMgf_uniformPrior le_rfl two_pos one_ne_zero] at h
   convert! h using 1
   · funext k
@@ -93,14 +93,14 @@ $M''(-1) = e^{-1}$. It is the Pareto prior with shape 1 and minimum 1. -/
 theorem brokenPowerLaw_order_two :
     caputoDeriv 2 (priorMgf (brokenPowerLawPrior 1 1 1 2)) (-1) = exp (-1) := by
   rw [caputoDeriv_brokenPowerLawPrior (by norm_num) (by norm_num) (by norm_num) (by norm_num)
-    (by norm_num) (by norm_num), show (2 : ℝ) - 1 = 1 by norm_num, upperGamma_one, upperGamma_one]
+    (by norm_num), show (2 : ℝ) - 1 = 1 by norm_num, upperGamma_one, upperGamma_one]
   norm_num
 
 /-- The generalized inverse Gaussian prior with $p = 1/2$, $\chi = 1$ and $\psi = 4$ has
 $M(3/2) = 2e$. Its moment-generating function is finite for $t < 2$. -/
 theorem gig_mgf : priorMgf (gigPrior (1 / 2) 1 4) (3 / 2) = 2 * exp 1 := by
   rw [← caputoDeriv_zero (priorMgf _), caputoDeriv_gigPrior (by norm_num) (by norm_num)
-    (by norm_num) le_rfl, add_zero, show √(1 * 4) = 2 by
+    (by norm_num), add_zero, show √(1 * 4) = 2 by
       rw [show (1 : ℝ) * 4 = 2 ^ 2 by norm_num, sqrt_sq zero_le_two],
     show √(1 * (4 - 2 * (3 / 2))) = 1 by norm_num, besselK_one_half one_pos,
     besselK_one_half two_pos, show π / (2 * 1) = 2 * (π / (2 * 2)) by ring,
@@ -135,7 +135,7 @@ theorem inverseGaussian_order_one :
     norm_num
   refine ⟨h, ?_⟩
   have hK := (besselK_pos one_pos (1 / 2)).ne'
-  rw [caputoDeriv_inverseGaussianPrior one_pos two_pos (by norm_num) zero_le_one rfl, h, hr,
+  rw [caputoDeriv_inverseGaussianPrior one_pos two_pos (by norm_num) 1 rfl, h, hr,
     show (1 : ℝ) - 1 / 2 = 1 / 2 by norm_num, show (2 : ℝ) / (1 / (1 / 2)) = 1 by norm_num,
     div_self hK, rpow_one]
   ring
@@ -147,7 +147,7 @@ theorem gammaMixture_order_one :
       fun k => gammaMeasure (![1, 2] k) (![1, 2] k))) (-1) = 59 / 216 := by
   have h3 : Gamma 3 = 2 := by simp
   rw [caputoDeriv_gammaMixture (by simp [Fin.forall_fin_two]) (by simp [Fin.forall_fin_two])
-    (by norm_num [Fin.forall_fin_two]) zero_le_one, Fin.sum_univ_two]
+    (by norm_num [Fin.forall_fin_two]) (by norm_num [Fin.forall_fin_two]), Fin.sum_univ_two]
   norm_num [h3, show (3 : ℝ) = (3 : ℕ) by norm_num, rpow_natCast]
 
 /-- The posterior of the same mixture under the likelihood $\theta e^{-\theta}$ is the mixture of
@@ -159,7 +159,7 @@ theorem gammaMixture_posterior :
       = mixture Finset.univ ![27 / 59, 32 / 59] fun k => gammaMeasure (![2, 3] k) (![2, 3] k) := by
   have h3 : Gamma 3 = 2 := by simp
   rw [posterior_gammaMixture (by simp [Fin.forall_fin_two]) (by simp [Fin.forall_fin_two]) one_pos
-    zero_le_one (by norm_num [Fin.forall_fin_two]) fun _ => rfl]
+    (by norm_num [Fin.forall_fin_two]) (by norm_num [Fin.forall_fin_two]) fun _ => rfl]
   simp only [mixture, Fin.sum_univ_two]
   norm_num [h3, show (3 : ℝ) = (3 : ℕ) by norm_num, rpow_natCast, toNNReal_div]
 

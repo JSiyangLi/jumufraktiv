@@ -19,15 +19,15 @@ variable {μ : Measure ℝ} {ι : Type*} {y θ : ℝ}
 
 /-- The evidence of independent observations from any of these likelihoods. Let the likelihood of
 observation $i$ be $f_i(\theta) = c_i\, \theta^{a_i} e^{-b_i\theta}$ for every $\theta > 0$. Then
-$\int \prod_i f_i\, d\mu = \big(\prod_i c_i\big)\, D^A M(-B)$ with $A = \sum_i a_i \ge 0$ and
+$\int \prod_i f_i\, d\mu = \big(\prod_i c_i\big)\, D^A M(-B)$ with $A = \sum_i a_i$ and
 $B = \sum_i b_i$. The families of the observations may differ. The prior has only positive values
 and may be improper, and $M$ is finite at $-B$. -/
 theorem integral_prod_of_eq_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (c a b : ι → ℝ)
     {f : ι → ℝ → ℝ} (hf : ∀ i ∈ s, ∀ θ, 0 < θ → f i θ = kernel (c i) (a i) (b i) θ)
-    (ha : 0 ≤ ∑ i ∈ s, a i) (hint : Integrable (fun θ => exp (-(∑ i ∈ s, b i) * θ)) μ) :
+    (hint : Integrable (fun θ => exp (-(∑ i ∈ s, b i) * θ)) μ) :
     ∫ θ, ∏ i ∈ s, f i θ ∂μ
       = (∏ i ∈ s, c i) * caputoDeriv (∑ i ∈ s, a i) (priorMgf μ) (-∑ i ∈ s, b i) := by
-  rw [← integral_prod_kernel hpos s c a b ha hint]
+  rw [← integral_prod_kernel hpos s c a b hint]
   exact integral_congr_ae (hpos.mono fun θ hθ => Finset.prod_congr rfl fun i hi => hf i hi θ hθ)
 
 /-! ## Scale and precision parameters -/

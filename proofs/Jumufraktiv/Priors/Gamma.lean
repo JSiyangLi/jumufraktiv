@@ -25,11 +25,10 @@ theorem gammaMeasure_pos : ∀ᵐ θ ∂gammaMeasure α β, 0 < θ := by
 theorem integral_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (f : ℝ → ℝ) :
     ∫ θ, f θ ∂gammaMeasure α β
       = ∫ θ in Ioi 0, β ^ α / Gamma α * θ ^ (α - 1) * exp (-(β * θ)) * f θ := by
-  rw [← integral_Ici_eq_integral_Ioi, ← integral_indicator measurableSet_Ici, gammaMeasure,
-    integral_withDensity_eq_integral_toReal_smul (measurable_gammaPDF α β) (by simp [gammaPDF])]
-  refine integral_congr_ae (.of_forall fun θ => ?_)
-  simp only [gammaPDF, ENNReal.toReal_ofReal (gammaPDFReal_nonneg hα hβ θ)]
-  simp only [gammaPDFReal, indicator, mem_Ici, smul_eq_mul, ite_mul, zero_mul]
+  rw [← integral_Ici_eq_integral_Ioi, ← integral_indicator measurableSet_Ici]
+  refine (integral_withDensity_ofReal (measurable_gammaPDFReal α β).aemeasurable
+    (.of_forall (gammaPDFReal_nonneg hα hβ)) f).trans (integral_congr_ae (.of_forall fun θ => ?_))
+  simp only [gammaPDFReal, indicator, mem_Ici, ite_mul, zero_mul]
 
 theorem integral_rpow_mul_exp_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a : ℝ} (ha : 0 < α + a)
     (ht : t < β) :

@@ -37,15 +37,12 @@ theorem upperGamma_one (z : ℝ) : upperGamma 1 z = exp (-z) := by
 
 theorem integrableOn_Ioi_rpow_mul_exp (hs : 0 < s) (hℓ : 0 ≤ ℓ) (h : 0 < ℓ ∨ 0 < p) :
     IntegrableOn (fun θ => θ ^ (p - 1) * exp (-(s * θ))) (Ioi ℓ) := by
-  have h0 {q : ℝ} (hq : 0 < q) : IntegrableOn (fun θ => θ ^ (q - 1) * exp (-(s * θ))) (Ioi 0) := by
-    refine .of_integral_ne_zero ?_
-    rw [integral_rpow_mul_exp_neg_mul_Ioi hq hs]
-    positivity
   obtain h | h := h.symm
-  · exact (h0 h).mono_set (Ioi_subset_Ioi hℓ)
+  · exact (integrableOn_rpow_mul_exp h hs).mono_set (Ioi_subset_Ioi hℓ)
   obtain ⟨m, hm⟩ := exists_nat_gt (-p)
-  refine (((h0 (q := p + m) (by linarith)).mono_set (Ioi_subset_Ioi hℓ)).const_mul
-    (ℓ ^ m)⁻¹).mono' (Measurable.aestronglyMeasurable (by fun_prop)) ?_
+  refine (((integrableOn_rpow_mul_exp (a := p + m) (by linarith) hs).mono_set
+    (Ioi_subset_Ioi hℓ)).const_mul (ℓ ^ m)⁻¹).mono'
+      (Measurable.aestronglyMeasurable (by fun_prop)) ?_
   filter_upwards [ae_restrict_mem measurableSet_Ioi] with θ (hθ : ℓ < θ)
   have hθ0 := h.trans hθ
   rw [norm_of_nonneg (by positivity), show p + m - 1 = p - 1 + m by ring, rpow_add_natCast hθ0.ne',
@@ -138,12 +135,12 @@ theorem integrable_powerLawMeasure_iff (hC : 0 < C) (hS : MeasurableSet S) (h0 :
   ring
 
 theorem caputoDeriv_powerLawMeasure (hC : 0 < C) (hS : MeasurableSet S) (h0 : S ⊆ Ioi 0)
-    (hint : IntegrableOn (fun θ => θ ^ (p - 1) * exp (t * θ)) S) (ha : 0 ≤ a) :
+    (hint : IntegrableOn (fun θ => θ ^ (p - 1) * exp (t * θ)) S) (a : ℝ) :
     caputoDeriv a (priorMgf (powerLawMeasure C p S)) t
       = C * ∫ θ in S, θ ^ (p + a - 1) * exp (t * θ) := by
   have h := (hint.const_mul C).congr (.of_forall fun θ => (mul_assoc C _ _).symm)
   rw [powerLawMeasure, caputoDeriv_densityMeasure hS h0 (by fun_prop)
-    (powerLaw_nonneg hC.le h0 p) h ha, ← integral_const_mul]
+    (powerLaw_nonneg hC.le h0 p) h, ← integral_const_mul]
   refine setIntegral_congr_fun hS fun θ hθ => ?_
   simp only [show p + a - 1 = p - 1 + a by ring, rpow_add (h0 hθ)]
   ring
@@ -199,42 +196,44 @@ theorem integrable_exp_powerLawMeasure_Ioi_iff (hC : 0 < C) (hℓ : 0 ≤ ℓ) (
 
 /-- The derivatives of a power-law prior without an upper limit. Let the density be
 $C\, \theta^{p-1}$ on $\theta > \ell$ with $C > 0$, where either $\ell > 0$ and $p$ is any real
-number, or $\ell = 0$ and $p > 0$. Then, for every $t < 0$ and every real $a \ge 0$,
-$D^a M(t) = C\, (-t)^{-(p+a)}\, \Gamma(p + a, -t\ell)$. The prior may be improper. -/
+number, or $\ell = 0$ and $p > 0$. Then, for every $t < 0$ and every real $a$,
+$D^a M(t) = C\, (-t)^{-(p+a)}\, \Gamma(p + a, -t\ell)$. The prior may be improper. For $\ell = 0$
+and $a \le -p$ the integrals on both sides are infinite, and Lean gives both sides the value 0. -/
 theorem caputoDeriv_powerLawMeasure_Ioi (hC : 0 < C) (hℓ : 0 ≤ ℓ) (h : 0 < ℓ ∨ 0 < p) (ht : t < 0)
-    (ha : 0 ≤ a) : caputoDeriv a (priorMgf (powerLawMeasure C p (Ioi ℓ))) t
+    (a : ℝ) : caputoDeriv a (priorMgf (powerLawMeasure C p (Ioi ℓ))) t
       = C * ((-t) ^ (-(p + a)) * upperGamma (p + a) (-t * ℓ)) := by
   have ht' := neg_pos.2 ht
   have h1 := integral_Ioi_rpow_mul_exp ht' hℓ (p + a)
   have h2 := integrableOn_Ioi_rpow_mul_exp ht' hℓ h
   simp only [neg_mul, neg_neg] at h1 h2
-  rw [caputoDeriv_powerLawMeasure hC measurableSet_Ioi (Ioi_subset_Ioi hℓ) h2 ha, h1, neg_mul]
+  rw [caputoDeriv_powerLawMeasure hC measurableSet_Ioi (Ioi_subset_Ioi hℓ) h2, h1, neg_mul]
 
 /-- The derivatives of a power-law prior with an upper limit. Let the density be $C\, \theta^{p-1}$
-on $\ell < \theta \le u$ with $C > 0$, where either $\ell > 0$ and $p$ is any real number, or
-$\ell = 0$ and $p > 0$. Then, for every $t < 0$ and every real $a \ge 0$, $D^a M(t)
+on $\ell < \theta \le u$ with $C > 0$, where either $\ell > 0$ and $p$ and $a$ are any real numbers,
+or $\ell = 0$, $p > 0$ and $a > -p$. Then, for every $t < 0$, $D^a M(t)
 = C\, (-t)^{-(p+a)}\, \big(\Gamma(p + a, -t\ell) - \Gamma(p + a, -tu)\big)$. -/
-theorem caputoDeriv_powerLawMeasure_Ioc (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hu : ℓ ≤ u) (h : 0 < ℓ ∨ 0 < p)
-    (ht : t < 0) (ha : 0 ≤ a) : caputoDeriv a (priorMgf (powerLawMeasure C p (Ioc ℓ u))) t
+theorem caputoDeriv_powerLawMeasure_Ioc (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hu : ℓ ≤ u)
+    (h : 0 < ℓ ∨ 0 < p ∧ 0 < p + a) (ht : t < 0) :
+    caputoDeriv a (priorMgf (powerLawMeasure C p (Ioc ℓ u))) t
       = C * ((-t) ^ (-(p + a)) * (upperGamma (p + a) (-t * ℓ) - upperGamma (p + a) (-t * u))) := by
   have h1 := integral_Ioc_rpow_mul_exp (p := p + a) (neg_pos.2 ht) hℓ hu
-    (h.imp_right fun h => by linarith)
+    (h.imp_right And.right)
   simp only [neg_mul, neg_neg] at h1
   rw [caputoDeriv_powerLawMeasure hC measurableSet_Ioc (Ioc_subset_Ioi_zero hℓ)
-    (integrableOn_Ioc_rpow_mul_exp h u t) ha, h1, neg_mul, neg_mul]
+    (integrableOn_Ioc_rpow_mul_exp (h.imp_right And.left) u t), h1, neg_mul, neg_mul]
 
 /-- The derivatives of a power-law prior with an upper limit as a power series, at every real $t$.
-Under the conditions of the formula with the incomplete gamma function and for $p + a > 0$,
+Let either $\ell > 0$, or $\ell = 0$ and $p > 0$. For every real $a > -p$,
 $D^a M(t) = C \sum_{k=0}^\infty \frac{t^k}{k!}\, \frac{u^{p+a+k} - \ell^{p+a+k}}{p + a + k}$. Every
 term is positive for $t > 0$, where the incomplete gamma functions would have a negative argument.
 At $t = 0$ only the term $k = 0$ is left, and it is the moment of order $a$. -/
 theorem hasSum_caputoDeriv_powerLawMeasure_Ioc (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hu : ℓ ≤ u)
-    (h : 0 < ℓ ∨ 0 < p) (ha : 0 ≤ a) (hpa : 0 < p + a) (t : ℝ) :
+    (h : 0 < ℓ ∨ 0 < p) (hpa : 0 < p + a) (t : ℝ) :
     HasSum (fun k : ℕ => C * (t ^ k / k.factorial
         * ((u ^ (p + a + k) - ℓ ^ (p + a + k)) / (p + a + k))))
       (caputoDeriv a (priorMgf (powerLawMeasure C p (Ioc ℓ u))) t) := by
   rw [caputoDeriv_powerLawMeasure hC measurableSet_Ioc (Ioc_subset_Ioi_zero hℓ)
-    (integrableOn_Ioc_rpow_mul_exp h u t) ha]
+    (integrableOn_Ioc_rpow_mul_exp h u t)]
   refine HasSum.mul_left C ?_
   have hterm (k : ℕ) (θ : ℝ) (hθ : θ ∈ Ioc ℓ u) : θ ^ (p + a - 1) * ((t * θ) ^ k / k.factorial)
       = t ^ k / k.factorial * θ ^ (p + a + k - 1) := by
@@ -281,13 +280,13 @@ theorem isProbabilityMeasure_paretoPrior (hα : 0 < α) (hξ : 0 < ξ) :
   rw [integral_Ioi_rpow hξ (by linarith), rpow_neg hξ.le]
   field_simp
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the Pareto prior
-with shape $\alpha > 0$ and minimum $\xi > 0$ is, at every $t < 0$,
+/-- The derivative of real order $a$ of the moment-generating function of the Pareto prior with
+shape $\alpha > 0$ and minimum $\xi > 0$ is, at every $t < 0$,
 $D^a M(t) = \alpha\, \xi^\alpha\, (-t)^{\alpha-a}\, \Gamma(a - \alpha, -t\xi)$. -/
-theorem caputoDeriv_paretoPrior (hα : 0 < α) (hξ : 0 < ξ) (ht : t < 0) (ha : 0 ≤ a) :
+theorem caputoDeriv_paretoPrior (hα : 0 < α) (hξ : 0 < ξ) (ht : t < 0) (a : ℝ) :
     caputoDeriv a (priorMgf (paretoPrior α ξ)) t
       = α * ξ ^ α * (-t) ^ (α - a) * upperGamma (a - α) (-t * ξ) := by
-  rw [paretoPrior, caputoDeriv_powerLawMeasure_Ioi (by positivity) hξ.le (.inl hξ) ht ha,
+  rw [paretoPrior, caputoDeriv_powerLawMeasure_Ioi (by positivity) hξ.le (.inl hξ) ht,
     show -(-α + a) = α - a by ring, show -α + a = a - α by ring, mul_assoc (α * ξ ^ α)]
 
 /-- The moment-generating function of the Pareto prior is finite exactly for $t \le 0$. -/
@@ -305,15 +304,15 @@ theorem integrable_rpow_paretoPrior_iff (hα : 0 < α) (hξ : 0 < ξ) (q : ℝ) 
   rw [paretoPrior, h, integrableOn_Ioi_rpow_iff hξ]
   constructor <;> intro h <;> linarith
 
-/-- At $t = 0$ the derivative of order $q$ with $0 \le q < \alpha$ of the moment-generating function
-of the Pareto prior is the moment $E[\theta^q] = \alpha\, \xi^q / (\alpha - q)$. -/
-theorem caputoDeriv_paretoPrior_zero (hξ : 0 < ξ) {q : ℝ} (hq : 0 ≤ q) (hqα : q < α) :
+/-- At $t = 0$ the derivative of real order $q < \alpha$ of the moment-generating function of the
+Pareto prior with shape $\alpha > 0$ and minimum $\xi > 0$ is the moment
+$E[\theta^q] = \alpha\, \xi^q / (\alpha - q)$. -/
+theorem caputoDeriv_paretoPrior_zero (hα : 0 < α) (hξ : 0 < ξ) {q : ℝ} (hqα : q < α) :
     caputoDeriv q (priorMgf (paretoPrior α ξ)) 0 = α * ξ ^ q / (α - q) := by
-  have hα := hq.trans_lt hqα
   have h1 : IntegrableOn (fun θ : ℝ => θ ^ (-α - 1)) (Ioi ξ) :=
     integrableOn_Ioi_rpow_of_lt (by linarith) hξ
   rw [paretoPrior, caputoDeriv_powerLawMeasure (by positivity) measurableSet_Ioi
-    (Ioi_subset_Ioi hξ.le) (by simpa using h1) hq]
+    (Ioi_subset_Ioi hξ.le) (by simpa using h1)]
   simp only [zero_mul, exp_zero, mul_one]
   have := (sub_pos.2 hqα).ne'
   have := (show -α + q < 0 by linarith).ne
@@ -347,34 +346,35 @@ theorem powerPrior_univ (hc : 0 < c) : powerPrior c univ = ⊤ :=
 theorem logUniformPrior_univ (hℓ : 0 < ℓ) : logUniformPrior ℓ univ = ⊤ :=
   powerLawMeasure_Ioi_univ one_pos hℓ.le le_rfl
 
-/-- The derivative of real order $a \ge 0$ of the Laplace transform of the heaviside prior with
-threshold $k \ge 0$ is, at every $t < 0$, $D^a M(t) = (-t)^{-(a+1)}\, \Gamma(a + 1, -tk)$. -/
-theorem caputoDeriv_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) (ha : 0 ≤ a) :
+/-- The derivative of real order $a$ of the Laplace transform of the heaviside prior with threshold
+$k \ge 0$ is, at every $t < 0$, $D^a M(t) = (-t)^{-(a+1)}\, \Gamma(a + 1, -tk)$. For $k = 0$ and
+$a \le -1$ the integrals on both sides are infinite, and Lean gives both sides the value 0. -/
+theorem caputoDeriv_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) (a : ℝ) :
     caputoDeriv a (priorMgf (heavisidePrior k)) t
       = (-t) ^ (-(a + 1)) * upperGamma (a + 1) (-t * k) := by
-  rw [heavisidePrior, caputoDeriv_powerLawMeasure_Ioi one_pos hk (.inr one_pos) ht ha, one_mul,
+  rw [heavisidePrior, caputoDeriv_powerLawMeasure_Ioi one_pos hk (.inr one_pos) ht, one_mul,
     add_comm 1 a]
 
 /-- The Laplace transform of the heaviside prior is $M(t) = -e^{kt} / t$ at every $t < 0$. -/
 theorem priorMgf_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) :
     priorMgf (heavisidePrior k) t = -exp (k * t) / t := by
-  rw [← caputoDeriv_zero (priorMgf _), caputoDeriv_heavisidePrior hk ht le_rfl, zero_add,
+  rw [← caputoDeriv_zero (priorMgf _), caputoDeriv_heavisidePrior hk ht, zero_add,
     upperGamma_one, rpow_neg_one]
   ring_nf
 
-/-- The derivative of real order $a \ge 0$ of the Laplace transform of the power prior with the
+/-- The derivative of real order $a > -c$ of the Laplace transform of the power prior with the
 parameter $c > 0$ is, at every $t < 0$, $D^a M(t) = \Gamma(a + c)\, (-t)^{-(a+c)}$. -/
-theorem caputoDeriv_powerPrior (hc : 0 < c) (ht : t < 0) (ha : 0 ≤ a) :
+theorem caputoDeriv_powerPrior (hc : 0 < c) (ht : t < 0) (ha : 0 < c + a) :
     caputoDeriv a (priorMgf (powerPrior c)) t = Gamma (a + c) * (-t) ^ (-(a + c)) := by
-  rw [powerPrior, caputoDeriv_powerLawMeasure_Ioi one_pos le_rfl (.inr hc) ht ha, mul_zero,
-    upperGamma_zero (by positivity), one_mul, add_comm c a, mul_comm]
+  rw [powerPrior, caputoDeriv_powerLawMeasure_Ioi one_pos le_rfl (.inr hc) ht, mul_zero,
+    upperGamma_zero ha, one_mul, add_comm c a, mul_comm]
 
-/-- The derivative of real order $a \ge 0$ of the Laplace transform of the truncated log-uniform
+/-- The derivative of real order $a$ of the Laplace transform of the truncated log-uniform
 prior with lower limit $\ell > 0$ is, at every $t < 0$, $D^a M(t) = (-t)^{-a}\, \Gamma(a, -t\ell)$.
 At $a = 0$ it is $\Gamma(0, -t\ell)$, which is the exponential integral $E_1(-t\ell)$. -/
-theorem caputoDeriv_logUniformPrior (hℓ : 0 < ℓ) (ht : t < 0) (ha : 0 ≤ a) :
+theorem caputoDeriv_logUniformPrior (hℓ : 0 < ℓ) (ht : t < 0) (a : ℝ) :
     caputoDeriv a (priorMgf (logUniformPrior ℓ)) t = (-t) ^ (-a) * upperGamma a (-t * ℓ) := by
-  rw [logUniformPrior, caputoDeriv_powerLawMeasure_Ioi one_pos hℓ.le (.inl hℓ) ht ha, one_mul,
+  rw [logUniformPrior, caputoDeriv_powerLawMeasure_Ioi one_pos hℓ.le (.inl hℓ) ht, one_mul,
     zero_add]
 
 /-! ### The uniform prior -/
@@ -394,33 +394,34 @@ theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ a) (h : a < b) :
   rw [integral_Ioc_rpow h.le (.inl one_pos)]
   simp [this.ne']
 
-/-- The derivative of real order $q \ge 0$ of the moment-generating function of the uniform prior
+/-- The derivative of real order $q > -1$ of the moment-generating function of the uniform prior
 on the interval from $a$ to $b$ with $0 \le a < b$ is, at every $t < 0$ and with $s = -t$,
 $D^q M(t) = \frac{\Gamma(q + 1, sa) - \Gamma(q + 1, sb)}{(b - a)\, s^{q+1}}$. -/
-theorem caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (ht : t < 0) (hq : 0 ≤ q) :
+theorem caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (ht : t < 0) (hq : -1 < q) :
     caputoDeriv q (priorMgf (uniformPrior a b)) t
       = (upperGamma (q + 1) (-t * a) - upperGamma (q + 1) (-t * b))
         / ((b - a) * (-t) ^ (q + 1)) := by
   have := sub_pos.2 h
-  rw [uniformPrior, caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le (.inr one_pos) ht hq,
+  rw [uniformPrior, caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le
+    (.inr ⟨one_pos, by linarith⟩) ht,
     add_comm 1 q, rpow_neg (neg_pos.2 ht).le]
   field_simp
 
-/-- The derivative of real order $q \ge 0$ of the moment-generating function of the uniform prior
+/-- The derivative of real order $q > -1$ of the moment-generating function of the uniform prior
 at every real $t$, as the series $D^q M(t) = \frac{1}{b - a} \sum_{k=0}^\infty
 \frac{t^k}{k!}\, \frac{b^{q+1+k} - a^{q+1+k}}{q + 1 + k}$. -/
-theorem hasSum_caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (hq : 0 ≤ q) (t : ℝ) :
+theorem hasSum_caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (hq : -1 < q) (t : ℝ) :
     HasSum (fun k : ℕ => 1 / (b - a) * (t ^ k / k.factorial
         * ((b ^ (q + 1 + k) - a ^ (q + 1 + k)) / (q + 1 + k))))
       (caputoDeriv q (priorMgf (uniformPrior a b)) t) := by
   have := sub_pos.2 h
   rw [add_comm q 1]
-  exact hasSum_caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le (.inr one_pos) hq
-    (by positivity) t
+  exact hasSum_caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le (.inr one_pos)
+    (by linarith) t
 
-/-- The moment of real order $q \ge 0$ of the uniform prior is
+/-- The moment of real order $q > -1$ of the uniform prior is
 $D^q M(0) = E[\theta^q] = \frac{b^{q+1} - a^{q+1}}{(q + 1)(b - a)}$. -/
-theorem caputoDeriv_uniformPrior_zero (h0 : 0 ≤ a) (h : a < b) (hq : 0 ≤ q) :
+theorem caputoDeriv_uniformPrior_zero (h0 : 0 ≤ a) (h : a < b) (hq : -1 < q) :
     caputoDeriv q (priorMgf (uniformPrior a b)) 0
       = (b ^ (q + 1) - a ^ (q + 1)) / ((q + 1) * (b - a)) := by
   have hs := (hasSum_caputoDeriv_uniformPrior h0 h hq 0).tsum_eq
@@ -481,16 +482,16 @@ theorem brokenPowerLawPrior_eq_add (hg : 0 < g₁) (hg' : g₁ < g₂) :
 
 theorem caputoDeriv_priorMgf_add {μ ν : Measure ℝ} (hμ : ∀ᵐ θ ∂μ, 0 < θ) (hν : ∀ᵐ θ ∂ν, 0 < θ)
     (hintμ : Integrable (fun θ => exp (t * θ)) μ) (hintν : Integrable (fun θ => exp (t * θ)) ν)
-    (ha : 0 ≤ a) (hmomμ : Integrable (fun θ => θ ^ a * exp (t * θ)) μ)
+    (hmomμ : Integrable (fun θ => θ ^ a * exp (t * θ)) μ)
     (hmomν : Integrable (fun θ => θ ^ a * exp (t * θ)) ν) :
     caputoDeriv a (priorMgf (μ + ν)) t
       = caputoDeriv a (priorMgf μ) t + caputoDeriv a (priorMgf ν) t := by
-  rw [caputoDeriv_priorMgf (ae_add_measure_iff.2 ⟨hμ, hν⟩) (hintμ.add_measure hintν) ha,
-    integral_add_measure hmomμ hmomν, caputoDeriv_priorMgf hμ hintμ ha,
-    caputoDeriv_priorMgf hν hintν ha]
+  rw [caputoDeriv_priorMgf (ae_add_measure_iff.2 ⟨hμ, hν⟩) (hintμ.add_measure hintν),
+    integral_add_measure hmomμ hmomν, caputoDeriv_priorMgf hμ hintμ,
+    caputoDeriv_priorMgf hν hintν]
 
 theorem caputoDeriv_brokenPowerLawPrior_eq_add (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 0 < g₁)
-    (hg' : g₁ < g₂) (ha : 0 ≤ a)
+    (hg' : g₁ < g₂)
     (hint : IntegrableOn (fun θ => θ ^ (-γ₂ - 1) * exp (t * θ)) (Ioi g₂))
     (hmom : IntegrableOn (fun θ => θ ^ (-γ₂ + a - 1) * exp (t * θ)) (Ioi g₂)) :
     caputoDeriv a (priorMgf (brokenPowerLawPrior γ₁ γ₂ g₁ g₂)) t
@@ -505,22 +506,22 @@ theorem caputoDeriv_brokenPowerLawPrior_eq_add (h1 : 0 < γ₁) (h2 : 0 < γ₂)
   have hi (b : ℝ) := integrableOn_Ioc_rpow_mul_exp (p := b) (.inl hg) g₂ t
   rw [brokenPowerLawPrior_eq_add hg hg', caputoDeriv_priorMgf_add
       (powerLawMeasure_pos measurableSet_Ioc hS₁) (powerLawMeasure_pos measurableSet_Ioi hS₂)
-      ?_ ?_ ha ((integrable_powerLawMeasure_iff hC₁ measurableSet_Ioc hS₁ a t).2 (hi _))
+      ?_ ?_ ((integrable_powerLawMeasure_iff hC₁ measurableSet_Ioc hS₁ a t).2 (hi _))
       ((integrable_powerLawMeasure_iff hC₂ measurableSet_Ioi hS₂ a t).2 hmom),
-    caputoDeriv_powerLawMeasure hC₁ measurableSet_Ioc hS₁ (hi _) ha,
-    caputoDeriv_powerLawMeasure hC₂ measurableSet_Ioi hS₂ hint ha]
+    caputoDeriv_powerLawMeasure hC₁ measurableSet_Ioc hS₁ (hi _),
+    caputoDeriv_powerLawMeasure hC₂ measurableSet_Ioi hS₂ hint]
   · simpa using (integrable_powerLawMeasure_iff hC₁ measurableSet_Ioc hS₁ 0 t).2 (hi _)
   · simpa using
       (integrable_powerLawMeasure_iff hC₂ measurableSet_Ioi hS₂ 0 t).2 (by simpa using hint)
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the broken power-law
-prior with slopes $\gamma_1, \gamma_2 > 0$, minimum $g_1 > 0$ and break $g_2 > g_1$ is, at every
+/-- The derivative of real order $a$ of the moment-generating function of the broken power-law prior
+with slopes $\gamma_1, \gamma_2 > 0$, minimum $g_1 > 0$ and break $g_2 > g_1$ is, at every
 $t < 0$ and with $c = -t$, $z_1 = c g_1$ and $z_2 = c g_2$,
 $D^a M(t) = c^{-a} \big\{\gamma_1 z_1^{\gamma_1}
 \big[\Gamma(a - \gamma_1, z_1) - \Gamma(a - \gamma_1, z_2)\big]
 + \gamma_2 (g_1/g_2)^{\gamma_1} z_2^{\gamma_2}\, \Gamma(a - \gamma_2, z_2)\big\}$. -/
 theorem caputoDeriv_brokenPowerLawPrior (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 0 < g₁) (hg' : g₁ < g₂)
-    (ht : t < 0) (ha : 0 ≤ a) :
+    (ht : t < 0) (a : ℝ) :
     caputoDeriv a (priorMgf (brokenPowerLawPrior γ₁ γ₂ g₁ g₂)) t
       = (-t) ^ (-a) * (γ₁ * (-t * g₁) ^ γ₁
           * (upperGamma (a - γ₁) (-t * g₁) - upperGamma (a - γ₁) (-t * g₂))
@@ -531,36 +532,36 @@ theorem caputoDeriv_brokenPowerLawPrior (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 
   have e1 := integral_Ioc_rpow_mul_exp (p := -γ₁ + a) hc hg.le hg'.le (.inl hg)
   have e2 := integral_Ioi_rpow_mul_exp hc hg₂.le (-γ₂ + a)
   simp only [← neg_mul] at hi e1 e2
-  rw [caputoDeriv_brokenPowerLawPrior_eq_add h1 h2 hg hg' ha (hi _) (hi _), e1, e2, neg_neg,
+  rw [caputoDeriv_brokenPowerLawPrior_eq_add h1 h2 hg hg' (hi _) (hi _), e1, e2, neg_neg,
     mul_rpow hc.le hg.le, mul_rpow hc.le hg₂.le, show -(-γ₁ + a) = -a + γ₁ by ring,
     show -(-γ₂ + a) = -a + γ₂ by ring, rpow_add hc, rpow_add hc, neg_add_eq_sub, neg_add_eq_sub]
   ring
 
-theorem caputoDeriv_brokenPowerLawPrior_zero_eq (h1 : 0 < γ₁) (hg : 0 < g₁) (hg' : g₁ < g₂) {q : ℝ}
-    (hq : 0 ≤ q) (hq' : q < γ₂) :
+theorem caputoDeriv_brokenPowerLawPrior_zero_eq (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 0 < g₁)
+    (hg' : g₁ < g₂) {q : ℝ} (hq' : q < γ₂) :
     caputoDeriv q (priorMgf (brokenPowerLawPrior γ₁ γ₂ g₁ g₂)) 0
       = γ₁ * g₁ ^ γ₁ * (∫ θ in Ioc g₁ g₂, θ ^ (q - γ₁ - 1))
         + γ₂ * (g₁ / g₂) ^ γ₁ * g₂ ^ q / (γ₂ - q) := by
   have hg₂ := hg.trans hg'
   have hi {r : ℝ} (hr : r < 0) : IntegrableOn (fun θ : ℝ => θ ^ (r - 1)) (Ioi g₂) :=
     integrableOn_Ioi_rpow_of_lt (by linarith) hg₂
-  rw [caputoDeriv_brokenPowerLawPrior_eq_add h1 (hq.trans_lt hq') hg hg' hq
+  rw [caputoDeriv_brokenPowerLawPrior_eq_add h1 h2 hg hg'
     (by simpa using hi (by linarith)) (by simpa using hi (by linarith))]
   simp only [zero_mul, exp_zero, mul_one, neg_add_eq_sub]
   rw [integral_Ioi_rpow hg₂ (by linarith), rpow_sub hg₂, ← neg_sub γ₂ q]
   have := (sub_pos.2 hq').ne'
   field_simp
 
-/-- At $t = 0$ the derivative of order $q$ with $0 \le q < \gamma_2$ of the moment-generating
-function of the broken power-law prior is the moment of order $q$. For $q \ne \gamma_1$ it is
+/-- At $t = 0$ the derivative of real order $q < \gamma_2$ of the moment-generating function of the
+broken power-law prior is the moment of order $q$. For $q \ne \gamma_1$ it is
 $E[\theta^q] = \gamma_1 g_1^{\gamma_1}\, \frac{g_2^{q-\gamma_1} - g_1^{q-\gamma_1}}{q - \gamma_1}
 + \gamma_2 (g_1/g_2)^{\gamma_1}\, \frac{g_2^q}{\gamma_2 - q}$. -/
-theorem caputoDeriv_brokenPowerLawPrior_zero (h1 : 0 < γ₁) (hg : 0 < g₁) (hg' : g₁ < g₂) {q : ℝ}
-    (hq : 0 ≤ q) (hq' : q < γ₂) (hne : q ≠ γ₁) :
+theorem caputoDeriv_brokenPowerLawPrior_zero (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 0 < g₁)
+    (hg' : g₁ < g₂) {q : ℝ} (hq' : q < γ₂) (hne : q ≠ γ₁) :
     caputoDeriv q (priorMgf (brokenPowerLawPrior γ₁ γ₂ g₁ g₂)) 0
       = γ₁ * g₁ ^ γ₁ * ((g₂ ^ (q - γ₁) - g₁ ^ (q - γ₁)) / (q - γ₁))
         + γ₂ * (g₁ / g₂) ^ γ₁ * g₂ ^ q / (γ₂ - q) := by
-  rw [caputoDeriv_brokenPowerLawPrior_zero_eq h1 hg hg' hq hq',
+  rw [caputoDeriv_brokenPowerLawPrior_zero_eq h1 h2 hg hg' hq',
     integral_Ioc_rpow hg'.le (.inr ⟨sub_ne_zero.2 hne, hg⟩)]
 
 /-- The moment of the broken power-law prior at an order equal to the first slope, for
@@ -571,7 +572,7 @@ theorem caputoDeriv_brokenPowerLawPrior_zero_slope (h1 : 0 < γ₁) (hg : 0 < g�
     caputoDeriv γ₁ (priorMgf (brokenPowerLawPrior γ₁ γ₂ g₁ g₂)) 0
       = γ₁ * g₁ ^ γ₁ * log (g₂ / g₁) + γ₂ * g₁ ^ γ₁ / (γ₂ - γ₁) := by
   have hg₂ := hg.trans hg'
-  rw [caputoDeriv_brokenPowerLawPrior_zero_eq h1 hg hg' h1.le h12, sub_self, zero_sub,
+  rw [caputoDeriv_brokenPowerLawPrior_zero_eq h1 (h1.trans h12) hg hg' h12, sub_self, zero_sub,
     ← intervalIntegral.integral_of_le hg'.le]
   simp only [rpow_neg_one]
   rw [integral_inv_of_pos hg hg₂, div_rpow hg.le hg₂.le]
@@ -617,8 +618,8 @@ theorem isProbabilityMeasure_brokenPowerLawPrior (h1 : 0 < γ₁) (h2 : 0 < γ�
   have hg₂ := hg.trans hg'
   have hint : Integrable (fun _ => (1 : ℝ)) (brokenPowerLawPrior γ₁ γ₂ g₁ g₂) := by
     simpa using (integrable_rpow_brokenPowerLawPrior_iff h1 h2 hg hg' 0).2 h2
-  have h := caputoDeriv_brokenPowerLawPrior_zero h1 hg hg' le_rfl h2 h1.ne
-  rw [caputoDeriv_priorMgf (brokenPowerLawPrior_pos hg) (by simpa using hint) le_rfl] at h
+  have h := caputoDeriv_brokenPowerLawPrior_zero h1 h2 hg hg' h2 h1.ne
+  rw [caputoDeriv_priorMgf (brokenPowerLawPrior_pos hg) (by simpa using hint)] at h
   simp only [rpow_zero, zero_mul, exp_zero, mul_one, integral_const, smul_eq_mul, zero_sub,
     rpow_neg hg.le, rpow_neg hg₂.le, div_rpow hg.le hg₂.le, sub_zero] at h
   have h3 := (rpow_pos_of_pos hg γ₁).ne'

@@ -33,7 +33,6 @@ theorem normalTail_eq_integral (x : ℝ) :
   refine setIntegral_congr_fun measurableSet_Ioi fun y _ => ?_
   simp [gaussianPDFReal, neg_div]
 
-/-- $S(0) = 1/2$. -/
 theorem normalTail_zero : normalTail 0 = 1 / 2 := by
   have h := integral_gaussian_Ioi (1 / 2)
   simp only [show ∀ x : ℝ, -(1 / 2) * x ^ 2 = -(x ^ 2 / 2) by intro x; ring] at h

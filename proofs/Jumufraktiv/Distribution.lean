@@ -14,7 +14,7 @@ namespace Jumufraktiv
 open MeasureTheory ProbabilityTheory Set Real Filter
 open scoped NNReal ENNReal Topology
 
-variable {μ P : Measure ℝ} {L : ℝ → ℝ} {a b c u : ℝ}
+variable {μ P : Measure ℝ} {a b c u : ℝ}
 
 /-! ## The distribution function -/
 
@@ -45,27 +45,29 @@ theorem integrableOn_kernel_Iic (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hu : μ (Iic u
   gcongr
 
 /-- The derivatives of the incomplete moment-generating function are
-$D^a M(t; u) = \int_{\theta \le u} \theta^a e^{t\theta}\, \mu(d\theta)$ for every real $a \ge 0$ and
-at every $t$, positive or not. The prior has only positive values, and its mass on $\theta \le u$ is
-finite. This is so whenever its moment-generating function is finite at some point. -/
-theorem caputoDeriv_incompleteMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hu : μ (Iic u) ≠ ∞) (ha : 0 ≤ a)
-    (t : ℝ) : caputoDeriv a (incompleteMgf μ u) t = ∫ θ in Iic u, θ ^ a * exp (t * θ) ∂μ := by
-  refine caputoDeriv_priorMgf (μ := μ.restrict (Iic u)) (ae_restrict_of_ae hpos) ?_ ha
+$D^a M(t; u) = \int_{\theta \le u} \theta^a e^{t\theta}\, \mu(d\theta)$ for every real $a$ and at
+every $t$, positive or not. The prior has only positive values, and its mass on $\theta \le u$ is
+finite. By `measure_Iic_ne_top` this is so whenever its moment-generating function is finite at some
+point. The integral is finite for $a \ge 0$. For $a < 0$ it can be infinite close to $\theta = 0$,
+and Lean then gives both sides the value 0. -/
+theorem caputoDeriv_incompleteMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hu : μ (Iic u) ≠ ∞) (a t : ℝ) :
+    caputoDeriv a (incompleteMgf μ u) t = ∫ θ in Iic u, θ ^ a * exp (t * θ) ∂μ := by
+  refine caputoDeriv_priorMgf (μ := μ.restrict (Iic u)) (ae_restrict_of_ae hpos) ?_ a
   refine (integrableOn_kernel_Iic hpos hu le_rfl 1 (-t)).congr (.of_forall fun θ => ?_)
   simp [kernel]
 
 /-- The distribution function of the posterior. Under the likelihood $c\, \theta^a e^{-b\theta}$ the
 posterior probability of $\theta \le u$ is $D^a M(-b; u) / D^a M(-b)$, where the numerator is the
 derivative in $t$ of the incomplete moment-generating function at $t = -b$. The prior has only
-positive values and may be improper, $c > 0$, $a \ge 0$ is a real number, and $M$ is finite at
-$-b$. If the evidence is infinite, Lean gives both sides the value 0. -/
-theorem posterior_real_Iic (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a)
+positive values and may be improper, $c > 0$, $a$ is any real number, and $M$ is finite at $-b$. If
+the evidence is infinite, Lean gives both sides the value 0. -/
+theorem posterior_real_Iic (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c)
     (hint : Integrable (fun θ => exp (-b * θ)) μ) (u : ℝ) :
     (posterior μ (kernel c a b)).real (Iic u)
       = caputoDeriv a (incompleteMgf μ u) (-b) / caputoDeriv a (priorMgf μ) (-b) := by
   have h : ∫ θ in Iic u, kernel c a b θ ∂μ = c * caputoDeriv a (incompleteMgf μ u) (-b) :=
-    integral_kernel (ae_restrict_of_ae hpos) c ha hint.integrableOn
-  rw [← mul_div_mul_left _ _ hc.ne', ← h, ← integral_kernel hpos c ha hint,
+    integral_kernel (ae_restrict_of_ae hpos) c a hint.integrableOn
+  rw [← mul_div_mul_left _ _ hc.ne', ← h, ← integral_kernel hpos c a hint,
     ← integral_indicator_one measurableSet_Iic, integral_posterior_kernel hpos hc.le,
     ← integral_indicator measurableSet_Iic]
   congr 2 with θ
@@ -111,8 +113,9 @@ theorem existsUnique_quantile (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) 
     (hgap : ∀ u v, u < v → μ (Iic u) ≠ 0 → μ (Ioi v) ≠ 0 → μ (Ioc u v) ≠ 0) (hc : 0 < c)
     (hevid : Integrable (kernel c a b) μ) {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
     ∃! u, (posterior μ (kernel c a b)).real (Iic u) = p := by
-  have hE := integral_kernel_pos_of_pos hpos hμ hc hevid
-  have := isProbabilityMeasure_posterior_of_integrable hpos hμ hc hevid
+  have hE := (integral_kernel_pos_iff (hpos.mono fun _ => le_of_lt)
+    (measure_Ioi_ne_zero hpos hμ) hc).2 hevid
+  have := (isProbabilityMeasure_posterior_iff (kernel_nonneg_ae hpos hc.le)).2 hE.ne'
   have hle : posterior μ (kernel c a b) ≪ μ := withDensity_absolutelyContinuous _ _
   have hge : μ ≪ posterior μ (kernel c a b) := by
     refine withDensity_absolutelyContinuous' (by have := measurable_kernel c a b; fun_prop) ?_
@@ -137,38 +140,22 @@ theorem existsUnique_quantile (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) 
 
 /-! ## The density -/
 
-/-- The density of the posterior. If the prior has the density $f \ge 0$ with respect to a measure
-$\nu$, such as length, then the posterior has the density $f(\theta)\, L(\theta) / p$ with
-respect to $\nu$, where $p = \int f L\, d\nu$ is the evidence. The functions $f$ and $L$ are
-measurable. The prior may be improper. If $p$ is infinite, both sides are the zero measure in
-Lean. -/
-theorem posterior_withDensity {ν : Measure ℝ} {f : ℝ → ℝ} (hf : ∀ θ, 0 ≤ f θ) (hmf : Measurable f)
-    (hL : Measurable L) :
-    posterior (ν.withDensity fun θ => ENNReal.ofReal (f θ)) L
-      = ν.withDensity fun θ => ENNReal.ofReal (f θ * L θ / ∫ x, f x * L x ∂ν) := by
-  have h : ∫ θ, L θ ∂ν.withDensity (fun θ => ENNReal.ofReal (f θ)) = ∫ θ, f θ * L θ ∂ν := by
-    rw [integral_withDensity_eq_integral_toReal_smul (by fun_prop) (by simp)]
-    simp only [ENNReal.toReal_ofReal (hf _), smul_eq_mul]
-  rw [posterior, h, ← withDensity_mul _ (by fun_prop) (by fun_prop)]
-  congr 1 with θ
-  rw [Pi.mul_apply, ← ENNReal.ofReal_mul (hf θ), mul_div_assoc]
-
 /-- The density of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$ is
 $f(\theta)\, \theta^a e^{-b\theta} / D^a M(-b)$, where $f \ge 0$ is the density of the prior. The
-constant $c > 0$ cancels. The prior has only positive values and may be improper, $a \ge 0$ is a
-real number, and $M$ is finite at $-b$. If the evidence is infinite, both sides are the zero
+constant $c > 0$ cancels. The prior has only positive values and may be improper, $a$ is any real
+number, and $M$ is finite at $-b$. If the evidence is infinite, both sides are the zero
 measure in Lean. -/
 theorem posterior_kernel_withDensity {f : ℝ → ℝ} (hf : ∀ θ, 0 ≤ f θ) (hmf : Measurable f)
     (hμ : μ = volume.withDensity fun θ => ENNReal.ofReal (f θ)) (hpos : ∀ᵐ θ ∂μ, 0 < θ)
-    (hc : 0 < c) (ha : 0 ≤ a) (hint : Integrable (fun θ => exp (-b * θ)) μ) :
+    (hc : 0 < c) (hint : Integrable (fun θ => exp (-b * θ)) μ) :
     posterior μ (kernel c a b) = volume.withDensity fun θ =>
       ENNReal.ofReal (f θ * (θ ^ a * exp (-b * θ)) / caputoDeriv a (priorMgf μ) (-b)) := by
   have h (θ : ℝ) : kernel c a b θ = c * (θ ^ a * exp (-b * θ)) := mul_assoc _ _ _
-  rw [caputoDeriv_priorMgf hpos hint ha]
+  have hf := Filter.Eventually.of_forall (f := ae volume) hf
+  rw [caputoDeriv_priorMgf hpos hint]
   subst hμ
-  rw [funext h, posterior_const_mul hc.ne', posterior_withDensity hf hmf (by fun_prop),
-    integral_withDensity_eq_integral_toReal_smul (by fun_prop) (by simp)]
-  simp only [ENNReal.toReal_ofReal (hf _), smul_eq_mul]
+  rw [funext h, posterior_const_mul hc.ne', posterior_withDensity hf hmf.aemeasurable
+    (by fun_prop), integral_withDensity_ofReal hmf.aemeasurable hf]
 
 /-! ## Central moments -/
 
@@ -185,9 +172,9 @@ $c\, \theta^a e^{-b\theta}$ and for a whole number $n$, the mean of $(\theta - m
 posterior is
 $\sum_{j=0}^n \binom{n}{j} \frac{D^{a+j} M(-b)}{D^a M(-b)}\, (-m)^{n-j}$. With the mean
 $m = D^{a+1} M(-b) / D^a M(-b)$ it is the central moment of order $n$. The prior has only positive
-values and may be improper, $c > 0$, $a \ge 0$, $M$ is finite at $-b$, and the posterior has a
-finite moment of order $n$. -/
-theorem integral_sub_pow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a)
+values and may be improper, $c > 0$, $a$ is any real number, $M$ is finite at $-b$, and the
+posterior has a finite moment of order $n$. -/
+theorem integral_sub_pow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c)
     (hint : Integrable (fun θ => exp (-b * θ)) μ) (m : ℝ) {n : ℕ}
     (hmom : Integrable (fun θ => θ ^ n) (posterior μ (kernel c a b))) :
     ∫ θ, (θ - m) ^ n ∂posterior μ (kernel c a b)
@@ -196,13 +183,11 @@ theorem integral_sub_pow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c)
           * (-m) ^ (n - j) := by
   have := isFiniteMeasure_posterior μ (kernel c a b)
   have hj {j : ℕ} (h : j ≤ n) : Integrable (fun θ => θ ^ j) (posterior μ (kernel c a b)) := by
-    simpa using integrable_pow_of_le (t₀ := 0) (t := 0) (ae_posterior hpos) (by simp)
-      (by simpa using hmom) h le_rfl
+    simpa using integrable_rpow_of_le (t := 0) (a := j) (a' := n) (ae_posterior hpos) (by simp)
+      (by simpa using hmom) j.cast_nonneg (by exact_mod_cast h)
   have hraw (j : ℕ) : ∫ θ, θ ^ j ∂posterior μ (kernel c a b)
       = caputoDeriv (a + j) (priorMgf μ) (-b) / caputoDeriv a (priorMgf μ) (-b) := by
-    have h := integral_kernel_posterior hpos hc ha (a' := j) (b' := 0) (by positivity) hint
-      (by simpa using hint) 1
-    simpa [kernel] using h
+    simpa using integral_rpow_posterior hpos hc a j hint
   simp only [sub_eq_add_neg, add_pow, ← hraw]
   rw [integral_finsetSum _ fun j hj' =>
     ((hj (Finset.mem_range_succ_iff.1 hj')).mul_const _).mul_const _]

@@ -42,11 +42,10 @@ namespace LinearModel
 parameter $j$. -/
 def slope (m : LinearModel ι G) (i : ι) (o : Option G) : ℝ := o.elim (m.d i) (m.R i)
 
-/-- The conditions on the data of a model. The orders $a_i$, the offsets and the entries of the
-design matrix are not negative. The order of each observation in `expanded` is a whole number. Each
-other observation has exactly one term that is not 0, and its order can be any real number. -/
+/-- The conditions on the data of a model. The offsets and the entries of the design matrix are not
+negative. The order of each observation in `expanded` is a whole number, 0 included. Each other
+observation has exactly one term that is not 0, and its order can be any real number. -/
 structure Valid (m : LinearModel ι G) : Prop where
-  order_nonneg : ∀ i, 0 ≤ m.a i
   slope_nonneg : ∀ i o, 0 ≤ m.slope i o
   whole : ∀ i ∈ m.expanded, ∃ n : ℕ, m.a i = n
   term_ne_zero : ∀ i ∉ m.expanded, m.slope i (m.term i) ≠ 0
@@ -194,10 +193,6 @@ theorem coeff_nonneg (hm : m.Valid) (k : ι → Option G → ℕ) : 0 ≤ m.coef
   prod_nonneg fun i _ => mul_nonneg (Nat.cast_nonneg _)
     (prod_nonneg fun o _ => pow_nonneg (hm.slope_nonneg i o) _)
 
-omit [Fintype G] in
-theorem order_nonneg (hm : m.Valid) (j : G) : 0 ≤ m.order j :=
-  sum_nonneg fun i _ => hm.order_nonneg i
-
 /-- The product of the likelihood with $\prod_j \theta_j^{q_j} e^{r_j \theta_j}$, integrated over
 the independent priors, is
 $C \sum_k w(k) \prod_j \int \theta^{q_j + A_j + |k|_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$. The
@@ -236,21 +231,19 @@ theorem integral_tilt_eq_sum [∀ j, SigmaFinite (μ j)] (hm : m.Valid)
 /-- The sum in `integral_tilt_eq_sum` in terms of derivatives. The integral of
 $\prod_j \theta_j^{q_j} e^{r_j \theta_j}$ times the likelihood is
 $C\, S(q + A, r - B) = C \sum_k w(k) \prod_j D^{q_j + A_j + |k|_j} M_j(r_j - B_j)$.
-The orders $q_j$ and the rates $r_j$ are any real numbers with $q_j + A_j \ge 0$. Each prior has
-only positive values and may be improper, and its moment-generating function $M_j$ is finite at
-$r_j - B_j$. The integral on the left is finite. This last condition is needed, because Lean gives
-the value 0 to an infinite integral and to an infinite term of the sum, which would leave the other
-terms on the right. The theorem `integrable_tilt_iff` gives it as a condition on each prior. -/
+The numbers $q_j$ and $r_j$ are any real numbers. Each prior has only positive values and may be
+improper, and its moment-generating function $M_j$ is finite at $r_j - B_j$. The integral on the
+left is finite. This last condition is needed, because Lean gives the value 0 to an infinite
+integral and to an infinite term of the sum, which would leave the other terms on the right. The
+theorem `integrable_tilt_iff` gives it as a condition on each prior. -/
 theorem integral_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
     (hM : ∀ j, Integrable (fun x => exp ((r j - m.rate j) * x)) (μ j))
-    (hq : ∀ j, 0 ≤ q j + m.order j)
     (hint : Integrable (fun θ => (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ)
       (Measure.pi μ)) :
     ∫ θ, (∏ j, θ j ^ q j * exp (r j * θ j)) * m.likelihood θ ∂Measure.pi μ
       = m.const * m.expansion μ (fun j => q j + m.order j) (fun j => r j - m.rate j) := by
   have := fun j => sigmaFinite_of_integrable_exp (hM j)
-  simp only [integral_tilt_eq_sum hm hpos hint, expansion, caputoDeriv_priorMgf (hpos _) (hM _)
-    (add_nonneg (hq _) (Nat.cast_nonneg _))]
+  simp only [integral_tilt_eq_sum hm hpos hint, expansion, caputoDeriv_priorMgf (hpos _) (hM _)]
 
 /-- The evidence of a model with several latent parameters,
 $\int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta)
@@ -265,55 +258,42 @@ theorem integral_likelihood (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < 
     ∫ θ, m.likelihood θ ∂Measure.pi μ
       = m.const * m.expansion μ m.order (fun j => -m.rate j) := by
   have h := integral_tilt (q := 0) (r := 0) hm hpos (by simpa using hM)
-    (by simpa using order_nonneg hm) (by simpa using hint)
+    (by simpa using hint)
   simpa using h
 
 end LinearModel
 
 /-! ### When the integrals are finite -/
 
-theorem integrable_rpow_mul_exp_of_le {ν : Measure ℝ} {t x y : ℝ} (hpos : ∀ᵐ θ ∂ν, 0 < θ)
-    (hint : Integrable (fun θ => exp (t * θ)) ν) (hx : 0 ≤ x) (hxy : x ≤ y)
-    (hmom : Integrable (fun θ => θ ^ y * exp (t * θ)) ν) :
-    Integrable (fun θ => θ ^ x * exp (t * θ)) ν := by
-  refine (hint.add hmom).mono' (by fun_prop) (hpos.mono fun θ hθ => ?_)
-  rw [norm_of_nonneg (by positivity), Pi.add_apply, ← one_add_mul]
-  gcongr
-  obtain h | h := le_total θ 1
-  · exact (rpow_le_one hθ.le h hx).trans (le_add_of_nonneg_right (by positivity))
-  · exact (rpow_le_rpow_of_exponent_le h hxy).trans (le_add_of_nonneg_left zero_le_one)
-
-/-- The point with the coordinate `p.1` at `j` and the coordinates `p.2` elsewhere. -/
-def insertAt [DecidableEq G] (j : G) (p : ℝ × ({l // l ≠ j} → ℝ)) (l : G) : ℝ :=
-  if h : l = j then p.1 else p.2 ⟨l, h⟩
-
 section
 
 variable [Fintype G] [DecidableEq G] {μ : G → Measure ℝ}
 
-theorem prod_insertAt {M : Type*} [CommMonoid M] (j : G) (f : G → ℝ → M)
+theorem prod_funSplitAt_symm {M : Type*} [CommMonoid M] (j : G) (f : G → ℝ → M)
     (p : ℝ × ({l // l ≠ j} → ℝ)) :
-    ∏ l, f l (insertAt j p l) = f j p.1 * ∏ l : {l // l ≠ j}, f l (p.2 l) := by
+    ∏ l, f l ((Equiv.funSplitAt j ℝ).symm p l) = f j p.1 * ∏ l : {l // l ≠ j}, f l (p.2 l) := by
   rw [Fintype.prod_eq_mul_prod_subtype_ne _ j]
-  simp only [insertAt, dite_true]
+  simp only [Equiv.funSplitAt_symm_apply, dite_true]
   congr 1
   exact Fintype.prod_congr _ _ fun l => by simp [l.property]
 
-theorem measurePreserving_insertAt [∀ j, SigmaFinite (μ j)] (j : G) :
-    MeasurePreserving (insertAt j) ((μ j).prod (Measure.pi fun l : {l // l ≠ j} => μ l))
+theorem measurePreserving_funSplitAt_symm [∀ j, SigmaFinite (μ j)] (j : G) :
+    MeasurePreserving (Equiv.funSplitAt j ℝ).symm
+      ((μ j).prod (Measure.pi fun l : {l // l ≠ j} => μ l))
       (Measure.pi μ) := by
-  have hm : Measurable (insertAt j) := measurable_pi_iff.2 fun l => by
-    unfold insertAt
+  have hm : Measurable (Equiv.funSplitAt j ℝ).symm := measurable_pi_iff.2 fun l => by
+    simp only [Equiv.funSplitAt_symm_apply]
     split_ifs <;> fun_prop
   refine ⟨hm, (Measure.pi_eq fun s hs => ?_).symm⟩
-  have : insertAt j ⁻¹' univ.pi s = s j ×ˢ univ.pi fun l : {l // l ≠ j} => s l := by
+  have : (Equiv.funSplitAt j ℝ).symm ⁻¹' univ.pi s
+      = s j ×ˢ univ.pi fun l : {l // l ≠ j} => s l := by
     ext p
     simp only [Set.mem_preimage, Set.mem_univ_pi, Set.mem_prod]
-    refine ⟨fun h => ⟨by simpa [insertAt] using h j, fun l => by
-      simpa [insertAt, l.property] using h l⟩, fun h l => ?_⟩
+    refine ⟨fun h => ⟨by simpa [Equiv.funSplitAt_symm_apply] using h j, fun l => by
+      simpa [Equiv.funSplitAt_symm_apply, l.property] using h l⟩, fun h l => ?_⟩
     by_cases hl : l = j
-    · subst hl; simpa [insertAt] using h.1
-    · simpa [insertAt, hl] using h.2 ⟨l, hl⟩
+    · subst hl; simpa [Equiv.funSplitAt_symm_apply] using h.1
+    · simpa [Equiv.funSplitAt_symm_apply, hl] using h.2 ⟨l, hl⟩
   rw [Measure.map_apply hm (.univ_pi hs), this, Measure.prod_prod, Measure.pi_pi,
     Fintype.prod_eq_mul_prod_subtype_ne _ j]
 
@@ -323,8 +303,8 @@ theorem integrable_of_integrable_prod [∀ j, SigmaFinite (μ j)] {f : G → ℝ
     (hint : Integrable (fun θ => ∏ j, f j (θ j)) (Measure.pi μ)) (j : G) :
     Integrable (f j) (μ j) := by
   classical
-  have h := ((measurePreserving_insertAt j).integrable_comp hint.1).2 hint
-  simp only [Function.comp_def, prod_insertAt] at h
+  have h := ((measurePreserving_funSplitAt_symm j).integrable_comp hint.1).2 hint
+  simp only [Function.comp_def, prod_funSplitAt_symm] at h
   have hne : ∀ᵐ y ∂Measure.pi fun l : {l // l ≠ j} => μ l,
       ∏ l : {l // l ≠ j}, f l (y l) ≠ 0 := by
     have : ∀ᵐ y ∂Measure.pi fun l : {l // l ≠ j} => μ l,
@@ -387,8 +367,8 @@ theorem integrable_tilt (hm : m.Valid) (hpos : ∀ j, ∀ᵐ x ∂μ j, 0 < x)
       exact integrable_zero _ _ _
     refine (Integrable.fintype_prod (f := fun j x => x ^ (q j + m.order j + power k j)
       * exp ((r j - m.rate j) * x)) fun j => ?_).const_mul _
-    exact integrable_rpow_mul_exp_of_le (hpos j) (hM j) (add_nonneg (hq j) (Nat.cast_nonneg _))
-      (by gcongr; exact power_le_reach hm hk h0 j) (hmom j)
+    exact integrable_rpow_of_le (hpos j) (hM j) (hmom j) (add_nonneg (hq j) (Nat.cast_nonneg _))
+      (by gcongr; exact power_le_reach hm hk h0 j)
   have hsum := (integrable_finsetSum _ hterm).const_mul m.const
   exact hsum.congr ((ae_pos hpos).mono fun θ hθ => (tilt_likelihood_eq hm q r hθ).symm)
 
@@ -549,7 +529,6 @@ noncomputable def poisson (E d : ι → ℝ≥0) (R : ι → G → ℝ≥0) (y :
 omit [DecidableEq ι] [Fintype G] [DecidableEq G] in
 theorem valid_poisson (E d : ι → ℝ≥0) (R : ι → G → ℝ≥0) (y : ι → ℕ) :
     (poisson E d R y).Valid where
-  order_nonneg i := Nat.cast_nonneg _
   slope_nonneg i o := by cases o <;> simp [slope, poisson]
   whole i _ := ⟨y i, rfl⟩
   term_ne_zero i hi := absurd (Finset.mem_univ i) hi
@@ -586,9 +565,8 @@ theorem integral_poisson [∀ j, IsFiniteMeasure (μ j)] (hpos : ∀ j, ∀ᵐ x
     · congr 1
       ext j
       simp [order, poisson]
-  · refine fun j => (integrable_const (1 : ℝ)).mono' (by fun_prop) ((hpos j).mono fun x hx => ?_)
-    rw [norm_of_nonneg (exp_pos _).le, exp_le_one_iff, neg_mul, neg_nonpos]
-    exact mul_nonneg (sum_nonneg fun i _ => by simp only [poisson]; positivity) hx.le
+  · exact fun j => integrable_exp_of_nonpos (hpos j) (neg_nonpos.2
+      (sum_nonneg fun i _ => by simp only [poisson]; positivity))
   · refine (integrable_const (1 : ℝ)).mono' hmeas.aestronglyMeasurable (hae.mono fun θ hθ => ?_)
     rw [hθ, norm_of_nonneg (prod_nonneg fun i _ => measureReal_nonneg)]
     exact prod_le_one₀ (fun i _ => measureReal_nonneg) fun i _ => measureReal_le_one

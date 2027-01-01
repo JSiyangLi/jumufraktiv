@@ -169,8 +169,6 @@ theorem gig_zero_eq (χ ν : ℝ) {θ : ℝ} (hθ : 0 < θ) :
   rw [← rpow_mul hθ.le, ← mul_assoc, ← rpow_add hθ, rpow_neg_one]
   ring_nf
 
-/-- The same integral at $s = 0$, $\int_0^\infty \theta^{\nu-1} e^{-\chi/(2\theta)}\, d\theta$ with
-$\chi > 0$, is finite exactly when $\nu < 0$. -/
 theorem integrableOn_gig_zero_iff (hχ : 0 < χ) :
     IntegrableOn (fun θ => θ ^ (ν - 1) * exp (-(χ / θ / 2))) (Ioi 0) ↔ ν < 0 := by
   have h := integrableOn_Ioi_comp_rpow_iff' (fun y => y ^ (-ν - 1) * exp (-(χ / 2 * y)))
@@ -255,11 +253,11 @@ theorem integrable_gigPrior_iff (hχ : 0 < χ) (hψ : 0 < ψ) (p a t : ℝ) :
       0 < (ψ / χ) ^ (p / 2) / (2 * besselK p (√(χ * ψ)))).ne'.isUnit _)
 
 theorem caputoDeriv_gigPrior_eq (hχ : 0 < χ) (hψ : 0 < ψ)
-    (hint : Integrable (fun θ => exp (t * θ)) (gigPrior p χ ψ)) (ha : 0 ≤ a) :
+    (hint : Integrable (fun θ => exp (t * θ)) (gigPrior p χ ψ)) (a : ℝ) :
     caputoDeriv a (priorMgf (gigPrior p χ ψ)) t
       = (ψ / χ) ^ (p / 2) / (2 * besselK p (√(χ * ψ)))
         * ∫ θ in Ioi 0, θ ^ (p + a - 1) * exp (-((χ / θ + (ψ - 2 * t) * θ) / 2)) := by
-  rw [caputoDeriv_priorMgf gigPrior_pos hint ha, gigPrior, integral_densityMeasure measurableSet_Ioi
+  rw [caputoDeriv_priorMgf gigPrior_pos hint, gigPrior, integral_densityMeasure measurableSet_Ioi
     (by unfold gigPDF; fun_prop) (gigPDF_nonneg hχ hψ), ← integral_const_mul]
   exact setIntegral_congr_fun measurableSet_Ioi fun θ hθ => gigPDF_mul p χ ψ a t hθ
 
@@ -267,16 +265,16 @@ theorem integrable_exp_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) (p : ℝ) (ht : t 
     Integrable (fun θ => exp (t * θ)) (gigPrior p χ ψ) := by
   simpa using (integrable_gigPrior_iff hχ hψ p 0 t).2 (integrableOn_gig hχ (by linarith) _)
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the generalized
-inverse Gaussian prior with a real $p$ and $\chi, \psi > 0$ is, at every $t < \psi/2$,
+/-- The derivative of real order $a$ of the moment-generating function of the generalized inverse
+Gaussian prior with a real $p$ and $\chi, \psi > 0$ is, at every $t < \psi/2$,
 $D^a M(t) = \Big(\frac{\psi}{\psi - 2t}\Big)^{(p+a)/2} \Big(\frac{\chi}{\psi}\Big)^{a/2}\,
 \frac{K_{p+a}\big(\sqrt{\chi(\psi - 2t)}\big)}{K_p(\sqrt{\chi\psi})}$. -/
-theorem caputoDeriv_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) (ht : t < ψ / 2) (ha : 0 ≤ a) :
+theorem caputoDeriv_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) (ht : t < ψ / 2) (a : ℝ) :
     caputoDeriv a (priorMgf (gigPrior p χ ψ)) t
       = (ψ / (ψ - 2 * t)) ^ ((p + a) / 2) * (χ / ψ) ^ (a / 2)
         * (besselK (p + a) (√(χ * (ψ - 2 * t))) / besselK p (√(χ * ψ))) := by
   have hs : 0 < ψ - 2 * t := by linarith
-  rw [caputoDeriv_gigPrior_eq hχ hψ (integrable_exp_gigPrior hχ hψ p ht) ha, integral_gig hχ hs]
+  rw [caputoDeriv_gigPrior_eq hχ hψ (integrable_exp_gigPrior hχ hψ p ht), integral_gig hχ hs]
   have hpow : (ψ / χ) ^ (p / 2) * (χ / (ψ - 2 * t)) ^ ((p + a) / 2)
       = (ψ / (ψ - 2 * t)) ^ ((p + a) / 2) * (χ / ψ) ^ (a / 2) := by
     rw [show χ / (ψ - 2 * t) = ψ / (ψ - 2 * t) * (χ / ψ) by field_simp,
@@ -294,18 +292,18 @@ theorem integrable_gigPrior_edge_iff (hχ : 0 < χ) (hψ : 0 < ψ) (p a : ℝ) :
   rw [integrable_gigPrior_iff hχ hψ, ← integrableOn_gig_zero_iff hχ]
   simp [mul_div_cancel₀]
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the generalized
-inverse Gaussian prior at the last point $t = \psi/2$, for $p + a < 0$:
+/-- The derivative of real order $a$ of the moment-generating function of the generalized inverse
+Gaussian prior at the last point $t = \psi/2$, for $p < 0$ and $p + a < 0$:
 $D^a M(\psi/2) = \frac{(\psi/\chi)^{p/2}}{2 K_p(\sqrt{\chi\psi})}\,
 \Big(\frac{\chi}{2}\Big)^{p+a}\, \Gamma(-p - a)$. -/
-theorem caputoDeriv_gigPrior_edge (hχ : 0 < χ) (hψ : 0 < ψ) (ha : 0 ≤ a) (hpa : p + a < 0) :
+theorem caputoDeriv_gigPrior_edge (hχ : 0 < χ) (hψ : 0 < ψ) (hp : p < 0) (hpa : p + a < 0) :
     caputoDeriv a (priorMgf (gigPrior p χ ψ)) (ψ / 2)
       = (ψ / χ) ^ (p / 2) / (2 * besselK p (√(χ * ψ)))
         * ((χ / 2) ^ (p + a) * Gamma (-p - a)) := by
-  have hint := (integrable_gigPrior_edge_iff hχ hψ p 0).2 (by linarith)
+  have hint := (integrable_gigPrior_edge_iff hχ hψ p 0).2 (by simpa)
   simp only [rpow_zero, one_mul] at hint
   have h := integral_gig_zero hχ hpa
-  rw [caputoDeriv_gigPrior_eq hχ hψ hint ha, ← neg_add', ← h]
+  rw [caputoDeriv_gigPrior_eq hχ hψ hint, ← neg_add', ← h]
   simp [mul_div_cancel₀]
 
 /-- The moment-generating function of the generalized inverse Gaussian prior is finite exactly for
@@ -332,12 +330,9 @@ theorem posterior_densityMeasure_eq {S : Set ℝ} {f g L : ℝ → ℝ} {K : ℝ
     (hf : Measurable f) (hL : Measurable L) (hf0 : ∀ θ ∈ S, 0 ≤ f θ) (hK : K ≠ 0)
     (hfg : ∀ θ ∈ S, f θ * L θ = K * g θ) (hg : ∫ θ in S, g θ = 1) :
     posterior (densityMeasure S f) L = densityMeasure S g := by
-  rw [posterior, integral_densityMeasure hS hf hf0, setIntegral_congr_fun hS hfg,
-    integral_const_mul, hg, mul_one, densityMeasure,
-    ← withDensity_mul _ hf.ennreal_ofReal (hL.div_const _).ennreal_ofReal]
-  refine withDensity_congr_ae ((ae_restrict_mem hS).mono fun θ hθ => ?_)
-  rw [Pi.mul_apply, ← ENNReal.ofReal_mul (hf0 θ hθ), ← mul_div_assoc, hfg θ hθ,
-    mul_div_cancel_left₀ _ hK]
+  rw [densityMeasure, posterior_withDensity ((ae_restrict_mem hS).mono hf0) hf.aemeasurable
+    hL.aemeasurable, setIntegral_congr_fun hS hfg, integral_const_mul, hg, mul_one]
+  exact densityMeasure_congr hS fun θ hθ => by rw [hfg θ hθ, mul_div_cancel_left₀ _ hK]
 
 /-- The posterior of a generalized inverse Gaussian prior is a generalized inverse Gaussian
 distribution. Under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$, a real $a$ and
@@ -351,7 +346,7 @@ theorem posterior_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) {b c : ℝ} (hc : 0 < c
   have hN₂ : 0 < ((ψ + 2 * b) / χ) ^ ((p + a) / 2)
       / (2 * besselK (p + a) (√(χ * (ψ + 2 * b)))) := by positivity
   refine posterior_densityMeasure_eq measurableSet_Ioi (by unfold gigPDF; fun_prop)
-    (by unfold kernel; fun_prop) (gigPDF_nonneg hχ hψ)
+    (measurable_kernel c a b) (gigPDF_nonneg hχ hψ)
     (mul_ne_zero hc.ne' (div_pos hN₁ hN₂).ne') (fun θ hθ => ?_) (integral_gigPDF hχ hb _)
   rw [kernel, mul_assoc c, mul_left_comm, gigPDF_mul p χ ψ a (-b) hθ,
     show ψ - 2 * -b = ψ + 2 * b by ring, gigPDF]
@@ -430,7 +425,7 @@ theorem one_sub_eq_of_lt (hμ : 0 < μ) (hl : 0 < lam) (ht : t < lam / (2 * μ ^
   field_simp
 
 theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < lam)
-    (ht : t < lam / (2 * μ ^ 2)) (ha : 0 ≤ a) {r : ℝ} (hr : r = √(1 - 2 * μ ^ 2 * t / lam)) :
+    (ht : t < lam / (2 * μ ^ 2)) (a : ℝ) {r : ℝ} (hr : r = √(1 - 2 * μ ^ 2 * t / lam)) :
     caputoDeriv a (priorMgf (inverseGaussianPrior μ lam)) t
       = exp (lam / μ * (1 - r)) * (μ / r) ^ a
         * (besselK (a - 1 / 2) (lam * r / μ) / besselK (1 / 2) (lam * r / μ)) := by
@@ -460,7 +455,7 @@ theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < lam)
     ring_nf
   have hK2 := besselK_pos (by positivity : 0 < lam / μ) (1 / 2)
   have ht' : t < lam / μ ^ 2 / 2 := by rwa [div_div, mul_comm (μ ^ 2)]
-  rw [inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior hl (by positivity) ht' ha, hs,
+  rw [inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior hl (by positivity) ht', hs,
     e1, e2, e3, sqrt_mul_div_sq hμ hl, besselK_neg, div_rpow hμ.le hr0.le, neg_add_eq_sub]
   have := (rpow_pos_of_pos hr0 a).ne'
   generalize besselK (a - 1 / 2) (lam * r / μ) = A
@@ -482,11 +477,11 @@ theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) (ht : t ≤ 
   · have hz : 0 < lam * √(1 - 2 * μ ^ 2 * t / lam) / μ := by
       have := (one_sub_eq_of_lt hμ hl ht).1
       positivity
-    rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht le_rfl rfl, rpow_zero, zero_sub, besselK_neg,
+    rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht 0 rfl, rpow_zero, zero_sub, besselK_neg,
       div_self (besselK_pos hz _).ne', mul_one, mul_one]
   · rw [show lam / (2 * μ ^ 2) = lam / μ ^ 2 / 2 by rw [div_div, mul_comm (μ ^ 2)],
-      inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior_edge hl (by positivity) le_rfl
-      (by norm_num), gig_constant_neg_one_half hμ hl,
+      inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior_edge hl (by positivity)
+      (by norm_num) (by norm_num), gig_constant_neg_one_half hμ hl,
       show 1 - 2 * μ ^ 2 * (lam / μ ^ 2 / 2) / lam = 0 by field_simp; ring, sqrt_zero, sub_zero,
       sub_zero, mul_one, add_zero, neg_neg, Gamma_one_half_eq, rpow_neg (by positivity),
       ← sqrt_eq_rpow, mul_right_comm]
@@ -494,16 +489,16 @@ theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) (ht : t ≤ 
     rw [← sqrt_inv, ← sqrt_mul (by positivity), ← sqrt_mul (by positivity), sqrt_eq_one]
     field_simp
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of the inverse Gaussian
-prior with mean $\mu > 0$ and shape $\lambda > 0$, at every $t < \lambda / (2\mu^2)$. With
+/-- The derivative of real order $a$ of the moment-generating function of the inverse Gaussian prior
+with mean $\mu > 0$ and shape $\lambda > 0$, at every $t < \lambda / (2\mu^2)$. With
 $m = \mu / \sqrt{1 - 2\mu^2 t/\lambda}$ and $z = \lambda / m$ it is
 $D^a M(t) = M(t)\, m^a\, K_{a-1/2}(z) / K_{1/2}(z)$. -/
 theorem caputoDeriv_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) (ht : t < lam / (2 * μ ^ 2))
-    (ha : 0 ≤ a) {m : ℝ} (hm : m = μ / √(1 - 2 * μ ^ 2 * t / lam)) :
+    (a : ℝ) {m : ℝ} (hm : m = μ / √(1 - 2 * μ ^ 2 * t / lam)) :
     caputoDeriv a (priorMgf (inverseGaussianPrior μ lam)) t
       = priorMgf (inverseGaussianPrior μ lam) t * m ^ a
         * (besselK (a - 1 / 2) (lam / m) / besselK (1 / 2) (lam / m)) := by
-  rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht ha rfl,
+  rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht a rfl,
     priorMgf_inverseGaussianPrior hμ hl ht.le, hm, div_div_eq_mul_div]
 
 /-- The integral of $\theta^a e^{t\theta}$ over the inverse Gaussian prior at the last point

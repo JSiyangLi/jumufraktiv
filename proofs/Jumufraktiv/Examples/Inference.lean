@@ -16,11 +16,11 @@ open scoped NNReal ENNReal Nat
 
 theorem flat_ne_zero : flat ≠ 0 := by simp [flat]
 
-theorem integral_kernel_flat (c : ℝ) {a b : ℝ} (ha : 0 ≤ a) (hb : 0 < b) :
+theorem integral_kernel_flat (c : ℝ) {a b : ℝ} (ha : 0 < a + 1) (hb : 0 < b) :
     ∫ θ, kernel c a b θ ∂flat = c * (Gamma (a + 1) / b ^ (a + 1)) := by
-  rw [integral_kernel flat_pos c ha (integrable_exp_flat (by linarith)), caputoDeriv_flat ha hb]
+  rw [integral_kernel flat_pos c a (integrable_exp_flat (by linarith)), caputoDeriv_flat ha hb]
 
-theorem integrable_kernel_flat {c a b : ℝ} (hc : 0 < c) (ha : 0 ≤ a) (hb : 0 < b) :
+theorem integrable_kernel_flat {c a b : ℝ} (hc : 0 < c) (ha : 0 < a + 1) (hb : 0 < b) :
     Integrable (kernel c a b) flat := by
   refine .of_integral_ne_zero ?_
   rw [integral_kernel_flat c ha hb]
@@ -41,7 +41,7 @@ theorem predictive_flat :
     ∫ θ, kernel 1 1 1 θ ∂posterior flat (kernel (1 / 2) 2 1) = 3 / 16 := by
   have h := caputoDeriv_flat_natCast 3 (b := 2) (by norm_num)
   have h' := caputoDeriv_flat_natCast 2 (b := 1) one_pos
-  rw [integral_kernel_posterior flat_pos (by norm_num) (by norm_num) (by norm_num)
+  rw [integral_kernel_posterior flat_pos (by norm_num)
     (integrable_exp_flat (by norm_num)) (integrable_exp_flat (by norm_num))]
   norm_num [Nat.factorial] at h h' ⊢
   norm_num [h, h']
@@ -53,8 +53,8 @@ theorem joint_predictive_flat :
       = 1 / 27 := by
   have h := caputoDeriv_flat_natCast 3 (b := 3) three_pos
   have h' := caputoDeriv_flat_natCast 2 (b := 1) one_pos
-  rw [integral_prod_kernel_posterior flat_pos one_half_pos zero_le_two Finset.univ _ _ _
-    (by norm_num [Fin.sum_univ_two]) (integrable_exp_flat (by norm_num))
+  rw [integral_prod_kernel_posterior flat_pos one_half_pos Finset.univ _ _ _
+    (integrable_exp_flat (by norm_num))
     (integrable_exp_flat (by norm_num [Fin.sum_univ_two]))]
   norm_num [Fin.sum_univ_two, Nat.factorial] at h h' ⊢
   norm_num [h, h']
@@ -66,7 +66,7 @@ theorem evidence_in_steps : ∫ θ, kernel (1 / 2) 2 1 θ * kernel 1 1 1 θ ∂f
     one_pos
   have h : ∫ θ, kernel (1 / 2) 2 1 θ ∂flat = 1 := by
     have h := caputoDeriv_flat_natCast 2 (b := 1) one_pos
-    rw [integral_kernel flat_pos _ (by norm_num) (integrable_exp_flat (by norm_num))]
+    rw [integral_kernel flat_pos _ _ (integrable_exp_flat (by norm_num))]
     norm_num [Nat.factorial] at h ⊢
     norm_num [h]
   rw [integral_mul_eq_mul_integral_posterior (kernel_nonneg_ae flat_pos (by norm_num)) hint, h,
@@ -76,21 +76,20 @@ theorem evidence_in_steps : ∫ θ, kernel (1 / 2) 2 1 θ * kernel 1 1 1 θ ∂f
 theorem hasSum_predictive_flat :
     HasSum (fun y : ℕ => ((1 : ℝ≥0) : ℝ) ^ y / y ! * (caputoDeriv (2 + y) (priorMgf flat)
       (-1 - (1 : ℝ≥0)) / caputoDeriv 2 (priorMgf flat) (-1))) 1 :=
-  hasSum_predictive_poisson flat_pos flat_ne_zero one_half_pos zero_le_two
+  hasSum_predictive_poisson flat_pos flat_ne_zero one_half_pos
     (integrable_exp_flat (by norm_num))
-    (integrable_kernel_flat one_half_pos zero_le_two one_pos) 1
+    (integrable_kernel_flat one_half_pos (by norm_num) one_pos) 1
 
 /-- After one observation $e$ from a Pareto distribution with the scale 1, the predictive density of
 the next one has the integral 1 over $y > 1$. -/
 theorem integral_predictive_pareto :
     ∫ y in Ioi 1, 1 / y * (caputoDeriv (1 + 1) (priorMgf flat) (-1 - log (y / 1))
       / caputoDeriv 1 (priorMgf flat) (-1)) = 1 :=
-  integral_predictive_kernel flat_pos flat_ne_zero (c := 1 / exp 1) (by positivity) zero_le_one
+  integral_predictive_kernel flat_pos flat_ne_zero (c := 1 / exp 1) (by positivity)
     (integrable_exp_flat (by norm_num))
-    (integrable_kernel_flat (by positivity) zero_le_one one_pos) (by fun_prop) (by fun_prop)
+    (integrable_kernel_flat (by positivity) (by norm_num) one_pos) (by fun_prop) (by fun_prop)
     (by fun_prop)
     ((ae_restrict_mem measurableSet_Ioi).mono fun y (hy : 1 < y) => by positivity)
-    (.of_forall fun _ => zero_le_one)
     ((ae_restrict_mem measurableSet_Ioi).mono fun y (hy : 1 < y) =>
       log_nonneg (by simpa using hy.le))
     fun _ => integral_pareto_eq_one one_pos
@@ -102,7 +101,7 @@ theorem caputoDeriv_posterior_flat :
   have := isFiniteMeasure_posterior flat (kernel (1 / 2) 2 1)
   have h := caputoDeriv_flat_natCast 3 (b := 2) two_pos
   have h' := caputoDeriv_flat_natCast 2 (b := 1) one_pos
-  rw [caputoDeriv_priorMgf_posterior flat_pos one_half_pos zero_le_two zero_le_one
+  rw [caputoDeriv_priorMgf_posterior flat_pos one_half_pos 1
     (integrable_exp_flat (by norm_num)) (integrable_exp_flat (by norm_num))
     (integrable_exp_of_le (t₀ := 0) (ae_posterior flat_pos)
       (by simp only [zero_mul, exp_zero]; exact integrable_const 1) (by norm_num))]
@@ -114,7 +113,7 @@ theorem evidence_multiples :
     ∫ θ, ∏ i : Fin 2, kernel 1 1 1 ((![1 / 2, 3 / 2] : Fin 2 → ℝ) i * θ) ∂flat = 3 / 16 := by
   have h := caputoDeriv_flat_natCast 2 (b := 2) two_pos
   rw [integral_prod_kernel_mul flat_pos Finset.univ (fun _ => 1) (fun _ => 1) (fun _ => 1) _
-    (by simp [Fin.forall_fin_two]; norm_num) (by simp)
+    (by simp [Fin.forall_fin_two]; norm_num)
     (integrable_exp_flat (by norm_num [Fin.sum_univ_two]))]
   norm_num [Fin.sum_univ_two, Fin.prod_univ_two, Nat.factorial] at h ⊢
   norm_num [h]
@@ -127,7 +126,7 @@ theorem evidence_of_multiple :
         = posterior flat (kernel (1 / 2) 2 1) := by
   have h := caputoDeriv_flat_natCast 2 (b := 1) one_pos
   refine ⟨?_, posterior_smul (by simp) (by simp) _⟩
-  rw [integral_smul_measure, integral_kernel flat_pos _ (by norm_num)
+  rw [integral_smul_measure, integral_kernel flat_pos _ _
     (integrable_exp_flat (by norm_num))]
   norm_num [Nat.factorial] at h ⊢
   norm_num [h]
@@ -136,7 +135,7 @@ theorem evidence_of_multiple :
 is $\int_0^1 \theta e^\theta\, d\theta = 1$ at $t = 1$. The complete one is infinite there. -/
 theorem caputoDeriv_incompleteMgf_flat : caputoDeriv 1 (incompleteMgf flat 1) 1 = 1 := by
   rw [caputoDeriv_incompleteMgf flat_pos (by simp [flat, Measure.restrict_apply, Iic_inter_Ioi])
-    zero_le_one, flat, Measure.restrict_restrict measurableSet_Iic, Iic_inter_Ioi,
+    1, flat, Measure.restrict_restrict measurableSet_Iic, Iic_inter_Ioi,
     ← intervalIntegral.integral_of_le zero_le_one,
     intervalIntegral.integral_eq_sub_of_hasDerivAt (f := fun θ => (θ - 1) * exp θ)
       (fun θ _ => ?_) ((Continuous.intervalIntegrable (by fun_prop (disch := norm_num)) _ _))]
@@ -148,9 +147,7 @@ theorem caputoDeriv_incompleteMgf_flat : caputoDeriv 1 (incompleteMgf flat 1) 1 
 theorem posterior_exponential_Iic {u : ℝ} (hu : 0 ≤ u) :
     (posterior flat (kernel 1 0 1)).real (Iic u) = 1 - exp (-u) := by
   have h := caputoDeriv_flat_natCast 0 (b := 1) one_pos
-  have h' (f : ℝ → ℝ) (t : ℝ) : caputoDeriv 0 f t = f t := by
-    simpa using caputoDeriv_natCast 0 f t
-  rw [posterior_real_Iic flat_pos one_pos le_rfl (integrable_exp_flat (by norm_num)), h',
+  rw [posterior_real_Iic flat_pos one_pos (integrable_exp_flat (by norm_num)), caputoDeriv_zero,
     incompleteMgf, flat, Measure.restrict_restrict measurableSet_Iic, Iic_inter_Ioi,
     ← intervalIntegral.integral_of_le hu, ← flat]
   norm_num [Nat.factorial] at h ⊢
@@ -166,7 +163,7 @@ theorem posterior_median : (posterior flat (kernel 1 0 1)).real (Iic (log 2)) = 
 theorem existsUnique_median :
     ∃! u, (posterior flat (kernel 1 0 1)).real (Iic u) = 1 / 2 := by
   refine existsUnique_quantile flat_pos flat_ne_zero (fun x => ?_) (fun u v huv hu _ => ?_) one_pos
-    (integrable_kernel_flat one_pos le_rfl one_pos) one_half_pos one_half_lt_one
+    (integrable_kernel_flat one_pos (by norm_num) one_pos) one_half_pos one_half_lt_one
   · simp [flat]
   · have hu : 0 < u := by
       by_contra! h
@@ -178,8 +175,9 @@ theorem existsUnique_median :
 theorem posterior_interval :
     (posterior flat (kernel 1 0 1)).real (Ioc (log (4 / 3)) (log 4)) = 1 / 2
       ∧ (posterior flat (kernel 1 0 1)).real (Ioi (log 4)) = (1 - 1 / 2) / 2 := by
-  have := isProbabilityMeasure_posterior_of_integrable flat_pos flat_ne_zero one_pos
-    (integrable_kernel_flat (c := 1) (a := 0) (b := 1) one_pos le_rfl one_pos)
+  have : IsProbabilityMeasure (posterior flat (kernel 1 0 1)) :=
+    (isProbabilityMeasure_posterior_iff (kernel_nonneg_ae flat_pos zero_le_one)).2 (by
+      simp [integral_kernel_flat])
   refine real_Ioc_of_quantiles (by norm_num) ?_ ?_
   · rw [posterior_exponential_Iic (log_nonneg (by norm_num)), exp_neg, exp_log (by norm_num)]
     norm_num
@@ -194,7 +192,7 @@ theorem posterior_density_flat :
   have h := caputoDeriv_flat_natCast 2 (b := 1) one_pos
   rw [posterior_kernel_withDensity (f := (Ioi 0).indicator 1)
     (fun θ => indicator_nonneg (fun _ _ => zero_le_one) θ)
-    (measurable_one.indicator measurableSet_Ioi) ?_ flat_pos (by norm_num) (by norm_num)
+    (measurable_one.indicator measurableSet_Ioi) ?_ flat_pos (by norm_num)
     (integrable_exp_flat (by norm_num))]
   · norm_num [Nat.factorial] at h ⊢
     norm_num [h]
@@ -210,12 +208,11 @@ theorem posterior_variance_flat :
   have h4 := caputoDeriv_flat_natCast 4 (b := 1) one_pos
   have hint := integrable_exp_flat (t := -1) (by norm_num)
   have hmom : Integrable (fun θ => θ ^ 2) (posterior flat (kernel (1 / 2) 2 1)) := by
-    have h := integral_kernel_posterior flat_pos one_half_pos zero_le_two (a' := 2) (b' := 0)
-      (by norm_num) hint (by simpa using hint) 1
+    have h := integral_rpow_posterior flat_pos one_half_pos 2 2 hint
     refine .of_integral_ne_zero ?_
-    norm_num [kernel, Nat.factorial] at h h2 h4 ⊢
+    norm_num [Nat.factorial] at h h2 h4 ⊢
     norm_num [h, h2, h4]
-  rw [integral_sub_pow_posterior flat_pos one_half_pos zero_le_two hint 3 hmom]
+  rw [integral_sub_pow_posterior flat_pos one_half_pos hint 3 hmom]
   norm_num [Finset.sum_range_succ, Nat.factorial] at h2 h3 h4 ⊢
   norm_num [h2, h3, h4]
 
@@ -225,7 +222,7 @@ theorem evidence_pareto :
     ∫ θ, ∏ _i : Fin 2, paretoPDFReal 1 θ (exp 1) ∂flat = exp (-2) / 4 := by
   have h := caputoDeriv_flat_natCast 2 (b := 2) two_pos
   rw [integral_prod_of_eq_kernel flat_pos Finset.univ (fun _ => 1 / exp 1) (fun _ => 1) (fun _ => 1)
-    (fun i _ θ _ => ?_) (by simp) (integrable_exp_flat (by simp))]
+    (fun i _ θ _ => ?_) (integrable_exp_flat (by simp))]
   · norm_num [Nat.factorial] at h ⊢
     rw [h, exp_neg]
     ring

@@ -1,4 +1,5 @@
 import Jumufraktiv.LinearPosterior
+import Jumufraktiv.Priors.Gamma
 
 /-!
 # Examples with two latent parameters
@@ -13,43 +14,28 @@ namespace Jumufraktiv.Example
 open MeasureTheory ProbabilityTheory Set Real Finset
 open scoped NNReal Nat
 
-/-- The exponential prior of rate 1, with the density $e^{-\theta}$ on $\theta > 0$. -/
-noncomputable def expPrior : Measure ℝ :=
-  (volume.restrict (Ioi 0)).withDensity fun θ => ENNReal.ofReal (exp (-θ))
+/-- The exponential prior of rate 1, which is the gamma distribution with shape 1 and rate 1. -/
+noncomputable abbrev expPrior : Measure ℝ := gammaMeasure 1 1
 
-theorem expPrior_pos : ∀ᵐ θ ∂expPrior, 0 < θ :=
-  (withDensity_absolutelyContinuous _ _).ae_le (ae_restrict_mem measurableSet_Ioi)
+instance : IsProbabilityMeasure expPrior := isProbabilityMeasure_gammaMeasure one_pos one_pos
 
 theorem integral_expPrior (n : ℕ) {t : ℝ} (ht : t < 1) :
     ∫ θ, θ ^ (n : ℝ) * exp (t * θ) ∂expPrior = n ! / (1 - t) ^ (n + 1) := by
-  have h := integral_rpow_mul_exp_neg_mul_Ioi (a := n + 1) (r := 1 - t) (by positivity)
-    (sub_pos.2 ht)
-  rw [Gamma_nat_eq_factorial, add_sub_cancel_right] at h
-  rw [expPrior, integral_withDensity_eq_integral_toReal_smul (by fun_prop) (by simp)]
-  simp only [ENNReal.toReal_ofReal (exp_pos _).le, smul_eq_mul, mul_left_comm (exp _), ← exp_add]
-  convert h using 1
-  · refine integral_congr_ae (.of_forall fun θ => ?_)
-    ring_nf
-  · rw [one_div, ← Nat.cast_add_one, rpow_natCast, inv_pow]
-    ring
+  rw [integral_rpow_mul_exp_gammaMeasure one_pos one_pos (by positivity) ht, add_comm,
+    Gamma_nat_eq_factorial, Gamma_one, one_rpow, ← Nat.cast_add_one, rpow_natCast]
+  ring
 
 theorem integrable_expPrior (n : ℕ) {t : ℝ} (ht : t < 1) :
     Integrable (fun θ => θ ^ (n : ℝ) * exp (t * θ)) expPrior :=
-  .of_integral_ne_zero (by rw [integral_expPrior n ht]; have := sub_pos.2 ht; positivity)
+  integrable_rpow_mul_exp_gammaMeasure one_pos one_pos (by positivity) ht
 
 theorem integrable_exp_expPrior {t : ℝ} (ht : t < 1) :
-    Integrable (fun θ => exp (t * θ)) expPrior := by
-  simpa using integrable_expPrior 0 ht
+    Integrable (fun θ => exp (t * θ)) expPrior :=
+  integrable_exp_gammaMeasure one_pos one_pos ht
 
 theorem caputoDeriv_expPrior (n : ℕ) {t : ℝ} (ht : t < 1) :
     caputoDeriv n (priorMgf expPrior) t = n ! / (1 - t) ^ (n + 1) := by
-  rw [caputoDeriv_priorMgf expPrior_pos (integrable_exp_expPrior ht) (Nat.cast_nonneg n),
-    integral_expPrior n ht]
-
-instance : IsProbabilityMeasure expPrior := ⟨by
-  have h := integral_expPrior 0 one_pos
-  simp only [Nat.cast_zero, rpow_zero, zero_mul, exp_zero, mul_one, integral_const] at h
-  simpa [measureReal_def, ENNReal.toReal_eq_one_iff] using h⟩
+  rw [caputoDeriv_priorMgf gammaMeasure_pos (integrable_exp_expPrior ht), integral_expPrior n ht]
 
 /-- Two Poisson counts, 1 with the mean $\theta_0$ and 2 with the mean $1 + \theta_0 + \theta_1$.
 The power of the second is multiplied out, and the first has one term. -/
@@ -63,7 +49,6 @@ noncomputable def coupled : LinearModel (Fin 2) (Fin 2) where
   term := ![some 0, none]
 
 theorem valid_coupled : coupled.Valid where
-  order_nonneg i := by fin_cases i <;> simp [coupled]
   slope_nonneg i o := by
     match i, o with
     | 0, none | 0, some 0 | 0, some 1 | 1, none | 1, some 0 | 1, some 1 =>
@@ -117,15 +102,16 @@ theorem integrable_tilt_coupled (m n : ℕ) {s t : ℝ} (hs : s < 3) (ht : t < 2
     Integrable (fun θ : Fin 2 → ℝ => (∏ j, θ j ^ (![(m : ℝ), n] j) * exp (![s, t] j * θ j))
       * coupled.likelihood θ) (Measure.pi fun _ => expPrior) := by
   refine (LinearModel.integrable_tilt_iff valid_coupled (fun i => ?_) (fun i _ => ?_)
-    (fun _ => expPrior_pos) (fun _ => IsProbabilityMeasure.ne_zero _) (fun j => ?_)
+    (fun _ => gammaMeasure_pos) (fun _ => IsProbabilityMeasure.ne_zero _) (fun j => ?_)
     fun j => ?_).2 fun j => ?_
   · fin_cases i <;> simp [coupled]
   · exact ⟨some 0, by fin_cases i <;> simp [coupled, LinearModel.slope]⟩
   · fin_cases j
     · exact integrable_exp_expPrior (by simpa [rate_coupled] using by linarith)
     · exact integrable_exp_expPrior (by simpa [rate_coupled] using by linarith)
-  · refine add_nonneg ?_ (LinearModel.order_nonneg valid_coupled j)
-    fin_cases j <;> simp
+  · fin_cases j
+    · simpa [order_coupled] using by positivity
+    · simp [order_coupled]
   · fin_cases j
     · simpa [rate_coupled, order_coupled, reach_coupled] using
         integrable_expPrior (m + 1 + 2) (t := s - 2) (by linarith)
@@ -139,7 +125,7 @@ theorem integrable_coupled :
 /-- The evidence of the counts 1 and 2 is $\frac{31}{216}\, e^{-1}$. -/
 theorem evidence_coupled :
     ∫ θ, coupled.likelihood θ ∂Measure.pi (fun _ => expPrior) = 31 / 216 * exp (-1) := by
-  rw [LinearModel.integral_likelihood valid_coupled (fun _ => expPrior_pos)
+  rw [LinearModel.integral_likelihood valid_coupled (fun _ => gammaMeasure_pos)
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
     integrable_coupled, const_coupled, order_coupled, rate_coupled,
     expansion_coupled 1 0 (-2) (-1) (by ext j; fin_cases j <;> norm_num)
@@ -152,9 +138,9 @@ theorem mean_coupled :
     ∫ θ, ∏ j, θ j ^ (![1, 0] : Fin 2 → ℝ) j
         ∂posterior (Measure.pi fun _ => expPrior) coupled.likelihood = 82 / 93 := by
   rw [LinearModel.integral_rpow_posterior valid_coupled (by simp [Fin.forall_fin_two, coupled])
-    (fun _ => expPrior_pos)
+    (fun _ => gammaMeasure_pos)
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
-    (by norm_num [Fin.forall_fin_two, order_coupled]) integrable_coupled
+    integrable_coupled
     (by simpa using integrable_tilt_coupled 1 0 (s := 0) (t := 0) (by norm_num) (by norm_num)),
     order_coupled, rate_coupled,
     expansion_coupled 2 0 (-2) (-1) (by ext j; fin_cases j <;> norm_num)
@@ -169,7 +155,7 @@ theorem mgf_coupled :
     ∫ θ, exp (∑ j, (![1, 1] : Fin 2 → ℝ) j * θ j)
         ∂posterior (Measure.pi fun _ => expPrior) coupled.likelihood = 567 / 62 := by
   rw [LinearModel.integral_exp_posterior valid_coupled (by simp [Fin.forall_fin_two, coupled])
-    (fun _ => expPrior_pos)
+    (fun _ => gammaMeasure_pos)
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
     (fun j => integrable_exp_expPrior (by fin_cases j <;> norm_num [rate_coupled]))
     integrable_coupled (by
@@ -195,7 +181,8 @@ theorem evidence_offset :
     simp only [LinearModel.splits, LinearModel.poisson, Finset.mem_univ, ite_true, Pi.one_apply,
       Nat.cast_one, Nat.floor_one]
     decide +kernel
-  have h := LinearModel.integral_poisson (ι := Fin 1) (G := Fin 1) (fun _ => expPrior_pos) 1 1 1 1
+  have h := LinearModel.integral_poisson (ι := Fin 1) (G := Fin 1)
+    (μ := fun _ => expPrior) (fun _ => gammaMeasure_pos) 1 1 1 1
   simp only [Pi.one_apply] at h
   rw [h, LinearModel.expansion, hs, sum_image (by decide +kernel)]
   simp only [Nat.cast_zero, Nat.cast_one] at h0 h1
@@ -217,7 +204,6 @@ noncomputable def separate : LinearModel (Fin 3) (Fin 2) where
   term := ![some 0, none, none]
 
 theorem valid_separate : separate.Valid where
-  order_nonneg i := by fin_cases i <;> simp [separate]
   slope_nonneg i o := by
     match i, o with
     | 0, none | 0, some 0 | 0, some 1 | 1, none | 1, some 0 | 1, some 1 | 2, none | 2, some 0
@@ -284,12 +270,10 @@ theorem mean_separate :
     simp [separate, LinearModel.order, sum_filter, Fin.sum_univ_succ]
   have hrate : separate.rate 0 = 2 := by
     norm_num [separate, LinearModel.rate, Fin.sum_univ_succ]
-  rw [LinearModel.map_eval_posterior valid_separate (by simp [separate]) (fun _ => expPrior_pos)
+  rw [LinearModel.map_eval_posterior valid_separate (by simp [separate]) (fun _ => gammaMeasure_pos)
     (by rw [evidence_separate]; positivity) 0
     (fun i hi h => by fin_cases i <;> simp_all [separate]), horder, hrate,
-    integral_posterior
-      (expPrior_pos.mono fun x hx => by simp only [kernel, Pi.zero_apply]; positivity)
-      (by unfold kernel; fun_prop)]
+    integral_posterior_kernel gammaMeasure_pos zero_le_one]
   have h1 := integral_expPrior 1 (t := -2) (by norm_num)
   have h2 := integral_expPrior 2 (t := -2) (by norm_num)
   simp only [Nat.cast_one, Nat.cast_ofNat, rpow_one, rpow_two] at h1 h2

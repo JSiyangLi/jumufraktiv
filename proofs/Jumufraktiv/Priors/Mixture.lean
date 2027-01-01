@@ -60,48 +60,49 @@ theorem integral_mixture {f : ℝ → ℝ} (hf : ∀ k ∈ s, w k ≠ 0 → Inte
     · simp [h]
     · exact (hf k hk h).smul_measure_nnreal
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of a mixture is
+/-- The derivative of real order $a$ of the moment-generating function of a mixture is
 $D^a M(t) = \sum_k w_k\, D^a M_k(t)$. Every component with a positive weight has only positive
 values, and its integrals of $e^{t\theta}$ and of $\theta^a e^{t\theta}$ are finite. -/
 theorem caputoDeriv_mixture (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ ∂μ k, 0 < θ)
-    (hint : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => exp (t * θ)) (μ k)) (ha : 0 ≤ a)
+    (hint : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => exp (t * θ)) (μ k))
     (hmom : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => θ ^ a * exp (t * θ)) (μ k)) :
     caputoDeriv a (priorMgf (mixture s w μ)) t
       = ∑ k ∈ s, w k * caputoDeriv a (priorMgf (μ k)) t := by
-  rw [caputoDeriv_priorMgf (ae_mixture_iff.2 hpos) (integrable_mixture_iff.2 hint) ha,
+  rw [caputoDeriv_priorMgf (ae_mixture_iff.2 hpos) (integrable_mixture_iff.2 hint),
     integral_mixture hmom]
   refine Finset.sum_congr rfl fun k hk => ?_
   obtain h | h := eq_or_ne (w k) 0
   · simp [h]
-  · rw [caputoDeriv_priorMgf (hpos k hk h) (hint k hk h) ha]
+  · rw [caputoDeriv_priorMgf (hpos k hk h) (hint k hk h)]
 
-/-- The same formula at every $t < t_0$, where $t_0$ is a point at which the moment-generating
-function of every component with a positive weight is finite. No other condition is needed. -/
+/-- The same formula for $a \ge 0$ at every $t < t_0$, where $t_0$ is a point at which the
+moment-generating function of every component with a positive weight is finite. Every such component
+has only positive values. No other condition is needed. -/
 theorem caputoDeriv_mixture_of_lt (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ ∂μ k, 0 < θ)
     (hint : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => exp (t₀ * θ)) (μ k)) (ht : t < t₀)
     (ha : 0 ≤ a) : caputoDeriv a (priorMgf (mixture s w μ)) t
       = ∑ k ∈ s, w k * caputoDeriv a (priorMgf (μ k)) t :=
   caputoDeriv_mixture hpos
-    (fun k hk h => integrable_exp_of_le (hpos k hk h) (hint k hk h) ht.le) ha
+    (fun k hk h => integrable_exp_of_le (hpos k hk h) (hint k hk h) ht.le)
     fun k hk h => integrable_rpow_mul_exp (hpos k hk h) (hint k hk h) ht ha
 
-/-- The derivative of real order $a \ge 0$ of the moment-generating function of a gamma mixture with
-weights $w_k \ge 0$, shapes $\alpha_k > 0$ and rates $\beta_k > 0$ is, at every $t$ below the rates
-of all components with a positive weight, $D^a M(t) = \sum_k w_k\,
-\frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
+/-- The derivative of real order $a$ of the moment-generating function of a gamma mixture with
+weights $w_k \ge 0$, shapes $\alpha_k > 0$ and rates $\beta_k > 0$, where $a > -\alpha_k$ for every
+$k$, is, at every $t$ below the rates of all components with a positive weight,
+$D^a M(t) = \sum_k w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
 \frac{\beta_k^{\alpha_k}}{(\beta_k - t)^{\alpha_k + a}}$. -/
 theorem caputoDeriv_gammaMixture {α β : ι → ℝ} (hα : ∀ k ∈ s, 0 < α k) (hβ : ∀ k ∈ s, 0 < β k)
-    (ht : ∀ k ∈ s, w k ≠ 0 → t < β k) (ha : 0 ≤ a) :
+    (ht : ∀ k ∈ s, w k ≠ 0 → t < β k) (ha : ∀ k ∈ s, 0 < α k + a) :
     caputoDeriv a (priorMgf (mixture s w fun k => gammaMeasure (α k) (β k))) t
       = ∑ k ∈ s, w k * (Gamma (α k + a) / Gamma (α k)
         * (β k ^ α k / (β k - t) ^ (α k + a))) := by
   rw [caputoDeriv_mixture (fun _ _ _ => gammaMeasure_pos)
-    (fun k hk h => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (ht k hk h)) ha fun k hk h =>
-      integrable_rpow_mul_exp_gammaMeasure (hα k hk) (hβ k hk) (by linarith [hα k hk]) (ht k hk h)]
+    (fun k hk h => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (ht k hk h)) fun k hk h =>
+      integrable_rpow_mul_exp_gammaMeasure (hα k hk) (hβ k hk) (ha k hk) (ht k hk h)]
   refine Finset.sum_congr rfl fun k hk => ?_
   obtain h | h := eq_or_ne (w k) 0
   · simp [h]
-  · rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) ha (ht k hk h)]
+  · rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) (ha k hk) (ht k hk h)]
 
 theorem withDensity_mixture (f : ℝ → ℝ≥0∞) :
     (mixture s w μ).withDensity f = ∑ k ∈ s, w k • (μ k).withDensity f := by
@@ -150,11 +151,11 @@ theorem posterior_mixture (hL : ∀ k ∈ s, w k ≠ 0 → 0 ≤ᵐ[μ k] L)
     field_simp
 
 /-- The posterior of a mixture under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and a
-real $a \ge 0$. The new weights are $w_k\, D^a M_k(-b) / \sum_j w_j\, D^a M_j(-b)$, where $M_k$ is
+real $a$. The new weights are $w_k\, D^a M_k(-b) / \sum_j w_j\, D^a M_j(-b)$, where $M_k$ is
 the moment-generating function of the component $k$. Every component with a positive weight has only
 positive values, and its integrals of $e^{-b\theta}$ and of $\theta^a e^{-b\theta}$ are finite. -/
 theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ ∂μ k, 0 < θ)
-    (hint : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => exp (-b * θ)) (μ k)) (hc : 0 < c) (ha : 0 ≤ a)
+    (hint : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => exp (-b * θ)) (μ k)) (hc : 0 < c)
     (hmom : ∀ k ∈ s, w k ≠ 0 → Integrable (fun θ => θ ^ a * exp (-b * θ)) (μ k)) :
     posterior (mixture s w μ) (kernel c a b)
       = mixture s (fun k => (w k * caputoDeriv a (priorMgf (μ k)) (-b)
@@ -164,8 +165,8 @@ theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ �
       = c * (w k * caputoDeriv a (priorMgf (μ k)) (-b)) := by
     obtain h | h := eq_or_ne (w k) 0
     · simp [h]
-    · rw [integral_kernel (hpos k hk h) c ha (hint k hk h), mul_left_comm]
-  rw [posterior_mixture (fun k hk h => (hpos k hk h).mono fun θ hθ => kernel_nonneg hc a b hθ.le)
+    · rw [integral_kernel (hpos k hk h) c a (hint k hk h), mul_left_comm]
+  rw [posterior_mixture (fun k hk h => kernel_nonneg_ae (hpos k hk h) hc.le)
     fun k hk h => by
       unfold kernel
       simpa only [mul_assoc] using (hmom k hk h).const_mul c, mixture, mixture]
@@ -174,12 +175,13 @@ theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ �
 
 /-- The posterior of a gamma mixture is a gamma mixture. The prior has the weights $w_k \ge 0$, the
 shapes $\alpha_k > 0$ and the rates $\beta_k > 0$, and the likelihood is $c\, \theta^a e^{-b\theta}$
-with $c > 0$, a real $a \ge 0$ and $\beta_k + b > 0$ for every $k$. The components of the posterior
+with $c > 0$ and real $a$ and $b$, where $a > -\alpha_k$ and $b > -\beta_k$ for every $k$. The
+components of the posterior
 have the shapes $\alpha_k + a$ and the rates $\beta_k + b$. Their weights are
 $v_k / \sum_j v_j$ with $v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
 \frac{\beta_k^{\alpha_k}}{(\beta_k + b)^{\alpha_k + a}}$. -/
 theorem posterior_gammaMixture {α β : ι → ℝ} (hα : ∀ k ∈ s, 0 < α k) (hβ : ∀ k ∈ s, 0 < β k)
-    (hc : 0 < c) (ha : 0 ≤ a) (hb : ∀ k ∈ s, 0 < β k + b) {v : ι → ℝ}
+    (hc : 0 < c) (ha : ∀ k ∈ s, 0 < α k + a) (hb : ∀ k ∈ s, 0 < β k + b) {v : ι → ℝ}
     (hv : ∀ k, v k = w k * (Gamma (α k + a) / Gamma (α k)
       * (β k ^ α k / (β k + b) ^ (α k + a)))) :
     posterior (mixture s w fun k => gammaMeasure (α k) (β k)) (kernel c a b)
@@ -188,13 +190,13 @@ theorem posterior_gammaMixture {α β : ι → ℝ} (hα : ∀ k ∈ s, 0 < α k
   have hb' (k : ι) (hk : k ∈ s) : -b < β k := by linarith [hb k hk]
   have hD (k : ι) (hk : k ∈ s) :
       w k * caputoDeriv a (priorMgf (gammaMeasure (α k) (β k))) (-b) = v k := by
-    rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) ha (hb' k hk), sub_neg_eq_add, hv]
+    rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) (ha k hk) (hb' k hk), sub_neg_eq_add, hv]
   rw [posterior_mixture_kernel (fun _ _ _ => gammaMeasure_pos)
-    (fun k hk _ => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (hb' k hk)) hc ha
+    (fun k hk _ => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (hb' k hk)) hc
     fun k hk _ => integrable_rpow_mul_exp_gammaMeasure (hα k hk) (hβ k hk)
-      (by linarith [hα k hk]) (hb' k hk), mixture, mixture]
+      (ha k hk) (hb' k hk), mixture, mixture]
   refine Finset.sum_congr rfl fun k hk => ?_
   rw [Finset.sum_congr rfl hD, hD k hk,
-    posterior_gammaMeasure (hα k hk) (hβ k hk) hc (by linarith [hα k hk]) (hb k hk)]
+    posterior_gammaMeasure (hα k hk) (hβ k hk) hc (ha k hk) (hb k hk)]
 
 end Jumufraktiv
