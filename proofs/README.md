@@ -33,16 +33,18 @@ runs these commands when the folder changes.
 - **The prior is a measure on the real line** that gives no mass to zero or negative values.
   Its mass may be infinite, so improper priors are included. Working with measures covers
   densities, discrete priors and mixtures of both.
-- **The moment-generating function is finite at some point $t_0$.** The results below $t_0$ need
-  nothing else. At $t_0$ itself, the integral of $\theta^a e^{t_0\theta}$ must be finite too, where
-  $a$ is the order of the derivative.
-- **The orders are real numbers $a \ge 0$.** At a whole order the derivative is the ordinary one, and
-  the results are stated with Mathlib's `iteratedDeriv`. The files in `Jumufraktiv/Fractional/` hold
-  the results for every real order.
-- **The fractional derivative is the Liouville-Caputo derivative with lower limit $-\infty$**, which
-  the package uses. It differentiates first and integrates afterwards. The Riemann-Liouville
-  derivative integrates first and is a different operator. The project does not define it, and two
-  results give cases where its integral is infinite.
+- **The moment-generating function $M$ is finite at the points that a result uses**, such as $-b$.
+  The last point where $M$ is finite is included. A moment can be infinite there, and the derivative
+  of $M$ of the same order then does not exist. Lean gives both the value 0, so the formulas have 0
+  on both sides.
+- **The orders are real numbers**, and one definition, `caputoDeriv`, covers them. At a whole order
+  it is the ordinary derivative, taken from the left because $M$ can be infinite on the right. At
+  any other order $a > 0$ it is the Liouville-Caputo derivative with lower limit $-\infty$, which the
+  package uses. For $a < 0$ it is an integral of $M$ and gives negative moments. The package does not
+  use such orders.
+- **The Riemann-Liouville derivative is a different operator.** The Liouville-Caputo derivative
+  differentiates first and integrates afterwards. The Riemann-Liouville derivative integrates first.
+  The project does not define it, and two results give cases where its integral is infinite.
 - **The priors of different groups are independent**, and each observation depends on the
   parameter of one group. The prior of each group is σ-finite, which means that the real line is a
   countable union of sets of finite mass. Every prior with a density is σ-finite.
