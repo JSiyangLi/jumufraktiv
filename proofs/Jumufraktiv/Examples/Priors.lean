@@ -58,6 +58,21 @@ theorem uniform_mgf : caputoDeriv 0 (priorMgf (uniformPrior 0 2)) (-1) = (1 - ex
     upperGamma_one, upperGamma_one]
   norm_num
 
+/-- The series for the uniform prior between 0 and 2 at the order 0 and $t = 1$ has the sum
+$M(1) = (e^2 - 1) / 2$. -/
+theorem uniform_series :
+    HasSum (fun k : ℕ => 2 ^ k / ((k.factorial : ℝ) * (k + 1))) ((exp 2 - 1) / 2) := by
+  have h := hasSum_caputoDeriv_uniformPrior le_rfl (two_pos (α := ℝ)) le_rfl 1
+  rw [caputoDeriv_zero, priorMgf_uniformPrior le_rfl two_pos one_ne_zero] at h
+  convert! h using 1
+  · funext k
+    have hk : (0 : ℝ) + 1 + k = ((k + 1 : ℕ) : ℝ) := by push_cast; ring
+    rw [hk, rpow_natCast, rpow_natCast, zero_pow k.succ_ne_zero, pow_succ]
+    push_cast
+    field_simp
+    simp
+  · norm_num
+
 /-- The broken power-law prior with slopes 1 and 3, minimum 1 and break 2 has the second moment 7.
 It lies between the slopes, where the first part alone would have an infinite moment. -/
 theorem brokenPowerLaw_second_moment :
@@ -95,6 +110,19 @@ theorem gig_mgf : priorMgf (gigPrior (1 / 2) 1 4) (3 / 2) = 2 * exp 1 := by
   have h := mul_self_sqrt (zero_le_two (α := ℝ))
   field_simp
   linarith
+
+/-- The posterior of the same prior under the likelihood $\theta e^{-\theta}$ has the parameters
+$p = 3/2$, $\chi = 1$ and $\psi = 6$. -/
+theorem gig_posterior :
+    posterior (gigPrior (1 / 2) 1 4) (kernel 1 1 1) = gigPrior (3 / 2) 1 6 := by
+  rw [posterior_gigPrior one_pos (by norm_num) one_pos 1 (by norm_num)]
+  norm_num
+
+/-- The moment-generating function of the inverse Gaussian prior with mean 1 and shape 2 has the
+value $e^2$ at its last point $t = 1$. -/
+theorem inverseGaussian_edge : priorMgf (inverseGaussianPrior 1 2) 1 = exp 2 := by
+  rw [priorMgf_inverseGaussianPrior one_pos two_pos (by norm_num)]
+  norm_num
 
 /-- The inverse Gaussian prior with mean 1 and shape 2 has $M(3/4) = e$ and $M'(3/4) = 2e$. -/
 theorem inverseGaussian_order_one :
@@ -141,6 +169,14 @@ theorem halfNormal_mgf :
     priorMgf (truncatedNormalPrior 0 1 0) 1 = 2 * exp (1 / 2) * normalTail (-1) := by
   rw [priorMgf_truncatedNormalPrior one_pos, show ((0 : ℝ) - 0) / 1 = 0 by norm_num,
     normalTail_zero]
+  norm_num
+  ring
+
+/-- The mean of the same prior is $\sqrt{2/\pi}$. -/
+theorem halfNormal_mean : ∫ θ, θ ∂truncatedNormalPrior 0 1 0 = √(2 / π) := by
+  rw [integral_id_truncatedNormalPrior one_pos, show ((0 : ℝ) - 0) / 1 = 0 by norm_num,
+    normalTail_zero, show 2 / π = 2 ^ 2 / (2 * π) by field_simp, sqrt_div (by norm_num),
+    sqrt_sq zero_le_two]
   norm_num
   ring
 

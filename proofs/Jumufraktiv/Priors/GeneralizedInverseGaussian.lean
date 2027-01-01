@@ -1,3 +1,4 @@
+import Jumufraktiv.Posterior
 import Jumufraktiv.Priors.PowerLaw
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 
@@ -18,10 +19,10 @@ variable {ν z χ ψ s p t a : ℝ}
 
 /-- The modified Bessel function of the second kind for $z > 0$ and every real order $\nu$, defined
 by the integral $K_\nu(z) = \frac{1}{2} \int_0^\infty x^{\nu-1}\,
-\exp\!\big(-\frac{z}{2}\, (x + \frac{1}{x})\big)\, dx$. The substitution $x = e^y$ turns it into
-$\int_0^\infty e^{-z\cosh y} \cosh(\nu y)\, dy$, which is in the Digital Library of Mathematical
-Functions (DLMF, section 10.32). The proofs do not cover the link to other definitions of $K$, such
-as the function `kv` of SciPy. -/
+\exp\!\big(-\frac{z}{2}\, (x + \frac{1}{x})\big)\, dx$. With $x = e^y$ this is the integral
+$\int_0^\infty e^{-z\cosh y} \cosh(\nu y)\, dy$ in the Digital Library of Mathematical Functions
+(DLMF, section 10.32). The proofs do not cover this step or the link to other definitions of $K$,
+such as the function `kv` of SciPy. -/
 noncomputable def besselK (ν z : ℝ) : ℝ :=
   1 / 2 * ∫ x in Ioi 0, x ^ (ν - 1) * exp (-(z / 2 * (x + 1 / x)))
 
@@ -227,16 +228,20 @@ theorem gigPDF_mul (p χ ψ a t : ℝ) {θ : ℝ} (hθ : 0 < θ) :
     show -((χ / θ + (ψ - 2 * t) * θ) / 2) = -((χ / θ + ψ * θ) / 2) + t * θ by ring, exp_add]
   ring
 
-/-- The generalized inverse Gaussian prior is a probability distribution for every real $p$ and
-$\chi, \psi > 0$. -/
-theorem isProbabilityMeasure_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) (p : ℝ) :
-    IsProbabilityMeasure (gigPrior p χ ψ) := by
-  refine isProbabilityMeasure_densityMeasure measurableSet_Ioi (gigPDF_nonneg hχ hψ) ?_
+theorem integral_gigPDF (hχ : 0 < χ) (hψ : 0 < ψ) (p : ℝ) :
+    ∫ θ in Ioi 0, gigPDF p χ ψ θ = 1 := by
   have hK := (besselK_pos (sqrt_pos.2 (mul_pos hχ hψ)) p).ne'
   have hr := (rpow_pos_of_pos (div_pos hχ hψ) (p / 2)).ne'
   simp only [gigPDF, integral_const_mul, integral_gig hχ hψ]
   rw [← inv_div χ ψ, inv_rpow (by positivity)]
   field_simp
+
+/-- The generalized inverse Gaussian prior is a probability distribution for every real $p$ and
+$\chi, \psi > 0$. -/
+theorem isProbabilityMeasure_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) (p : ℝ) :
+    IsProbabilityMeasure (gigPrior p χ ψ) :=
+  isProbabilityMeasure_densityMeasure measurableSet_Ioi (gigPDF_nonneg hχ hψ)
+    (integral_gigPDF hχ hψ p)
 
 theorem integrable_gigPrior_iff (hχ : 0 < χ) (hψ : 0 < ψ) (p a t : ℝ) :
     Integrable (fun θ => θ ^ a * exp (t * θ)) (gigPrior p χ ψ) ↔
@@ -303,37 +308,89 @@ theorem caputoDeriv_gigPrior_edge (hχ : 0 < χ) (hψ : 0 < ψ) (ha : 0 ≤ a) (
   rw [caputoDeriv_gigPrior_eq hχ hψ hint ha, ← neg_add', ← h]
   simp [mul_div_cancel₀]
 
+/-- The moment-generating function of the generalized inverse Gaussian prior is finite exactly for
+$t < \psi/2$, and also at $t = \psi/2$ when $p < 0$. -/
+theorem integrable_exp_gigPrior_iff (hχ : 0 < χ) (hψ : 0 < ψ) :
+    Integrable (fun θ => exp (t * θ)) (gigPrior p χ ψ) ↔ t < ψ / 2 ∨ t = ψ / 2 ∧ p < 0 := by
+  obtain ht | rfl | ht := lt_trichotomy t (ψ / 2)
+  · simp [ht, integrable_exp_gigPrior hχ hψ p ht]
+  · simpa using integrable_gigPrior_edge_iff hχ hψ p 0
+  · simp only [ht.not_gt, ht.ne', false_and, or_false, iff_false]
+    intro h
+    have h1 := (integrable_gigPrior_iff hχ hψ p 0 t).1 (by simpa using h)
+    refine not_integrableOn_Ioi_rpow_mul_exp (sub_pos.2 ht) zero_le_one p
+      (((h1.mono_set (Ioi_subset_Ioi zero_le_one)).const_mul (exp (χ / 2))).mono'
+        (Measurable.aestronglyMeasurable (by fun_prop)) ?_)
+    filter_upwards [ae_restrict_mem measurableSet_Ioi] with θ (hθ : 1 < θ)
+    have hθ0 := one_pos.trans hθ
+    rw [norm_of_nonneg (by positivity), add_zero, mul_left_comm, ← exp_add]
+    have h2 : χ / θ ≤ χ := div_le_self hχ.le hθ.le
+    gcongr
+    linarith
+
+theorem posterior_densityMeasure_eq {S : Set ℝ} {f g L : ℝ → ℝ} {K : ℝ} (hS : MeasurableSet S)
+    (hf : Measurable f) (hL : Measurable L) (hf0 : ∀ θ ∈ S, 0 ≤ f θ) (hK : K ≠ 0)
+    (hfg : ∀ θ ∈ S, f θ * L θ = K * g θ) (hg : ∫ θ in S, g θ = 1) :
+    posterior (densityMeasure S f) L = densityMeasure S g := by
+  rw [posterior, integral_densityMeasure hS hf hf0, setIntegral_congr_fun hS hfg,
+    integral_const_mul, hg, mul_one, densityMeasure,
+    ← withDensity_mul _ hf.ennreal_ofReal (hL.div_const _).ennreal_ofReal]
+  refine withDensity_congr_ae ((ae_restrict_mem hS).mono fun θ hθ => ?_)
+  rw [Pi.mul_apply, ← ENNReal.ofReal_mul (hf0 θ hθ), ← mul_div_assoc, hfg θ hθ,
+    mul_div_cancel_left₀ _ hK]
+
+/-- The posterior of a generalized inverse Gaussian prior is a generalized inverse Gaussian
+distribution. Under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$, a real $a$ and
+$\psi + 2b > 0$, the parameters $(p, \chi, \psi)$ become $(p + a, \chi, \psi + 2b)$. -/
+theorem posterior_gigPrior (hχ : 0 < χ) (hψ : 0 < ψ) {b c : ℝ} (hc : 0 < c) (a : ℝ)
+    (hb : 0 < ψ + 2 * b) :
+    posterior (gigPrior p χ ψ) (kernel c a b) = gigPrior (p + a) χ (ψ + 2 * b) := by
+  have hK₁ := besselK_pos (sqrt_pos.2 (mul_pos hχ hψ)) p
+  have hK₂ := besselK_pos (sqrt_pos.2 (mul_pos hχ hb)) (p + a)
+  have hN₁ : 0 < (ψ / χ) ^ (p / 2) / (2 * besselK p (√(χ * ψ))) := by positivity
+  have hN₂ : 0 < ((ψ + 2 * b) / χ) ^ ((p + a) / 2)
+      / (2 * besselK (p + a) (√(χ * (ψ + 2 * b)))) := by positivity
+  refine posterior_densityMeasure_eq measurableSet_Ioi (by unfold gigPDF; fun_prop)
+    (by unfold kernel; fun_prop) (gigPDF_nonneg hχ hψ)
+    (mul_ne_zero hc.ne' (div_pos hN₁ hN₂).ne') (fun θ hθ => ?_) (integral_gigPDF hχ hb _)
+  rw [kernel, mul_assoc c, mul_left_comm, gigPDF_mul p χ ψ a (-b) hθ,
+    show ψ - 2 * -b = ψ + 2 * b by ring, gigPDF]
+  generalize (ψ / χ) ^ (p / 2) / (2 * besselK p (√(χ * ψ))) = A
+  generalize ((ψ + 2 * b) / χ) ^ ((p + a) / 2)
+    / (2 * besselK (p + a) (√(χ * (ψ + 2 * b)))) = B at hN₂ ⊢
+  field_simp
+
 /-! ### The inverse Gaussian prior -/
 
-variable {μ l : ℝ}
+variable {μ lam : ℝ}
 
 /-- The density of the inverse Gaussian prior with mean $\mu > 0$ and shape $\lambda > 0$ at
 $\theta > 0$, $\sqrt{\frac{\lambda}{2\pi\theta^3}}\,
 \exp\!\Big(-\frac{\lambda (\theta - \mu)^2}{2\mu^2\theta}\Big)$. -/
-noncomputable def inverseGaussianPDF (μ l θ : ℝ) : ℝ :=
-  √(l / (2 * π * θ ^ 3)) * exp (-(l * (θ - μ) ^ 2 / (2 * μ ^ 2 * θ)))
+noncomputable def inverseGaussianPDF (μ lam θ : ℝ) : ℝ :=
+  √(lam / (2 * π * θ ^ 3)) * exp (-(lam * (θ - μ) ^ 2 / (2 * μ ^ 2 * θ)))
 
 /-- The inverse Gaussian prior, the distribution on the positive numbers with the density above. -/
-noncomputable def inverseGaussianPrior (μ l : ℝ) : Measure ℝ :=
-  densityMeasure (Ioi 0) (inverseGaussianPDF μ l)
+noncomputable def inverseGaussianPrior (μ lam : ℝ) : Measure ℝ :=
+  densityMeasure (Ioi 0) (inverseGaussianPDF μ lam)
 
 theorem besselK_neg_one_half (hz : 0 < z) :
     besselK (-(1 / 2)) z = √(π / (2 * z)) * exp (-z) := by
   rw [besselK_neg, besselK_one_half hz]
 
-theorem sqrt_mul_div_sq (hμ : 0 < μ) (hl : 0 < l) : √(l * (l / μ ^ 2)) = l / μ := by
-  rw [show l * (l / μ ^ 2) = (l / μ) ^ 2 by ring, sqrt_sq (by positivity)]
+theorem sqrt_mul_div_sq (hμ : 0 < μ) (hl : 0 < lam) : √(lam * (lam / μ ^ 2)) = lam / μ := by
+  rw [show lam * (lam / μ ^ 2) = (lam / μ) ^ 2 by ring, sqrt_sq (by positivity)]
 
-theorem gig_constant_neg_one_half (hμ : 0 < μ) (hl : 0 < l) :
-    (l / μ ^ 2 / l) ^ (-(1 / 2) / 2 : ℝ) / (2 * besselK (-(1 / 2)) (√(l * (l / μ ^ 2))))
-      = √(l / (2 * π)) * exp (l / μ) := by
-  have e : (l / μ ^ 2 / l) ^ (-(1 / 2) / 2 : ℝ) = √μ := by
-    rw [show l / μ ^ 2 / l = (μ ^ 2)⁻¹ by field_simp, inv_rpow (by positivity),
+theorem gig_constant_neg_one_half (hμ : 0 < μ) (hl : 0 < lam) :
+    (lam / μ ^ 2 / lam) ^ (-(1 / 2) / 2 : ℝ) / (2 * besselK (-(1 / 2)) (√(lam * (lam / μ ^ 2))))
+      = √(lam / (2 * π)) * exp (lam / μ) := by
+  have e : (lam / μ ^ 2 / lam) ^ (-(1 / 2) / 2 : ℝ) = √μ := by
+    rw [show lam / μ ^ 2 / lam = (μ ^ 2)⁻¹ by field_simp, inv_rpow (by positivity),
       ← rpow_neg (by positivity), ← rpow_natCast, ← rpow_mul hμ.le, sqrt_eq_rpow]
     norm_num
-  have e2 : √μ = √(l / (2 * π)) * (2 * √(π / (2 * (l / μ)))) := by
+  have e2 : √μ = √(lam / (2 * π)) * (2 * √(π / (2 * (lam / μ)))) := by
     rw [mul_left_comm, ← sqrt_mul (by positivity),
-      show l / (2 * π) * (π / (2 * (l / μ))) = (1 / 2) ^ 2 * μ by field_simp,
+      show lam / (2 * π) * (π / (2 * (lam / μ))) = (1 / 2) ^ 2 * μ by field_simp,
       sqrt_mul (by positivity), sqrt_sq (by norm_num)]
     ring
   rw [sqrt_mul_div_sq hμ hl, besselK_neg_one_half (by positivity), e, exp_neg, e2]
@@ -341,74 +398,75 @@ theorem gig_constant_neg_one_half (hμ : 0 < μ) (hl : 0 < l) :
 
 /-- The inverse Gaussian prior with mean $\mu > 0$ and shape $\lambda > 0$ is the generalized
 inverse Gaussian prior with $p = -1/2$, $\chi = \lambda$ and $\psi = \lambda / \mu^2$. -/
-theorem inverseGaussianPrior_eq_gigPrior (hμ : 0 < μ) (hl : 0 < l) :
-    inverseGaussianPrior μ l = gigPrior (-(1 / 2)) l (l / μ ^ 2) := by
+theorem inverseGaussianPrior_eq_gigPrior (hμ : 0 < μ) (hl : 0 < lam) :
+    inverseGaussianPrior μ lam = gigPrior (-(1 / 2)) lam (lam / μ ^ 2) := by
   refine densityMeasure_congr measurableSet_Ioi fun θ (hθ : 0 < θ) => ?_
-  have e : √(l / (2 * π * θ ^ 3)) = √(l / (2 * π)) * θ ^ (-(1 / 2) - 1 : ℝ) := by
+  have e : √(lam / (2 * π * θ ^ 3)) = √(lam / (2 * π)) * θ ^ (-(1 / 2) - 1 : ℝ) := by
     rw [← div_div, sqrt_div (by positivity), div_eq_mul_inv, sqrt_eq_rpow (θ ^ 3), ← rpow_natCast,
       ← rpow_mul hθ.le, ← rpow_neg hθ.le]
     norm_num
   rw [gigPDF, gig_constant_neg_one_half hμ hl, inverseGaussianPDF, e,
-    show -(l * (θ - μ) ^ 2 / (2 * μ ^ 2 * θ)) = l / μ + -((l / θ + l / μ ^ 2 * θ) / 2) by
+    show -(lam * (θ - μ) ^ 2 / (2 * μ ^ 2 * θ)) = lam / μ + -((lam / θ + lam / μ ^ 2 * θ) / 2) by
       field_simp; ring, exp_add]
   ring
 
-theorem inverseGaussianPrior_pos : ∀ᵐ θ ∂inverseGaussianPrior μ l, 0 < θ :=
+theorem inverseGaussianPrior_pos : ∀ᵐ θ ∂inverseGaussianPrior μ lam, 0 < θ :=
   densityMeasure_pos measurableSet_Ioi Subset.rfl
 
 /-- The inverse Gaussian prior is a probability distribution for $\mu, \lambda > 0$. -/
-theorem isProbabilityMeasure_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) :
-    IsProbabilityMeasure (inverseGaussianPrior μ l) := by
+theorem isProbabilityMeasure_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) :
+    IsProbabilityMeasure (inverseGaussianPrior μ lam) := by
   rw [inverseGaussianPrior_eq_gigPrior hμ hl]
   exact isProbabilityMeasure_gigPrior hl (by positivity) _
 
-theorem one_sub_eq_of_lt (hμ : 0 < μ) (hl : 0 < l) (ht : t < l / (2 * μ ^ 2)) :
-    0 < √(1 - 2 * μ ^ 2 * t / l)
-      ∧ l / μ ^ 2 - 2 * t = l / μ ^ 2 * √(1 - 2 * μ ^ 2 * t / l) ^ 2 := by
-  have h : 0 < 1 - 2 * μ ^ 2 * t / l := by
+theorem one_sub_eq_of_lt (hμ : 0 < μ) (hl : 0 < lam) (ht : t < lam / (2 * μ ^ 2)) :
+    0 < √(1 - 2 * μ ^ 2 * t / lam)
+      ∧ lam / μ ^ 2 - 2 * t = lam / μ ^ 2 * √(1 - 2 * μ ^ 2 * t / lam) ^ 2 := by
+  have h : 0 < 1 - 2 * μ ^ 2 * t / lam := by
     rw [sub_pos, div_lt_one hl]
     rwa [lt_div_iff₀ (by positivity), mul_comm] at ht
   refine ⟨sqrt_pos.2 h, ?_⟩
   rw [sq_sqrt h.le]
   field_simp
 
-theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < l)
-    (ht : t < l / (2 * μ ^ 2)) (ha : 0 ≤ a) {r : ℝ} (hr : r = √(1 - 2 * μ ^ 2 * t / l)) :
-    caputoDeriv a (priorMgf (inverseGaussianPrior μ l)) t
-      = exp (l / μ * (1 - r)) * (μ / r) ^ a
-        * (besselK (a - 1 / 2) (l * r / μ) / besselK (1 / 2) (l * r / μ)) := by
+theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < lam)
+    (ht : t < lam / (2 * μ ^ 2)) (ha : 0 ≤ a) {r : ℝ} (hr : r = √(1 - 2 * μ ^ 2 * t / lam)) :
+    caputoDeriv a (priorMgf (inverseGaussianPrior μ lam)) t
+      = exp (lam / μ * (1 - r)) * (μ / r) ^ a
+        * (besselK (a - 1 / 2) (lam * r / μ) / besselK (1 / 2) (lam * r / μ)) := by
   obtain ⟨hr0, hs⟩ := one_sub_eq_of_lt hμ hl ht
   rw [← hr] at hr0 hs
-  have hz : 0 < l * r / μ := by positivity
+  have hz : 0 < lam * r / μ := by positivity
   have hK := besselK_pos hz (1 / 2)
-  have e1 : √(l * (l / μ ^ 2 * r ^ 2)) = l * r / μ := by
-    rw [show l * (l / μ ^ 2 * r ^ 2) = (l * r / μ) ^ 2 by ring, sqrt_sq hz.le]
-  have e2 : (l / μ ^ 2 / (l / μ ^ 2 * r ^ 2)) ^ ((-(1 / 2) + a) / 2) = √r / r ^ a := by
-    rw [show l / μ ^ 2 / (l / μ ^ 2 * r ^ 2) = (r ^ 2)⁻¹ by field_simp, inv_rpow (by positivity),
-      ← rpow_neg (by positivity), ← rpow_natCast, ← rpow_mul hr0.le, sqrt_eq_rpow, ← rpow_sub hr0]
+  have e1 : √(lam * (lam / μ ^ 2 * r ^ 2)) = lam * r / μ := by
+    rw [show lam * (lam / μ ^ 2 * r ^ 2) = (lam * r / μ) ^ 2 by ring, sqrt_sq hz.le]
+  have e2 : (lam / μ ^ 2 / (lam / μ ^ 2 * r ^ 2)) ^ ((-(1 / 2) + a) / 2) = √r / r ^ a := by
+    rw [show lam / μ ^ 2 / (lam / μ ^ 2 * r ^ 2) = (r ^ 2)⁻¹ by field_simp,
+      inv_rpow (by positivity), ← rpow_neg (by positivity), ← rpow_natCast, ← rpow_mul hr0.le, sqrt_eq_rpow,
+      ← rpow_sub hr0]
     congr 1
     push_cast
     ring
-  have e3 : (l / (l / μ ^ 2)) ^ (a / 2) = μ ^ a := by
-    rw [show l / (l / μ ^ 2) = μ ^ 2 by field_simp, ← rpow_natCast, ← rpow_mul hμ.le]
+  have e3 : (lam / (lam / μ ^ 2)) ^ (a / 2) = μ ^ a := by
+    rw [show lam / (lam / μ ^ 2) = μ ^ 2 by field_simp, ← rpow_natCast, ← rpow_mul hμ.le]
     congr 1
     push_cast
     ring
-  have e4 : √r * besselK (1 / 2) (l * r / μ)
-      = exp (l / μ * (1 - r)) * besselK (1 / 2) (l / μ) := by
+  have e4 : √r * besselK (1 / 2) (lam * r / μ)
+      = exp (lam / μ * (1 - r)) * besselK (1 / 2) (lam / μ) := by
     rw [besselK_one_half hz, besselK_one_half (by positivity), ← mul_assoc,
-      ← sqrt_mul hr0.le, show r * (π / (2 * (l * r / μ))) = π / (2 * (l / μ)) by field_simp,
+      ← sqrt_mul hr0.le, show r * (π / (2 * (lam * r / μ))) = π / (2 * (lam / μ)) by field_simp,
       mul_left_comm, ← exp_add]
     ring_nf
-  have hK2 := besselK_pos (by positivity : 0 < l / μ) (1 / 2)
-  have ht' : t < l / μ ^ 2 / 2 := by rwa [div_div, mul_comm (μ ^ 2)]
+  have hK2 := besselK_pos (by positivity : 0 < lam / μ) (1 / 2)
+  have ht' : t < lam / μ ^ 2 / 2 := by rwa [div_div, mul_comm (μ ^ 2)]
   rw [inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior hl (by positivity) ht' ha, hs,
     e1, e2, e3, sqrt_mul_div_sq hμ hl, besselK_neg, div_rpow hμ.le hr0.le, neg_add_eq_sub]
   have := (rpow_pos_of_pos hr0 a).ne'
-  generalize besselK (a - 1 / 2) (l * r / μ) = A
-  generalize besselK (1 / 2) (l * r / μ) = B at hK e4 ⊢
-  generalize besselK (1 / 2) (l / μ) = D at hK2 e4 ⊢
-  generalize exp (l / μ * (1 - r)) = E at e4 ⊢
+  generalize besselK (a - 1 / 2) (lam * r / μ) = A
+  generalize besselK (1 / 2) (lam * r / μ) = B at hK e4 ⊢
+  generalize besselK (1 / 2) (lam / μ) = D at hK2 e4 ⊢
+  generalize exp (lam / μ * (1 - r)) = E at e4 ⊢
   field_simp
   linear_combination A * e4
 
@@ -416,20 +474,20 @@ theorem caputoDeriv_inverseGaussianPrior_aux (hμ : 0 < μ) (hl : 0 < l)
 $\lambda > 0$ is
 $M(t) = \exp\!\Big(\frac{\lambda}{\mu} \big(1 - \sqrt{1 - 2\mu^2 t/\lambda}\big)\Big)$ at every
 $t \le \lambda / (2\mu^2)$. This includes the last point where $M$ is finite. -/
-theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) (ht : t ≤ l / (2 * μ ^ 2)) :
-    priorMgf (inverseGaussianPrior μ l) t
-      = exp (l / μ * (1 - √(1 - 2 * μ ^ 2 * t / l))) := by
+theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) (ht : t ≤ lam / (2 * μ ^ 2)) :
+    priorMgf (inverseGaussianPrior μ lam) t
+      = exp (lam / μ * (1 - √(1 - 2 * μ ^ 2 * t / lam))) := by
   rw [← caputoDeriv_zero (priorMgf _)]
   obtain ht | rfl := ht.lt_or_eq
-  · have hz : 0 < l * √(1 - 2 * μ ^ 2 * t / l) / μ := by
+  · have hz : 0 < lam * √(1 - 2 * μ ^ 2 * t / lam) / μ := by
       have := (one_sub_eq_of_lt hμ hl ht).1
       positivity
     rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht le_rfl rfl, rpow_zero, zero_sub, besselK_neg,
       div_self (besselK_pos hz _).ne', mul_one, mul_one]
-  · rw [show l / (2 * μ ^ 2) = l / μ ^ 2 / 2 by rw [div_div, mul_comm (μ ^ 2)],
+  · rw [show lam / (2 * μ ^ 2) = lam / μ ^ 2 / 2 by rw [div_div, mul_comm (μ ^ 2)],
       inverseGaussianPrior_eq_gigPrior hμ hl, caputoDeriv_gigPrior_edge hl (by positivity) le_rfl
       (by norm_num), gig_constant_neg_one_half hμ hl,
-      show 1 - 2 * μ ^ 2 * (l / μ ^ 2 / 2) / l = 0 by field_simp; ring, sqrt_zero, sub_zero,
+      show 1 - 2 * μ ^ 2 * (lam / μ ^ 2 / 2) / lam = 0 by field_simp; ring, sqrt_zero, sub_zero,
       sub_zero, mul_one, add_zero, neg_neg, Gamma_one_half_eq, rpow_neg (by positivity),
       ← sqrt_eq_rpow, mul_right_comm]
     convert one_mul _
@@ -440,21 +498,28 @@ theorem priorMgf_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) (ht : t ≤ l 
 prior with mean $\mu > 0$ and shape $\lambda > 0$, at every $t < \lambda / (2\mu^2)$. With
 $m = \mu / \sqrt{1 - 2\mu^2 t/\lambda}$ and $z = \lambda / m$ it is
 $D^a M(t) = M(t)\, m^a\, K_{a-1/2}(z) / K_{1/2}(z)$. -/
-theorem caputoDeriv_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < l) (ht : t < l / (2 * μ ^ 2))
-    (ha : 0 ≤ a) {m : ℝ} (hm : m = μ / √(1 - 2 * μ ^ 2 * t / l)) :
-    caputoDeriv a (priorMgf (inverseGaussianPrior μ l)) t
-      = priorMgf (inverseGaussianPrior μ l) t * m ^ a
-        * (besselK (a - 1 / 2) (l / m) / besselK (1 / 2) (l / m)) := by
+theorem caputoDeriv_inverseGaussianPrior (hμ : 0 < μ) (hl : 0 < lam) (ht : t < lam / (2 * μ ^ 2))
+    (ha : 0 ≤ a) {m : ℝ} (hm : m = μ / √(1 - 2 * μ ^ 2 * t / lam)) :
+    caputoDeriv a (priorMgf (inverseGaussianPrior μ lam)) t
+      = priorMgf (inverseGaussianPrior μ lam) t * m ^ a
+        * (besselK (a - 1 / 2) (lam / m) / besselK (1 / 2) (lam / m)) := by
   rw [caputoDeriv_inverseGaussianPrior_aux hμ hl ht ha rfl,
     priorMgf_inverseGaussianPrior hμ hl ht.le, hm, div_div_eq_mul_div]
 
 /-- The integral of $\theta^a e^{t\theta}$ over the inverse Gaussian prior at the last point
 $t = \lambda / (2\mu^2)$ is finite exactly when $a < 1/2$. -/
-theorem integrable_inverseGaussianPrior_edge_iff (hμ : 0 < μ) (hl : 0 < l) (a : ℝ) :
-    Integrable (fun θ => θ ^ a * exp (l / (2 * μ ^ 2) * θ)) (inverseGaussianPrior μ l)
+theorem integrable_inverseGaussianPrior_edge_iff (hμ : 0 < μ) (hl : 0 < lam) (a : ℝ) :
+    Integrable (fun θ => θ ^ a * exp (lam / (2 * μ ^ 2) * θ)) (inverseGaussianPrior μ lam)
       ↔ a < 1 / 2 := by
-  rw [show l / (2 * μ ^ 2) = l / μ ^ 2 / 2 by rw [div_div, mul_comm (μ ^ 2)],
+  rw [show lam / (2 * μ ^ 2) = lam / μ ^ 2 / 2 by rw [div_div, mul_comm (μ ^ 2)],
     inverseGaussianPrior_eq_gigPrior hμ hl, integrable_gigPrior_edge_iff hl (by positivity)]
   constructor <;> intro h <;> linarith
+
+/-- The moment-generating function of the inverse Gaussian prior is finite exactly for
+$t \le \lambda / (2\mu^2)$. -/
+theorem integrable_exp_inverseGaussianPrior_iff (hμ : 0 < μ) (hl : 0 < lam) :
+    Integrable (fun θ => exp (t * θ)) (inverseGaussianPrior μ lam) ↔ t ≤ lam / (2 * μ ^ 2) := by
+  rw [inverseGaussianPrior_eq_gigPrior hμ hl, integrable_exp_gigPrior_iff hl (by positivity),
+    and_iff_left (by norm_num), ← le_iff_lt_or_eq, div_div, mul_comm (μ ^ 2)]
 
 end Jumufraktiv

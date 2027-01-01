@@ -117,7 +117,7 @@ theorem withDensity_mixture (f : ℝ → ℝ≥0∞) :
 /-- The posterior of a mixture is the mixture of the posteriors of the components. With the
 evidence $Z_k = \int L\, d\mu_k$ of each component, the new weights are
 $w_k Z_k / \sum_j w_j Z_j$. The likelihood $L$ is nonnegative, and $Z_k$ is finite for every
-component with a positive weight. If every such $Z_k$ is 0, Lean gives both sides the value 0. -/
+component with a positive weight. If every such $Z_k$ is 0, both sides are the zero measure. -/
 theorem posterior_mixture (hL : ∀ k ∈ s, w k ≠ 0 → 0 ≤ᵐ[μ k] L)
     (hint : ∀ k ∈ s, w k ≠ 0 → Integrable L (μ k)) :
     posterior (mixture s w μ) L

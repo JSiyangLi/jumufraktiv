@@ -163,6 +163,40 @@ theorem powerLawMeasure_Ioi_univ (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hp : 0 ≤ p) 
   rw [IntegrableOn, integrable_const_mul_iff hC.ne'.isUnit]
   exact not_integrableOn_Ioi_rpow_of_neg_one_le (by linarith)
 
+theorem not_integrableOn_Ioi_rpow_mul_exp (ht : 0 < t) (hℓ : 0 ≤ ℓ) (p : ℝ) :
+    ¬ IntegrableOn (fun θ => θ ^ (p - 1) * exp (t * θ)) (Ioi ℓ) := by
+  intro h
+  obtain ⟨m, hm⟩ := exists_nat_gt (-p)
+  refine not_integrableOn_Ioi_rpow_of_neg_one_le (a := ℓ) (s := p + m - 1) (by linarith)
+    ((h.const_mul (m.factorial / t ^ m)).mono' (Measurable.aestronglyMeasurable (by fun_prop)) ?_)
+  filter_upwards [ae_restrict_mem measurableSet_Ioi] with θ (hθ : ℓ < θ)
+  have hθ0 := hℓ.trans_lt hθ
+  have h1 := pow_div_factorial_le_exp (t * θ) (by positivity) m
+  rw [norm_of_nonneg (by positivity), show p + m - 1 = p - 1 + m by ring, rpow_add_natCast hθ0.ne',
+    mul_left_comm]
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  refine le_of_eq_of_le ?_ (mul_le_mul_of_nonneg_left h1 (by positivity))
+  rw [mul_pow]
+  field_simp
+
+/-- Where the moment-generating function of a power-law prior without an upper limit is finite. Let
+the density be $C\, \theta^{p-1}$ on $\theta > \ell$ with $C > 0$, where either $\ell > 0$ and
+$p$ is any real number, or $\ell = 0$ and $p > 0$. Then $M(t)$ is finite for $t < 0$, and at $t = 0$
+exactly when $p < 0$. It is infinite for $t > 0$. -/
+theorem integrable_exp_powerLawMeasure_Ioi_iff (hC : 0 < C) (hℓ : 0 ≤ ℓ) (h : 0 < ℓ ∨ 0 < p) :
+    Integrable (fun θ => exp (t * θ)) (powerLawMeasure C p (Ioi ℓ)) ↔ t < 0 ∨ t = 0 ∧ p < 0 := by
+  have h0 := integrable_powerLawMeasure_iff (p := p) hC measurableSet_Ioi (Ioi_subset_Ioi hℓ) 0 t
+  simp only [rpow_zero, one_mul, add_zero] at h0
+  rw [h0]
+  obtain ht | rfl | ht := lt_trichotomy t 0
+  · simpa [ht] using integrableOn_Ioi_rpow_mul_exp (p := p) (neg_pos.2 ht) hℓ h
+  · simp only [zero_mul, exp_zero, mul_one, lt_self_iff_false, true_and, false_or]
+    refine ⟨fun h1 => ?_, fun hp => integrableOn_Ioi_rpow_of_lt (by linarith) (h.resolve_right
+      hp.not_gt)⟩
+    by_contra! hp
+    exact not_integrableOn_Ioi_rpow_of_neg_one_le (by linarith) h1
+  · simpa [ht.not_gt, ht.ne'] using not_integrableOn_Ioi_rpow_mul_exp ht hℓ p
+
 /-- The derivatives of a power-law prior without an upper limit. Let the density be
 $C\, \theta^{p-1}$ on $\theta > \ell$ with $C > 0$, where either $\ell > 0$ and $p$ is any real
 number, or $\ell = 0$ and $p > 0$. Then, for every $t < 0$ and every real $a \ge 0$,
@@ -256,6 +290,12 @@ theorem caputoDeriv_paretoPrior (hα : 0 < α) (hξ : 0 < ξ) (ht : t < 0) (ha :
   rw [paretoPrior, caputoDeriv_powerLawMeasure_Ioi (by positivity) hξ.le (.inl hξ) ht ha,
     show -(-α + a) = α - a by ring, show -α + a = a - α by ring, mul_assoc (α * ξ ^ α)]
 
+/-- The moment-generating function of the Pareto prior is finite exactly for $t \le 0$. -/
+theorem integrable_exp_paretoPrior_iff (hα : 0 < α) (hξ : 0 < ξ) :
+    Integrable (fun θ => exp (t * θ)) (paretoPrior α ξ) ↔ t ≤ 0 := by
+  rw [paretoPrior, integrable_exp_powerLawMeasure_Ioi_iff (by positivity) hξ.le (.inl hξ),
+    le_iff_lt_or_eq, and_iff_left (by linarith)]
+
 /-- The moment of real order $q$ of the Pareto prior is finite exactly when $q < \alpha$. -/
 theorem integrable_rpow_paretoPrior_iff (hα : 0 < α) (hξ : 0 < ξ) (q : ℝ) :
     Integrable (fun θ => θ ^ q) (paretoPrior α ξ) ↔ q < α := by
@@ -288,7 +328,7 @@ variable {k c : ℝ}
 /-- The heaviside prior with threshold $k \ge 0$. Its density is 1 for $\theta > k$. -/
 noncomputable def heavisidePrior (k : ℝ) : Measure ℝ := powerLawMeasure 1 1 (Ioi k)
 
-/-- The power prior with exponent $c > 0$. Its density is $\theta^{c-1}$ for $\theta > 0$. -/
+/-- The power prior with the parameter $c > 0$. Its density is $\theta^{c-1}$ for $\theta > 0$. -/
 noncomputable def powerPrior (c : ℝ) : Measure ℝ := powerLawMeasure 1 c (Ioi 0)
 
 /-- The truncated log-uniform prior with lower limit $\ell > 0$. Its density is $1/\theta$ for
@@ -322,8 +362,8 @@ theorem priorMgf_heavisidePrior (hk : 0 ≤ k) (ht : t < 0) :
     upperGamma_one, rpow_neg_one]
   ring_nf
 
-/-- The derivative of real order $a \ge 0$ of the Laplace transform of the power prior with exponent
-$c > 0$ is, at every $t < 0$, $D^a M(t) = \Gamma(a + c)\, (-t)^{-(a+c)}$. -/
+/-- The derivative of real order $a \ge 0$ of the Laplace transform of the power prior with the
+parameter $c > 0$ is, at every $t < 0$, $D^a M(t) = \Gamma(a + c)\, (-t)^{-(a+c)}$. -/
 theorem caputoDeriv_powerPrior (hc : 0 < c) (ht : t < 0) (ha : 0 ≤ a) :
     caputoDeriv a (priorMgf (powerPrior c)) t = Gamma (a + c) * (-t) ^ (-(a + c)) := by
   rw [powerPrior, caputoDeriv_powerLawMeasure_Ioi one_pos le_rfl (.inr hc) ht ha, mul_zero,
@@ -339,15 +379,15 @@ theorem caputoDeriv_logUniformPrior (hℓ : 0 < ℓ) (ht : t < 0) (ha : 0 ≤ a)
 
 /-! ### The uniform prior -/
 
-variable {b₀ b₁ q : ℝ}
+variable {b q : ℝ}
 
 /-- The uniform prior on the interval from $a$ to $b$ with $0 \le a < b$. Its density is
 $1 / (b - a)$ there. -/
 noncomputable def uniformPrior (a b : ℝ) : Measure ℝ := powerLawMeasure (1 / (b - a)) 1 (Ioc a b)
 
 /-- The uniform prior is a probability distribution for $0 \le a < b$. -/
-theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) :
-    IsProbabilityMeasure (uniformPrior b₀ b₁) := by
+theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ a) (h : a < b) :
+    IsProbabilityMeasure (uniformPrior a b) := by
   have := sub_pos.2 h
   refine isProbabilityMeasure_powerLawMeasure (by positivity) measurableSet_Ioc
     (Ioc_subset_Ioi_zero h0) ?_
@@ -357,10 +397,10 @@ theorem isProbabilityMeasure_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) :
 /-- The derivative of real order $q \ge 0$ of the moment-generating function of the uniform prior
 on the interval from $a$ to $b$ with $0 \le a < b$ is, at every $t < 0$ and with $s = -t$,
 $D^q M(t) = \frac{\Gamma(q + 1, sa) - \Gamma(q + 1, sb)}{(b - a)\, s^{q+1}}$. -/
-theorem caputoDeriv_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) (ht : t < 0) (hq : 0 ≤ q) :
-    caputoDeriv q (priorMgf (uniformPrior b₀ b₁)) t
-      = (upperGamma (q + 1) (-t * b₀) - upperGamma (q + 1) (-t * b₁))
-        / ((b₁ - b₀) * (-t) ^ (q + 1)) := by
+theorem caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (ht : t < 0) (hq : 0 ≤ q) :
+    caputoDeriv q (priorMgf (uniformPrior a b)) t
+      = (upperGamma (q + 1) (-t * a) - upperGamma (q + 1) (-t * b))
+        / ((b - a) * (-t) ^ (q + 1)) := by
   have := sub_pos.2 h
   rw [uniformPrior, caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le (.inr one_pos) ht hq,
     add_comm 1 q, rpow_neg (neg_pos.2 ht).le]
@@ -369,10 +409,10 @@ theorem caputoDeriv_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) (ht : t < 0
 /-- The derivative of real order $q \ge 0$ of the moment-generating function of the uniform prior
 at every real $t$, as the series $D^q M(t) = \frac{1}{b - a} \sum_{k=0}^\infty
 \frac{t^k}{k!}\, \frac{b^{q+1+k} - a^{q+1+k}}{q + 1 + k}$. -/
-theorem hasSum_caputoDeriv_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) (hq : 0 ≤ q) (t : ℝ) :
-    HasSum (fun k : ℕ => 1 / (b₁ - b₀) * (t ^ k / k.factorial
-        * ((b₁ ^ (q + 1 + k) - b₀ ^ (q + 1 + k)) / (q + 1 + k))))
-      (caputoDeriv q (priorMgf (uniformPrior b₀ b₁)) t) := by
+theorem hasSum_caputoDeriv_uniformPrior (h0 : 0 ≤ a) (h : a < b) (hq : 0 ≤ q) (t : ℝ) :
+    HasSum (fun k : ℕ => 1 / (b - a) * (t ^ k / k.factorial
+        * ((b ^ (q + 1 + k) - a ^ (q + 1 + k)) / (q + 1 + k))))
+      (caputoDeriv q (priorMgf (uniformPrior a b)) t) := by
   have := sub_pos.2 h
   rw [add_comm q 1]
   exact hasSum_caputoDeriv_powerLawMeasure_Ioc (by positivity) h0 h.le (.inr one_pos) hq
@@ -380,9 +420,9 @@ theorem hasSum_caputoDeriv_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) (hq 
 
 /-- The moment of real order $q \ge 0$ of the uniform prior is
 $D^q M(0) = E[\theta^q] = \frac{b^{q+1} - a^{q+1}}{(q + 1)(b - a)}$. -/
-theorem caputoDeriv_uniformPrior_zero (h0 : 0 ≤ b₀) (h : b₀ < b₁) (hq : 0 ≤ q) :
-    caputoDeriv q (priorMgf (uniformPrior b₀ b₁)) 0
-      = (b₁ ^ (q + 1) - b₀ ^ (q + 1)) / ((q + 1) * (b₁ - b₀)) := by
+theorem caputoDeriv_uniformPrior_zero (h0 : 0 ≤ a) (h : a < b) (hq : 0 ≤ q) :
+    caputoDeriv q (priorMgf (uniformPrior a b)) 0
+      = (b ^ (q + 1) - a ^ (q + 1)) / ((q + 1) * (b - a)) := by
   have hs := (hasSum_caputoDeriv_uniformPrior h0 h hq 0).tsum_eq
   rw [tsum_eq_single 0 fun k hk => by simp [hk]] at hs
   simp only [← hs, pow_zero, Nat.factorial_zero, Nat.cast_zero, add_zero, Nat.cast_one]
@@ -391,8 +431,8 @@ theorem caputoDeriv_uniformPrior_zero (h0 : 0 ≤ b₀) (h : b₀ < b₁) (hq : 
 
 /-- The moment-generating function of the uniform prior is $M(t) = \frac{e^{tb} - e^{ta}}{t(b - a)}$
 at every $t \ne 0$. -/
-theorem priorMgf_uniformPrior (h0 : 0 ≤ b₀) (h : b₀ < b₁) (ht : t ≠ 0) :
-    priorMgf (uniformPrior b₀ b₁) t = (exp (t * b₁) - exp (t * b₀)) / (t * (b₁ - b₀)) := by
+theorem priorMgf_uniformPrior (h0 : 0 ≤ a) (h : a < b) (ht : t ≠ 0) :
+    priorMgf (uniformPrior a b) t = (exp (t * b) - exp (t * a)) / (t * (b - a)) := by
   have := (sub_pos.2 h)
   rw [priorMgf, uniformPrior, powerLawMeasure, integral_densityMeasure measurableSet_Ioc
     (by fun_prop) (powerLaw_nonneg (by positivity) (Ioc_subset_Ioi_zero h0) 1)]
@@ -555,6 +595,20 @@ theorem integrable_rpow_brokenPowerLawPrior_iff (h1 : 0 < γ₁) (h2 : 0 < γ₂
   rw [brokenPowerLawPrior_eq_add hg hg', integrable_add_measure, e1, e2,
     and_iff_right (integrableOn_Ioc_rpow (.inl hg) g₂), integrableOn_Ioi_rpow_iff hg₂]
   constructor <;> intro h <;> linarith
+
+/-- The moment-generating function of the broken power-law prior is finite exactly for
+$t \le 0$. -/
+theorem integrable_exp_brokenPowerLawPrior_iff (h1 : 0 < γ₁) (h2 : 0 < γ₂) (hg : 0 < g₁)
+    (hg' : g₁ < g₂) :
+    Integrable (fun θ => exp (t * θ)) (brokenPowerLawPrior γ₁ γ₂ g₁ g₂) ↔ t ≤ 0 := by
+  have hg₂ := hg.trans hg'
+  have e1 := integrable_powerLawMeasure_iff (C := γ₁ * g₁ ^ γ₁) (p := -γ₁) (by positivity)
+    measurableSet_Ioc (Ioc_subset_Ioi_zero (u := g₂) hg.le) 0 t
+  simp only [rpow_zero, one_mul] at e1
+  rw [brokenPowerLawPrior_eq_add hg hg', integrable_add_measure, e1,
+    and_iff_right (integrableOn_Ioc_rpow_mul_exp (.inl hg) g₂ t),
+    integrable_exp_powerLawMeasure_Ioi_iff (by positivity) hg₂.le (.inl hg₂), le_iff_lt_or_eq,
+    and_iff_left (by linarith)]
 
 /-- The broken power-law prior is a probability distribution for slopes $\gamma_1, \gamma_2 > 0$, a
 minimum $g_1 > 0$ and a break $g_2 > g_1$. -/
