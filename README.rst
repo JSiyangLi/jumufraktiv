@@ -204,6 +204,7 @@ another package will serve you better.
    ``"weibull"``                      Weibull                               ``shape``, ``scale``
    ``"beta prime"``                   beta prime                            ``a``, ``b`` (shapes, with ``b`` the tail index), ``scale`` (1 by default)
    ``"generalized inverse gaussian"`` generalized inverse Gaussian          ``p`` (any real number), ``chi`` (coefficient of :math:`-1/(2\theta)`), ``psi`` (coefficient of :math:`-\theta/2`)
+   ``"truncated normal"``             normal, limited to ``theta > lower``  ``mu`` (any real number) and ``sigma`` of the normal, ``lower`` :math:`\ge 0` (0 if left out)
    ================================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
@@ -213,6 +214,11 @@ another package will serve you better.
    The ``"lognormal"`` and ``"weibull"`` priors have no closed form of the MGF.
    The package integrates their density for every result, and the methods that
    differentiate an MGF refuse them.
+
+   In ``"truncated normal"``, ``mu`` and ``sigma`` are the mean and the standard
+   deviation before the restriction. The methods that differentiate an MGF refuse
+   this prior, because the derivatives of its formula are sums that cancel. The
+   default method integrates the density.
 
    A missing, unknown or out-of-range parameter raises a ``ValueError``. The
    evidence under the improper ``"heaviside"`` prior is defined only up to the

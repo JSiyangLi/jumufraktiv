@@ -254,8 +254,8 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
-- Every registry prior declares one for every real order, except the lognormal and Weibull
-  priors, which declare none. That of the uniform prior gives `nan` for `t b > 500`.
+- Every registry prior declares one for every real order, except the lognormal, Weibull and
+  truncated normal priors, which declare none. That of the uniform prior gives `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -357,6 +357,10 @@ A specification must hold a numeric density. Every other form is optional:
 
 The lognormal and Weibull priors supply the density alone, numeric and symbolic.
 
+The truncated normal prior supplies the numeric CGF and no form to differentiate. SymPy
+writes that MGF with `erfc`, whose derivatives cancel, and `scipy` can then return a wrong
+number without an error.
+
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
 vouch for the normalisation, the support and the MGF. Those are checked on a prior built by
@@ -385,6 +389,7 @@ cannot work out. Without them some results are refused and some can be wrong.
 | weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
 | beta prime | `b` | 0 | (0, ∞) | |
 | generalized inverse gaussian | ∞ | `psi / 2` | (0, ∞) | |
+| truncated normal | ∞ | ∞ | (`lower`, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.

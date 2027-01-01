@@ -298,6 +298,8 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("weibull", {"scale": -1.3}, "scale"),
         ("generalized inverse gaussian", {"chi": 0.0}, "chi"),
         ("generalized inverse gaussian", {"psi": -2.6}, "psi"),
+        ("truncated normal", {"sigma": 0.0}, "sigma"),
+        ("truncated normal", {"lower": -1e-300}, "lower"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

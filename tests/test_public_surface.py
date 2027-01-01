@@ -583,6 +583,7 @@ def test_a_backend_prior_serves_a_whole_order_on_the_default_route():
         ("lognormal", {"mu": -1.2, "sigma": 0.7}, []),
         ("weibull", {"shape": 0.6, "scale": 1.7}, []),
         ("generalized inverse gaussian", {"p": -0.7, "chi": 1.2, "psi": 0.4}, []),
+        ("truncated normal", {"mu": -0.4, "sigma": 1.3, "lower": 0.6}, [0.6]),
     ],
 )
 def test_the_symbolic_density_has_the_support_of_the_numeric_one(name, params, edges):
