@@ -573,5 +573,6 @@ theorem isProbabilityMeasure_brokenPowerLawPrior (h1 : 0 < γ₁) (h2 : 0 < γ�
   have h4 := (rpow_pos_of_pos hg₂ γ₁).ne'
   refine ⟨(ENNReal.toReal_eq_one_iff _).1 (h.trans ?_)⟩
   field_simp
+  ring
 
 end Jumufraktiv
