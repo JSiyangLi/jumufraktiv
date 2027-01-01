@@ -26,7 +26,7 @@
 
   // -- The page of results -----------------------------------------------------
 
-  function addSearch(tools, results, kinds) {
+  function addSearch(tools, results, filters) {
     const cards = results.map((result) => ({
       result,
       node: document.getElementById(result.id),
@@ -49,14 +49,14 @@
       option("", "All topics"),
       ...sections.map((node) => option(node.id, title(node))),
     );
-    const present = Object.keys(kinds).filter((key) =>
-      results.some((result) => result.kind === key),
+    const present = Object.keys(filters).filter((key) =>
+      results.some((result) => result.tags.includes(key)),
     );
-    const kind = make(
+    const filter = make(
       "select",
       {},
-      option("", "All kinds"),
-      ...present.map((key) => option(key, kinds[key])),
+      option("", "All results"),
+      ...present.map((key) => option(key, filters[key])),
     );
     const count = make("span", { role: "status" });
     const clear = make("button", { type: "button" }, "Show all");
@@ -67,7 +67,7 @@
       for (const { result, node } of cards) {
         const match =
           (!section.value || result.section === section.value) &&
-          (!kind.value || result.kind === kind.value) &&
+          (!filter.value || result.tags.includes(filter.value)) &&
           wanted.every((word) => result.search.includes(word));
         node.hidden = !match;
         shown += match ? 1 : 0;
@@ -87,13 +87,15 @@
     function reset() {
       words.value = "";
       section.value = "";
-      kind.value = "";
+      filter.value = "";
       apply();
     }
 
     /** A link to a card that the filters hide shows all cards again. */
     function reveal() {
-      const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      const target = document.getElementById(
+        decodeURIComponent(location.hash.slice(1)),
+      );
       if (target && target.closest("[hidden]")) {
         reset();
         target.scrollIntoView();
@@ -102,7 +104,7 @@
 
     words.addEventListener("input", apply);
     section.addEventListener("change", apply);
-    kind.addEventListener("change", apply);
+    filter.addEventListener("change", apply);
     clear.addEventListener("click", () => {
       reset();
       words.focus();
@@ -121,7 +123,7 @@
         { class: "proof-controls", role: "search", "aria-label": "Results" },
         make("label", {}, "Search", words),
         make("label", {}, "Topic", section),
-        make("label", {}, "Kind", kind),
+        make("label", {}, "Show", filter),
       ),
       make("p", { class: "proof-count" }, count, clear),
     );
@@ -140,7 +142,9 @@
         document.getElementById(`map-${result.id}`).querySelector("a"),
       ]),
     );
-    const card = new Map(results.map(({ id }) => [id, chips.get(id).getAttribute("href")]));
+    const card = new Map(
+      results.map(({ id }) => [id, chips.get(id).getAttribute("href")]),
+    );
 
     const pick = make("select", {});
     for (const layer of document.querySelectorAll(".proof-layer")) {
@@ -256,7 +260,7 @@
   const tools = document.getElementById("proof-tools");
   const focus = document.getElementById("proof-focus");
   if (results && tools) {
-    addSearch(tools, results, read("proof-kinds"));
+    addSearch(tools, results, read("proof-filters"));
   } else if (results && focus) {
     addMap(focus, results);
   }

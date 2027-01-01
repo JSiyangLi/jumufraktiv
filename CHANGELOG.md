@@ -33,6 +33,9 @@ without a deprecation period.
 - **Lean proofs for fractional orders**: the Liouville--Caputo derivative of the MGF as an integral
   over the prior, and the results above for every real order of zero or more, including the gamma
   likelihood.
+- **Documentation pages on the Lean proofs**: what is proved and what is not, every result with its
+  conditions, code, tests and Lean statement, and a map of which result uses which. They are built from
+  the files in `proofs/`.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too

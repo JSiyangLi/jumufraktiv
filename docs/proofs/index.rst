@@ -1,10 +1,10 @@
 What is proved
 ==============
 
-The formulas behind jumufraktiv are proved in `Lean <https://lean-lang.org>`__, a language in which a
-computer checks each step of a proof. A proof covers every prior, every data set and every order that
-meets its conditions. It is about the formula in real numbers. The Python code computes with rounded
-numbers, and the :ref:`tests named with each result <proof-results>` compare the code with known values.
+The main formulas of jumufraktiv are proved in `Lean <https://lean-lang.org>`__, a language in which a
+computer checks each step of a proof. A proof covers every prior and every data set that meets its
+conditions. It is about the formula in exact real numbers. The Python code computes with rounded numbers,
+and the :ref:`tests named with each result <proof-results>` compare its output with known values.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -34,15 +34,15 @@ one, and each title leads to its results.
    $$ M(t) = \int e^{t\theta}\, \mu(d\theta) $$
    A distribution $\mu$ of a positive parameter $\theta$, through its MGF.
 
-   1 | Likelihood | Likelihoods
+   1 | Likelihood | Observations multiply to one likelihood
    $$ L(\theta) = c\, \theta^a e^{-b\theta} $$
    The data enter through $a$, $b$ and $c$.
 
-   2 | Derivative of the MGF | The derivative of the MGF
+   2 | Derivative of the MGF | Derivatives of the moment-generating function are integrals
    $$ D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
    The derivative of any real order $a \ge 0$ is an integral over the prior.
 
-   3 | Evidence | From the prior to the evidence
+   3 | Evidence | The evidence is a derivative
    $$ p(y) = c\; D^a M(-b) $$
    The derivative at $t = -b$ integrates the likelihood over the prior.
 
@@ -50,14 +50,15 @@ one, and each title leads to its results.
    $$ \mathbb{E}[\theta^q \mid y] = \frac{D^{a+q} M(-b)}{D^a M(-b)} $$
    Moments and predictions are ratios of two derivatives.
 
-   4 | Several parameters | Several parameters
+   4 | Several parameters | The evidence of independent groups
    $$ p(y) = \prod_j c_j\; D^{A_j} M_j(-B_j) $$
    Groups with independent priors have one factor each.
 
 How to read a result
 --------------------
 
-Take the evidence, the probability of the data averaged over the prior.
+This section reads one theorem. It is about the evidence, which is the probability of the data averaged
+over the prior.
 
 **In words.** Suppose that the likelihood has the form :math:`c\,\theta^a e^{-b\theta}`. Then its integral
 over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, taken at :math:`-b`.
@@ -66,12 +67,14 @@ over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, 
 
    \int c\,\theta^a e^{-b\theta}\, \mu(d\theta) = c\; D^a M(-b)
 
-**In Lean.** The theorem has a name, its conditions in brackets, and after the last colon the equation.
+**In Lean.** The statement starts with its name. The brackets hold the variables and the conditions, and
+the equation follows them.
 
 .. proof-statement:: integral_kernel
 
-   `(hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)`: The prior $\mu$ has only positive values. The sign ∀ᵐ means
-   "except on a set of probability 0". The prior may be improper, so its mass need not be 1 or finite.
+   `(hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)`: The prior $\mu$ has only positive values. The sign ∀ᵐ
+   allows exceptions in a set to which the prior gives no mass. No condition says that the mass of the
+   prior is 1 or finite, so the prior may be improper.
    `(c a : ℝ)`: The constant $c$ and the order $a$ are real numbers. The order need not be whole.
    `(hint : MeasureTheory.Integrable (fun θ => Real.exp (-b * θ)) μ)`: The MGF is finite at $-b$. Every
    probability distribution meets this condition when $b \ge 0$.
@@ -79,6 +82,8 @@ over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, 
    $c\,\theta^a e^{-b\theta}$.
    `c * Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)`: The right side. `caputoDeriv` is the
    derivative $D^a$, and `priorMgf μ` is $M$.
+
+If the evidence is infinite, Lean gives both sides the value 0. The package raises an error in that case.
 
 **In Python.** The counts 2 and 3 with exposures 1 and 2 have a Poisson likelihood with :math:`a = 5`,
 :math:`b = 3` and :math:`c = 1^2 \cdot 2^3 / (2!\,3!) = 2/3`. Under a gamma prior with shape 2 and rate 3,
@@ -114,7 +119,7 @@ formulas have no proof yet:
 Check the proofs yourself
 -------------------------
 
-**Is each proof complete?** Install `elan <https://github.com/leanprover/elan>`__, which manages versions of
+**Run Lean.** Install `elan <https://github.com/leanprover/elan>`__, which manages versions of
 Lean, and run these commands in a clone of the repository. The first one downloads Lean's library of
 mathematics, which takes several gigabytes.
 
@@ -128,8 +133,8 @@ mathematics, which takes several gigabytes.
 The last command fails if a proof has a gap or rests on an assumption beyond the three standard axioms of
 Lean. The repository runs the same commands on each change to the proofs.
 
-**Does each theorem say what the words say?** A reader has to judge this. Every result on the
-:doc:`results page <results>` shows its words above its Lean statement for that purpose, and
+**Compare the words with the theorem.** Lean checks the proof of a theorem. Whether the theorem says the
+same as the words is for a reader to judge. Every card on the :doc:`results page <results>` has both, and
 `STATEMENTS.md <https://github.com/JSiyangLi/jumufraktiv/blob/main/proofs/STATEMENTS.md>`__ has all of them in
 one file. Please `open an issue <https://github.com/JSiyangLi/jumufraktiv/issues>`__ where the two differ.
 

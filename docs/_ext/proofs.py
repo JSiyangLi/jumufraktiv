@@ -63,6 +63,14 @@ class ProofError(ValueError):
     """A file in ``proofs/`` that the pages cannot be built from."""
 
 
+# What the page of results can be filtered by, besides the sections.
+FILTERS = {
+    **KINDS,
+    "numbers": "With an example in numbers",
+    "limits": "With a stated limit",
+}
+
+
 # -- Reading the two files ----------------------------------------------------
 
 
@@ -199,7 +207,7 @@ class Place:
 
     path: str
     line: int | None = None
-    python: str | None = None  # the full name of a Python object or module
+    python: str = ""  # the full name of a Python object
 
     @property
     def url(self) -> str:
@@ -219,9 +227,7 @@ class PythonSources:
         for path in sorted(folder.rglob("*.py")):
             relative = path.relative_to(folder.parent).as_posix()
             module = relative.removesuffix(".py").replace("/", ".")
-            self.files[relative] = Place(
-                relative, python=module.removesuffix(".__init__")
-            )
+            self.files[relative] = Place(relative)
             self._read(ast.parse(path.read_text(encoding="utf-8")), relative, module)
 
     def _read(self, tree: ast.Module, path: str, module: str) -> None:
@@ -270,6 +276,18 @@ class PythonSources:
             found = [place for place in found if place.path in paths]
         return found[0] if len(found) == 1 else None
 
+    def knows(self, name: str, near: tuple[str, ...] = ()) -> bool:
+        """Whether the name is in the sources, also as a parameter or a setting."""
+        word = re.match(r"(\w+)=", name)
+        known = name in self.other or (word is not None and word[1] in self.other)
+        return known or self.find(name, near) is not None
+
+
+@functools.cache
+def read_python(folder: pathlib.Path) -> PythonSources:
+    """Return the names in a folder, which is read once in each run."""
+    return PythonSources(folder)
+
 
 def find_test(reference: str, tests: PythonSources) -> Place | None:
     """Return the place of a test, given as ``file.py::[Class::]test_name``."""
@@ -309,8 +327,8 @@ def find_lean(folder: pathlib.Path) -> dict[str, Place]:
 class Proofs:
     """The results, their Lean statements and the links between them."""
 
-    def __init__(self, root: pathlib.Path = ROOT):
-        self.map_file = root / "proofs" / "THEOREM_MAP.md"
+    def __init__(self, root: pathlib.Path = ROOT, map_file: pathlib.Path | None = None):
+        self.map_file = map_file or root / "proofs" / "THEOREM_MAP.md"
         self.statement_file = root / "proofs" / "STATEMENTS.md"
         sections = parse_map(self.map_file.read_text(encoding="utf-8"))
         self.sections = [s for s in sections if s.title != NOT_PROVED]
@@ -319,12 +337,20 @@ class Proofs:
             self.statement_file.read_text(encoding="utf-8")
         )
         self.lean = find_lean(root / "proofs")
-        self.package = PythonSources(root / "jumufraktiv")
-        self.tests = PythonSources(root / "tests")
+        self.package = read_python(root / "jumufraktiv")
+        self.tests = read_python(root / "tests")
         self.entries = [entry for section in self.sections for entry in section.entries]
         self._owner = {
             name: entry for entry in self.entries for name in entry.lean_names
         }
+        # A definition that no result names goes to the first result stated with it.
+        self.added: dict[str, list[str]] = {entry.slug: [] for entry in self.entries}
+        for entry in self.entries:
+            named = [self.statements.get(name) for name in entry.lean_names]
+            for name in dict.fromkeys(n for s in named if s for n in s.rests_on):
+                if name in self.statements and name not in self._owner:
+                    self._owner[name] = entry
+                    self.added[entry.slug].append(name)
 
     def statement(self, name: str) -> Statement:
         """Return the record of a Lean name."""
@@ -355,6 +381,15 @@ class Proofs:
             return "definition"
         return "used" if entry.is_used else "background"
 
+    def tags(self, entry: Entry) -> list[str]:
+        """Return the keys in ``FILTERS`` that hold for a result."""
+        tags = [self.kind(entry)]
+        if any(name.startswith("Example.") for name in entry.lean_names):
+            tags.append("numbers")
+        if "Limits" in entry.fields:
+            tags.append("limits")
+        return tags
+
     def rests_on(self, entry: Entry) -> list[Entry]:
         """Return the results that the proof of this one uses, in map order."""
         return self._below[entry.slug]
@@ -376,13 +411,14 @@ class Proofs:
         records = []
         for entry in self.entries:
             words = [entry.title, entry.section, entry.text, *entry.fields.values()]
+            words += self.added[entry.slug]
             search = re.sub(r"\$\$.*?\$\$|[`*$\\{}]", " ", " ".join(words), flags=re.S)
             records.append(
                 {
                     "id": entry.slug,
                     "title": entry.title,
                     "section": slugify(entry.section),
-                    "kind": self.kind(entry),
+                    "tags": self.tags(entry),
                     "rests": [other.slug for other in self.rests_on(entry)],
                     "search": " ".join(search.lower().split()),
                 }
@@ -404,7 +440,7 @@ class Proofs:
         found += [
             f"{name} has a docstring in Lean and is in no result"
             for name, statement in self.statements.items()
-            if not statement.is_example and name not in listed
+            if not statement.is_example and name not in self._owner
         ]
         if not self.limits:
             found.append(f"no list under {NOT_PROVED!r}")
@@ -429,14 +465,14 @@ class Proofs:
                 found.append(f"{name} is in no Lean file")
         used = entry.fields.get("Used by", "")
         names = codes(used)
-        linked = [name for name in names if self.package.find(name, tuple(names))]
+        known = [name for name in names if self.package.knows(name, tuple(names))]
         found += [
             f"{name} is not in the package, or in several files"
             for name in names
-            if name not in linked and name not in self.package.other
+            if name not in known
         ]
-        if used and entry.is_used and not linked:
-            found.append("the field 'Used by' names no function of the package")
+        if used and entry.is_used and not known:
+            found.append("the field 'Used by' names nothing of the package")
         tested = entry.fields.get("Tested by", "")
         found += [
             f"{name} is not a test"
@@ -510,9 +546,8 @@ def display_math(tex: str) -> nodes.math_block:
     """Return a displayed formula with the attributes that Sphinx reads."""
     tex = tex.strip()
     block = nodes.math_block(tex, tex)
-    block.update_all_atts(
-        {"nowrap": False, "no-wrap": False, "number": None, "label": None}
-    )
+    # Older versions of Sphinx read `nowrap`, and newer ones `no-wrap`.
+    block.attributes.update({"nowrap": False, "no-wrap": False, "number": None})
     return block
 
 
@@ -639,6 +674,10 @@ class ProofDirective(Directive):
             place = self.proofs.package.find(name, near)
             if place is None:
                 return [literal]
+            if place.line is None:
+                link = external("", place.url)
+                link += literal
+                return [link]
             source = external("source", place.url, "proof-source")
             return [self._api_link(literal, place), nodes.Text(" "), source]
 
@@ -646,7 +685,7 @@ class ProofDirective(Directive):
 
     def _api_link(self, literal: nodes.literal, place: Place) -> nodes.Element:
         """Link to the API pages. Sphinx drops the link if they lack the object."""
-        if self.env is None or place.python is None:
+        if self.env is None:
             return literal
         from sphinx import addnodes
 
@@ -661,7 +700,7 @@ class ProofDirective(Directive):
             "",
             literal,
             refdomain="py",
-            reftype="mod" if place.line is None else "obj",
+            reftype="obj",
             reftarget=target,
             refexplicit=True,
             refwarn=False,
@@ -686,10 +725,10 @@ class ProofExplorer(ProofDirective):
     def build(self) -> list[nodes.Node]:
         """Return one section of the page for each section of the map."""
         data = json.dumps(self.proofs.graph(), ensure_ascii=False).replace("</", "<\\/")
-        kinds = json.dumps(KINDS)
+        filters = json.dumps(FILTERS)
         head = (
             '<div id="proof-tools" hidden></div>'
-            f'<script type="application/json" id="proof-kinds">{kinds}</script>'
+            f'<script type="application/json" id="proof-filters">{filters}</script>'
             f'<script type="application/json" id="proof-data">{data}</script>'
         )
         sections = []
@@ -718,7 +757,7 @@ class ProofExplorer(ProofDirective):
         card += meta
         card += blocks(entry.text)
         card += self.facts(entry)
-        names = entry.lean_names
+        names = [*entry.lean_names, *self.proofs.added[entry.slug]]
         count = "statement" if len(names) == 1 else "statements"
         card += html(f"<details><summary>{len(names)} {count} in Lean</summary>")
         for name in names:
@@ -803,11 +842,11 @@ class ProofLimits(ProofDirective):
 class ProofChain(ProofDirective):
     r"""A diagram of boxes in rows, with arrows from each row to the next.
 
-    Blocks are separated by a blank line. The first line of a block has the number of
-    its row, its title and the section of ``THEOREM_MAP.md`` that it links to. Then come
-    a formula and a sentence::
+    Blocks are separated by a blank line. The first line of a block has the number
+    of its row, its title, and the heading of ``THEOREM_MAP.md`` that it links to. Then
+    come a formula and a sentence::
 
-        3 | Evidence | From the prior to the evidence
+        3 | Evidence | The evidence is a derivative
         $$ p(y) = c\, D^a M(-b) $$
         The integral of the likelihood over the prior.
     """
@@ -816,17 +855,15 @@ class ProofChain(ProofDirective):
 
     def build(self) -> list[nodes.Node]:
         """Return the rows, with the lines of the arrows between them."""
-        titles = {section.title: section for section in self.proofs.sections}
+        headings = [*self.proofs.sections, *self.proofs.entries]
+        slugs = {heading.title: heading.slug for heading in headings}
         rows: dict[str, list[nodes.Node]] = {}
         for block in re.split(r"\n\s*\n", "\n".join(self.content).strip()):
             head, _, body = block.partition("\n")
-            row, title, section = (part.strip() for part in head.split("|"))
-            if section not in titles:
-                raise ProofError(
-                    f"no section {section!r} in THEOREM_MAP.md: {list(titles)}"
-                )
-            slug = titles[section].slug
-            link = self.link(title, f"proof-{slug}", EXPLORER)
+            row, title, target = (part.strip() for part in head.split("|"))
+            if target not in slugs:
+                raise ProofError(f"no heading {target!r} in THEOREM_MAP.md")
+            link = self.link(title, f"proof-{slugs[target]}", EXPLORER)
             heading = nodes.paragraph("", "", link, classes=["proof-box-title"])
             rows.setdefault(row, []).append(
                 box(heading, *blocks(body), classes="proof-box")
