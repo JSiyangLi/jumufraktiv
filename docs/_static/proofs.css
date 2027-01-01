@@ -6,7 +6,7 @@
 .proof-card {
   margin: 1.5rem 0;
   padding: 1rem 1.25rem 0.5rem;
-  border: 1px solid var(--color-card-border);
+  border: 1px solid var(--color-background-border);
   border-radius: 0.5rem;
   background: var(--color-card-background);
   overflow-wrap: break-word;
@@ -36,8 +36,9 @@
   font-size: var(--font-size--small);
 }
 
-.proof-card .math,
-.proof-box .math {
+/* A formula that is wider than its card scrolls inside it. */
+.proof-card div.math,
+.proof-box div.math {
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -71,8 +72,14 @@ dl.proof-parts > dd > p {
   margin: 0;
 }
 
-dl.proof-facts code,
-.proof-name code {
+/* Names of tests and theorems are longer than a phone is wide. */
+.proof-facts .literal,
+.proof-facts .pre,
+.proof-name .literal,
+.proof-name .pre,
+.proof-parts .literal,
+.proof-parts .pre {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -97,25 +104,30 @@ a.proof-source {
   font-size: 0.85em;
 }
 
-.proof-card details {
+.proof-card > details {
   margin: 0.5rem -1.25rem -0.5rem;
-  border-top: 1px solid var(--color-card-border);
+  border-top: 1px solid var(--color-background-border);
 }
 
-.proof-card details > :not(summary) {
+.proof-card > details > :not(summary) {
   margin-right: 1.25rem;
   margin-left: 1.25rem;
 }
 
-.proof-card summary {
+.proof-card > details > summary {
   padding: 0.6rem 1.25rem;
   color: var(--color-foreground-secondary);
   cursor: pointer;
   font-size: 0.925em;
 }
 
-.proof-card summary:hover {
+.proof-facts summary:hover,
+.proof-card > details > summary:hover {
   color: var(--color-brand-content);
+}
+
+.proof-facts summary {
+  cursor: pointer;
 }
 
 .proof-name {
@@ -135,11 +147,6 @@ pre.proof-lean {
 
 dl.proof-parts > dt {
   font-weight: normal;
-}
-
-dl.proof-parts > dt code {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 dl.proof-parts > dd {
@@ -183,7 +190,7 @@ dl.proof-parts > dd {
 
 .proof-controls :focus-visible,
 .proof-pick :focus-visible,
-.proof-map a:focus-visible,
+.proof-map :focus-visible,
 .proof-count button:focus-visible {
   outline: 2px solid var(--color-brand-primary);
   outline-offset: 2px;
@@ -232,7 +239,7 @@ dl.proof-parts > dd {
 .proof-box {
   position: relative;
   padding: 0.75rem 1rem;
-  border: 1px solid var(--color-card-border);
+  border: 1px solid var(--color-background-border);
   border-top: 3px solid var(--color-brand-primary);
   border-radius: 0.35rem;
   background: var(--color-card-background);
@@ -244,8 +251,13 @@ dl.proof-parts > dd {
   font-size: 0.925em;
 }
 
-.proof-box > .math {
+.proof-box div.math {
   margin: 0.4rem 0;
+}
+
+/* MathJax sets a larger margin in a rule of its own. */
+.proof-box mjx-container {
+  margin: 0 !important;
 }
 
 .proof-box > .proof-box-title {
@@ -297,9 +309,9 @@ ul.proof-chips {
 ul.proof-chips a {
   display: block;
   padding: 0.35rem 0.7rem;
-  border: 1px solid var(--color-card-border);
+  border: 1px solid var(--color-background-border);
   border-radius: 0.35rem;
-  background: var(--color-card-background);
+  background: var(--color-background-secondary);
   color: var(--color-foreground-primary);
   font-size: 0.875em;
   line-height: 1.4;
@@ -346,7 +358,7 @@ ul.proof-chips .proof-apart {
 .proof-focus {
   margin: 0 0 2rem;
   padding: 1rem;
-  border: 1px solid var(--color-card-border);
+  border: 1px solid var(--color-background-border);
   border-radius: 0.5rem;
   background: var(--color-background-secondary);
 }
@@ -440,16 +452,27 @@ ul.proof-chips .proof-apart {
 }
 
 .proof-tree a,
+.proof-tree button,
 .proof-middle {
   display: block;
+  box-sizing: border-box;
+  width: 100%;
   padding: 0.45rem 0.7rem;
-  border: 1px solid var(--color-card-border);
+  border: 1px solid var(--color-background-border);
   border-radius: 0.35rem;
   background: var(--color-background-primary);
   color: var(--color-foreground-primary);
   font-size: 0.875em;
   line-height: 1.4;
   text-decoration: none;
+}
+
+.proof-tree button {
+  background: none;
+  color: var(--color-brand-content);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
 }
 
 .proof-middle {
@@ -500,17 +523,17 @@ ul.proof-chips .proof-apart {
     padding: 0.85rem 0.9rem 0.5rem;
   }
 
-  .proof-card details {
+  .proof-card > details {
     margin-right: -0.9rem;
     margin-left: -0.9rem;
   }
 
-  .proof-card details > :not(summary) {
+  .proof-card > details > :not(summary) {
     margin-right: 0.9rem;
     margin-left: 0.9rem;
   }
 
-  .proof-card summary {
+  .proof-card > details > summary {
     padding: 0.75rem 0.9rem;
   }
 

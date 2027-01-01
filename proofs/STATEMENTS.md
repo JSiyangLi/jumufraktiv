@@ -86,6 +86,8 @@ Jumufraktiv.caputoDeriv_exp {a t θ : ℝ} (ha : (0 : ℝ) ≤ a) (hθ : (0 : �
 
 Rests on: `Jumufraktiv.caputoDeriv`
 
+Proof uses: `Jumufraktiv.caputoDeriv_const`, `Jumufraktiv.caputoDeriv_natCast_of_contDiffAt`
+
 ## Jumufraktiv.Mgf
 
 ### `Jumufraktiv.priorMgf`
@@ -141,6 +143,8 @@ Jumufraktiv.caputoDeriv_natCast_priorMgf {μ : MeasureTheory.Measure ℝ} {t t�
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
+Proof uses: `Jumufraktiv.caputoDeriv_natCast_of_contDiffAt`
+
 ### `Jumufraktiv.differentiableWithinAt_iteratedDerivWithin_priorMgf_iff`
 <!-- Jumufraktiv.differentiableWithinAt_iteratedDerivWithin_priorMgf_iff | 13816844848854224256 | 1681758956247608331 -->
 
@@ -158,6 +162,8 @@ Jumufraktiv.differentiableWithinAt_iteratedDerivWithin_priorMgf_iff {μ : Measur
 ```
 
 Rests on: `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.integrable_rpow_mul_exp`, `Jumufraktiv.integrable_rpow_of_le`
 
 ### `Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff`
 <!-- Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff | 6084836526683698830 | 15322842151922873533 -->
@@ -180,7 +186,7 @@ Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff {μ : MeasureTheory.Measure 
 
 Rests on: `Jumufraktiv.priorMgf`
 
-Proof uses: `Jumufraktiv.integrable_pow_mul_exp`, `Jumufraktiv.iteratedDeriv_priorMgf`
+Proof uses: `Jumufraktiv.integrable_rpow_mul_exp`
 
 ### `Jumufraktiv.integral_iteratedDeriv_priorMgf`
 <!-- Jumufraktiv.integral_iteratedDeriv_priorMgf | 14481625640454778514 | 12142826646649070017 -->
@@ -202,8 +208,6 @@ Jumufraktiv.integral_iteratedDeriv_priorMgf {μ : MeasureTheory.Measure ℝ} {a 
 
 Rests on: `Jumufraktiv.priorMgf`
 
-Proof uses: `Jumufraktiv.iteratedDeriv_priorMgf`
-
 ### `Jumufraktiv.caputoDeriv_priorMgf`
 <!-- Jumufraktiv.caputoDeriv_priorMgf | 4810353821273043577 | 739353855499226146 -->
 
@@ -223,6 +227,8 @@ Jumufraktiv.caputoDeriv_priorMgf {μ : MeasureTheory.Measure ℝ} {t : ℝ} (hpo
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.integrableOn_iteratedDeriv_priorMgf_iff`, `Jumufraktiv.integrable_rpow_mul_exp`, `Jumufraktiv.integrable_rpow_of_le`, `Jumufraktiv.integral_iteratedDeriv_priorMgf`
 
 ### `Jumufraktiv.integrable_exp_of_nonpos`
 <!-- Jumufraktiv.integrable_exp_of_nonpos | 2529703355 | 5494173125273120822 -->
@@ -252,6 +258,8 @@ Jumufraktiv.caputoDeriv_priorMgf_pos_iff {μ : MeasureTheory.Measure ℝ} {t : �
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`
 
 ## Jumufraktiv.Evidence
 
@@ -295,6 +303,8 @@ Jumufraktiv.integral_kernel {μ : MeasureTheory.Measure ℝ} (hpos : ∀ᵐ (θ 
 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`
+
 ### `Jumufraktiv.integral_prod_kernel`
 <!-- Jumufraktiv.integral_prod_kernel | 2867649011599078361 | 3717588275957230095 -->
 
@@ -311,6 +321,8 @@ Jumufraktiv.integral_prod_kernel.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Ty
 ```
 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.prod_kernel`
 
 ### `Jumufraktiv.poisson_eq_kernel`
 <!-- Jumufraktiv.poisson_eq_kernel | 2393760020517205470 | 17693725047858082455 -->
@@ -343,6 +355,8 @@ Jumufraktiv.integral_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : T
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.poisson_eq_kernel`, `Jumufraktiv.prod_kernel`
 
 ### `Jumufraktiv.gammaPDFReal_eq_kernel`
 <!-- Jumufraktiv.gammaPDFReal_eq_kernel | 12297512009397749551 | 7124761602150500487 -->
@@ -378,6 +392,8 @@ Jumufraktiv.integral_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {�
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.gammaPDFReal_eq_kernel`, `Jumufraktiv.integral_kernel`, `Jumufraktiv.prod_kernel`
 
 ## Jumufraktiv.Posterior
 
@@ -450,6 +466,8 @@ Jumufraktiv.integrable_kernel {μ : MeasureTheory.Measure ℝ} {a b t₀ : ℝ} 
 
 Rests on: `Jumufraktiv.kernel`
 
+Proof uses: `Jumufraktiv.integrable_rpow_mul_exp`
+
 ### `Jumufraktiv.integral_kernel_pos_iff`
 <!-- Jumufraktiv.integral_kernel_pos_iff | 2135481006256931808 | 8504315592130486241 -->
 
@@ -501,6 +519,8 @@ Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff {μ : MeasureTheory.Measur
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
+Proof uses: `Jumufraktiv.integral_kernel_pos_iff`, `Jumufraktiv.isProbabilityMeasure_posterior`
+
 ### `Jumufraktiv.priorMgf_posterior`
 <!-- Jumufraktiv.priorMgf_posterior | 8618183236949375673 | 8268543783626486541 -->
 
@@ -521,7 +541,7 @@ Jumufraktiv.priorMgf_posterior {μ : MeasureTheory.Measure ℝ} {b c : ℝ} (hpo
 
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`
 
-Proof uses: `Jumufraktiv.integral_posterior`, `Jumufraktiv.integral_realKernel`
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.integral_posterior`
 
 ### `Jumufraktiv.integral_rpow_posterior`
 <!-- Jumufraktiv.integral_rpow_posterior | 17543659868796257201 | 9335761166748203452 -->
@@ -544,6 +564,8 @@ Jumufraktiv.integral_rpow_posterior {μ : MeasureTheory.Measure ℝ} {b c : ℝ}
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.integral_posterior`
+
 ### `Jumufraktiv.integrable_rpow_posterior_iff`
 <!-- Jumufraktiv.integrable_rpow_posterior_iff | 17163672200200688893 | 423658702525352183 -->
 
@@ -560,6 +582,8 @@ Jumufraktiv.integrable_rpow_posterior_iff {μ : MeasureTheory.Measure ℝ} {a b 
 ```
 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.posterior`
+
+Proof uses: `Jumufraktiv.integrable_posterior_iff`, `Jumufraktiv.integral_kernel_pos_iff`
 
 ### `Jumufraktiv.posterior_prod_poisson`
 <!-- Jumufraktiv.posterior_prod_poisson | 2750766879151754696 | 15046234889622516061 -->
@@ -578,7 +602,7 @@ Jumufraktiv.posterior_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : 
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
-Proof uses: `Jumufraktiv.integral_posterior`, `Jumufraktiv.integral_realKernel_boundary`
+Proof uses: `Jumufraktiv.poisson_eq_kernel`, `Jumufraktiv.prod_kernel`
 
 ### `Jumufraktiv.posterior_prod_gammaPDFReal`
 <!-- Jumufraktiv.posterior_prod_gammaPDFReal | 12728414883539624202 | 4895112921698058669 -->
@@ -597,6 +621,8 @@ Jumufraktiv.posterior_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
+
+Proof uses: `Jumufraktiv.gammaPDFReal_eq_kernel`, `Jumufraktiv.prod_kernel`
 
 ## Jumufraktiv.Groups
 
@@ -645,6 +671,8 @@ Jumufraktiv.integral_pi_prod_kernel.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [F
 ```
 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.integral_pi_prod_comp`, `Jumufraktiv.prod_kernel`
 
 ### `Jumufraktiv.group_factor_eq_one`
 <!-- Jumufraktiv.group_factor_eq_one | 3733948926522117411 | 10956994427786075983 -->
@@ -699,7 +727,7 @@ Jumufraktiv.integral_pi_poisson_regression.{u_1, u_2, u_3} {ι : Type u_1} {G : 
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
-Proof uses: `Jumufraktiv.gammaPDFReal_eq_realKernel`, `Jumufraktiv.prod_realKernel`
+Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.integral_pi_prod_comp`, `Jumufraktiv.poisson_eq_kernel`, `Jumufraktiv.prod_kernel`
 
 ## Jumufraktiv.Priors.Gamma
 
@@ -719,6 +747,8 @@ Jumufraktiv.caputoDeriv_gammaMeasure {α β t : ℝ} (hα : (0 : ℝ) < α) (hβ
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`
+
 ### `Jumufraktiv.priorMgf_gammaMeasure`
 <!-- Jumufraktiv.priorMgf_gammaMeasure | 495485314954738184 | 12262433173911896688 -->
 
@@ -732,7 +762,7 @@ Jumufraktiv.priorMgf_gammaMeasure {α β t : ℝ} (hα : (0 : ℝ) < α) (hβ : 
 
 Rests on: `Jumufraktiv.priorMgf`
 
-Proof uses: `Jumufraktiv.iteratedDeriv_gammaMeasure`
+Proof uses: `Jumufraktiv.caputoDeriv_gammaMeasure`
 
 ### `Jumufraktiv.integrableOn_priorMgf_gammaMeasure_iff`
 <!-- Jumufraktiv.integrableOn_priorMgf_gammaMeasure_iff | 13338117888886650456 | 7299627557758703651 -->
@@ -772,6 +802,8 @@ Jumufraktiv.integral_prod_poisson_gammaMeasure.{u_1} {α β : ℝ} {ι : Type u_
       (Real.Gamma (α + ∑ i ∈ s, ↑(y i)) / Real.Gamma α * (β ^ α / (β + ∑ i ∈ s, ↑(E i)) ^ (α + ∑ i ∈ s, ↑(y i))))
 ```
 
+Proof uses: `Jumufraktiv.caputoDeriv_gammaMeasure`, `Jumufraktiv.integral_prod_poisson`
+
 ### `Jumufraktiv.posterior_gammaMeasure`
 <!-- Jumufraktiv.posterior_gammaMeasure | 13683472785354362032 | 412291039366856041 -->
 
@@ -787,8 +819,6 @@ Jumufraktiv.posterior_gammaMeasure {α β : ℝ} (hα : (0 : ℝ) < α) (hβ : (
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
-
-Proof uses: `Jumufraktiv.posterior_gammaMeasure_realKernel`, `Jumufraktiv.realKernel_natCast`
 
 ### `Jumufraktiv.posterior_prod_poisson_gammaMeasure`
 <!-- Jumufraktiv.posterior_prod_poisson_gammaMeasure | 10376493676616323690 | 8965855241227234252 -->
@@ -904,6 +934,8 @@ Jumufraktiv.caputoDeriv_betaPrimeMeasure {a b s t : ℝ} (ha : (0 : ℝ) < a) (h
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`, `Jumufraktiv.tricomiU`
 
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`, `Jumufraktiv.integrable_exp_of_nonpos`, `Jumufraktiv.isProbabilityMeasure_betaPrimeMeasure`
+
 ### `Jumufraktiv.integral_rpow_betaPrimeMeasure`
 <!-- Jumufraktiv.integral_rpow_betaPrimeMeasure | 16992054203752441757 | 13799254912028535527 -->
 
@@ -920,6 +952,8 @@ Jumufraktiv.integral_rpow_betaPrimeMeasure {a b s : ℝ} (ha : (0 : ℝ) < a) (h
 
 Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
 
+Proof uses: `Jumufraktiv.isProbabilityMeasure_betaPrimeMeasure`
+
 ### `Jumufraktiv.integrable_rpow_betaPrimeMeasure_iff`
 <!-- Jumufraktiv.integrable_rpow_betaPrimeMeasure_iff | 16955413199855484457 | 7041886583600170449 -->
 
@@ -933,6 +967,8 @@ Jumufraktiv.integrable_rpow_betaPrimeMeasure_iff {a b s : ℝ} (ha : (0 : ℝ) <
 ```
 
 Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
+
+Proof uses: `Jumufraktiv.integral_rpow_betaPrimeMeasure`
 
 ### `Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero`
 <!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero | 13347070104431753629 | 10909596267967895399 -->
@@ -949,6 +985,8 @@ Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero {a b s : ℝ} (ha : (0 : ℝ) < a)
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
+
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`, `Jumufraktiv.integral_rpow_betaPrimeMeasure`, `Jumufraktiv.isProbabilityMeasure_betaPrimeMeasure`
 
 ## Jumufraktiv.Examples.Core
 
@@ -976,7 +1014,7 @@ Jumufraktiv.Example.caputoDeriv_flat {a b : ℝ} (ha : (0 : ℝ) < a + (1 : ℝ)
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.Example.flat`
 
-Proof uses: `Jumufraktiv.iteratedDeriv_priorMgf`
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`
 
 ### `Jumufraktiv.Example.evidence_flat`
 <!-- Jumufraktiv.Example.evidence_flat | 8609441761841570541 | 5176109834708368304 -->
@@ -993,6 +1031,8 @@ Jumufraktiv.Example.evidence_flat :
 ```
 
 Rests on: `Jumufraktiv.Example.flat`
+
+Proof uses: `Jumufraktiv.Example.caputoDeriv_flat`, `Jumufraktiv.integral_prod_poisson`
 
 ### `Jumufraktiv.Example.posterior_mgf_flat`
 <!-- Jumufraktiv.Example.posterior_mgf_flat | 14079709695900991021 | 14349082535638844903 -->
@@ -1013,7 +1053,7 @@ Jumufraktiv.Example.posterior_mgf_flat :
 
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.Example.flat`
 
-Proof uses: `Jumufraktiv.Example.iteratedDeriv_flat`, `Jumufraktiv.posterior_prod_poisson`, `Jumufraktiv.priorMgf_posterior`
+Proof uses: `Jumufraktiv.Example.caputoDeriv_flat`, `Jumufraktiv.posterior_prod_poisson`, `Jumufraktiv.priorMgf_posterior`
 
 ### `Jumufraktiv.Example.posterior_gamma`
 <!-- Jumufraktiv.Example.posterior_gamma | 2845988537746854233 | 16850671853297039237 -->
@@ -1031,6 +1071,8 @@ Jumufraktiv.Example.posterior_gamma :
 ```
 
 Rests on: `Jumufraktiv.posterior`
+
+Proof uses: `Jumufraktiv.posterior_prod_poisson_gammaMeasure`
 
 ### `Jumufraktiv.Example.evidence_gammaLikelihood`
 <!-- Jumufraktiv.Example.evidence_gammaLikelihood | 2148723265 | 12097432154283858177 -->
@@ -1067,6 +1109,8 @@ Jumufraktiv.Example.posterior_half_moment :
 
 Rests on: `Jumufraktiv.posterior`
 
+Proof uses: `Jumufraktiv.caputoDeriv_gammaMeasure`, `Jumufraktiv.integral_rpow_posterior`, `Jumufraktiv.posterior_prod_gammaPDFReal`
+
 ### `Jumufraktiv.Example.evidence_groups`
 <!-- Jumufraktiv.Example.evidence_groups | 15266787318851037590 | 3363047498286928499 -->
 
@@ -1087,6 +1131,8 @@ Jumufraktiv.Example.evidence_groups :
 ```
 
 Rests on: `Jumufraktiv.Example.flat`, `Jumufraktiv.kernel`
+
+Proof uses: `Jumufraktiv.Example.caputoDeriv_flat`, `Jumufraktiv.caputoDeriv_gammaMeasure`, `Jumufraktiv.integral_pi_prod_kernel`
 
 ### `Jumufraktiv.Example.evidence_regression`
 <!-- Jumufraktiv.Example.evidence_regression | 1465254182 | 6428051440600408087 -->
@@ -1111,6 +1157,8 @@ Jumufraktiv.Example.evidence_regression :
           ProbabilityTheory.gammaMeasure (1 / 2 : ℝ) (1 : ℝ)] =
     (1 / 144 : ℝ)
 ```
+
+Proof uses: `Jumufraktiv.caputoDeriv_gammaMeasure`, `Jumufraktiv.integrable_exp_of_nonpos`, `Jumufraktiv.integral_pi_poisson_regression`
 
 ### `Jumufraktiv.Example.heavyTail`
 <!-- Jumufraktiv.Example.heavyTail | 14784734418081606515 | 18380065439969785769 -->
@@ -1139,6 +1187,8 @@ Jumufraktiv.Example.differentiableWithinAt_heavyTail_iff (n : ℕ) :
 
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.Example.heavyTail`
 
+Proof uses: `Jumufraktiv.differentiableWithinAt_iteratedDerivWithin_priorMgf_iff`
+
 ### `Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff`
 <!-- Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff | 10542964474106940450 | 1262325768886648986 -->
 
@@ -1153,6 +1203,8 @@ Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff (a : ℝ) :
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
+
+Proof uses: `Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff`
 
 ### `Jumufraktiv.Example.posterior_moment_heavyTail`
 <!-- Jumufraktiv.Example.posterior_moment_heavyTail | 17580400423222292634 | 9451442457005502396 -->
@@ -1171,6 +1223,8 @@ Jumufraktiv.Example.posterior_moment_heavyTail :
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
 
+Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`, `Jumufraktiv.integral_rpow_posterior`
+
 ### `Jumufraktiv.Example.integrable_posterior_heavyTail_iff`
 <!-- Jumufraktiv.Example.integrable_posterior_heavyTail_iff | 14027565697033105584 | 5509515632437939639 -->
 
@@ -1184,6 +1238,8 @@ Jumufraktiv.Example.integrable_posterior_heavyTail_iff (q : ℝ) :
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
+
+Proof uses: `Jumufraktiv.integrable_rpow_posterior_iff`
 
 ### `Jumufraktiv.Example.caputoDeriv_betaPrime`
 <!-- Jumufraktiv.Example.caputoDeriv_betaPrime | 8969129456592103980 | 15203311146597705773 -->
@@ -1200,6 +1256,8 @@ Jumufraktiv.Example.caputoDeriv_betaPrime :
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`, `Jumufraktiv.tricomiU`
 
+Proof uses: `Jumufraktiv.caputoDeriv_betaPrimeMeasure`
+
 ### `Jumufraktiv.Example.caputoDeriv_betaPrime_zero`
 <!-- Jumufraktiv.Example.caputoDeriv_betaPrime_zero | 9662542635462539780 | 18345453286712853944 -->
 
@@ -1213,3 +1271,5 @@ Jumufraktiv.Example.caputoDeriv_betaPrime_zero :
 ```
 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.betaPrimePDF`
+
+Proof uses: `Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero`

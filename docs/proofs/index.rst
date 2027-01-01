@@ -30,19 +30,19 @@ one, and each title leads to its results.
 
 .. proof-chain::
 
-   1 | Prior | Priors with a closed form
+   1 | Prior | Priors
    $$ M(t) = \int e^{t\theta}\, \mu(d\theta) $$
    A distribution $\mu$ of a positive parameter $\theta$, through its MGF.
 
-   1 | Likelihood | Likelihoods and evidence
+   1 | Likelihood | Likelihoods
    $$ L(\theta) = c\, \theta^a e^{-b\theta} $$
    The data enter through $a$, $b$ and $c$.
 
-   2 | Derivative of the MGF | The derivative of the moment-generating function
+   2 | Derivative of the MGF | The derivative of the MGF
    $$ D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
    The derivative of any real order $a \ge 0$ is an integral over the prior.
 
-   3 | Evidence | Likelihoods and evidence
+   3 | Evidence | From the prior to the evidence
    $$ p(y) = c\; D^a M(-b) $$
    The derivative at $t = -b$ integrates the likelihood over the prior.
 
@@ -72,7 +72,7 @@ over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, 
 
    `(hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)`: The prior $\mu$ has only positive values. The sign ∀ᵐ means
    "except on a set of probability 0". The prior may be improper, so its mass need not be 1 or finite.
-   `(ha : (0 : ℝ) ≤ a)`: The order $a$ is a real number of zero or more. It need not be whole.
+   `(c a : ℝ)`: The constant $c$ and the order $a$ are real numbers. The order need not be whole.
    `(hint : MeasureTheory.Integrable (fun θ => Real.exp (-b * θ)) μ)`: The MGF is finite at $-b$. Every
    probability distribution meets this condition when $b \ge 0$.
    `∫ (θ : ℝ), Jumufraktiv.kernel c a b θ ∂μ`: The left side of the formula. `kernel` is the likelihood

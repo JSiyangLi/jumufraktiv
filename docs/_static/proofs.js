@@ -3,6 +3,8 @@
 (function () {
   "use strict";
 
+  const LONG = 8; // a longer list on the map starts with this many results
+
   const read = (id) => {
     const node = document.getElementById(id);
     return node && JSON.parse(node.textContent);
@@ -153,12 +155,23 @@
     focus.classList.add("proof-focus");
     focus.append(make("label", { class: "proof-pick" }, "Result", pick), diagram);
 
-    function side(heading, items, none) {
-      const list = make("ul", { class: "proof-tree" });
-      for (const item of items) {
+    function links(items) {
+      return items.map((item) => {
         const link = make("a", { href: `#map-${item.id}` }, item.title);
         link.addEventListener("click", (event) => choose(event, item.id));
-        list.append(make("li", {}, link));
+        return make("li", {}, link);
+      });
+    }
+
+    function side(heading, items, none) {
+      const list = make("ul", { class: "proof-tree" }, ...links(items));
+      if (items.length > LONG + 1) {
+        const more = make("button", { type: "button" }, `${items.length - LONG} more`);
+        more.addEventListener("click", () => {
+          list.replaceChildren(...links(items));
+          list.children[LONG].querySelector("a").focus();
+        });
+        list.replaceChildren(...links(items.slice(0, LONG)), make("li", {}, more));
       }
       return make(
         "div",

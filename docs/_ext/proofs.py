@@ -1,27 +1,27 @@
 """The pages on the Lean proofs, built from the files in ``proofs/``.
 
-``proofs/THEOREM_MAP.md`` holds the results in words, and ``proofs/STATEMENTS.md``, which Lean
-writes, holds the Lean statements and which results each proof uses. This Sphinx extension
-reads both while the site is built, so the pages say what the files say. A name that exists in
-neither Lean nor Python stops the build.
+``proofs/THEOREM_MAP.md`` holds the results in words. ``proofs/STATEMENTS.md``, which
+Lean writes, holds the Lean statements and which results each proof uses. This Sphinx
+extension reads both while the site is built, so the pages say what the files say. A
+name in the map that exists in neither Lean nor Python stops the build.
 
 The directives:
 
 ``proof-explorer``
     Every result as a card, in the sections of ``THEOREM_MAP.md``.
 ``proof-map``
-    Every result as a link in its section, which ``proofs.js`` turns into a map of what rests
-    on what.
+    Every result as a link in its section, which ``proofs.js`` makes into a map of what
+    rests on what.
 ``proof-chain``
     A diagram of boxes in rows. See :class:`ProofChain` for its content.
 ``proof-statement``
-    One Lean statement, and a table that explains its conditions.
+    One Lean statement with an explanation of its parts.
 ``proof-limits``
     The list under "Not proved" in ``THEOREM_MAP.md``.
 
-Every result has the label ``proof-<its address>``, so ``:ref:`` links to it from any page.
-Only :func:`setup` and the links between pages need Sphinx. The tests use the rest with
-docutils alone.
+Every result has the label ``proof-<its address>``, so ``:ref:`` links to it from any
+page. Only :func:`setup` and the links between pages need Sphinx. The tests use the rest
+with docutils alone.
 """
 
 from __future__ import annotations
@@ -47,10 +47,12 @@ REQUIRED = ("Holds when", "Used by", "Tested by", "Lean")
 FIELDS = (*REQUIRED, "Limits")
 NOT_PROVED = "Not proved"
 # A field that starts with one of these names nothing on purpose.
-NOTHING = re.compile(r"(none|nothing)\b", re.IGNORECASE)
+NOTHING = re.compile(r"(none|nothing|no code)\b", re.IGNORECASE)
+
+LONG = 8  # a longer list of links on a card is folded
 
 KINDS = {
-    "computed": "Used in the code",
+    "used": "Used in the code",
     "background": "Background",
     "definition": "Definition",
     "example": "Worked example",
@@ -105,9 +107,9 @@ class Entry:
         return [without_namespace(name) for name in codes(self.fields.get("Lean", ""))]
 
     @property
-    def is_tested(self) -> bool:
-        """Whether a test of the package checks the formula."""
-        return bool(codes(self.fields.get("Tested by", "")))
+    def is_used(self) -> bool:
+        """Whether the package uses the result."""
+        return NOTHING.match(self.fields.get("Used by", "")) is None
 
 
 @dataclass(eq=False)
@@ -177,7 +179,9 @@ def parse_map(text: str) -> list[Section]:
             for bullet in bullets:
                 match = re.match(r"\*\*([^*:]+):?\*\*:?\s*(.*)", bullet, flags=re.S)
                 if match is None or match[1] not in FIELDS:
-                    raise ProofError(f"THEOREM_MAP.md, {name}: unknown field {bullet[:40]!r}")
+                    raise ProofError(
+                        f"THEOREM_MAP.md, {name}: unknown field {bullet[:40]!r}"
+                    )
                 if match[1] in entry.fields:
                     raise ProofError(f"THEOREM_MAP.md, {name}: two fields {match[1]!r}")
                 entry.fields[match[1]] = " ".join(match[2].split())
@@ -215,7 +219,9 @@ class PythonSources:
         for path in sorted(folder.rglob("*.py")):
             relative = path.relative_to(folder.parent).as_posix()
             module = relative.removesuffix(".py").replace("/", ".")
-            self.files[relative] = Place(relative, python=module.removesuffix(".__init__"))
+            self.files[relative] = Place(
+                relative, python=module.removesuffix(".__init__")
+            )
             self._read(ast.parse(path.read_text(encoding="utf-8")), relative, module)
 
     def _read(self, tree: ast.Module, path: str, module: str) -> None:
@@ -243,16 +249,19 @@ class PythonSources:
         """Return the place of a file, folder, function, class or method.
 
         Args:
-            name: Such as ``MGFDerivative.evidence``, ``like_stats/Poisson.py`` or ``like_stats/``.
-            near: Other names in the same sentence. A file among them settles which function
-                is meant when several files have one of this name.
+            name: Such as ``MGFDerivative.evidence``, ``like_stats/Poisson.py`` or
+                ``like_stats/``.
+            near: Other names in the same sentence. A file among them settles which
+                function is meant when several files have one of this name.
         """
         name = name.removesuffix("()")
         if name.endswith("/"):
             known = (self.folder / name).is_dir()
             return Place(f"{self.folder.name}/{name}") if known else None
         if name.endswith(".py"):
-            found = [p for path, p in self.files.items() if f"/{path}".endswith(f"/{name}")]
+            found = [
+                p for path, p in self.files.items() if f"/{path}".endswith(f"/{name}")
+            ]
             return found[0] if len(found) == 1 else None
         found = self.objects.get(name, [])
         if len(found) > 1:
@@ -263,7 +272,7 @@ class PythonSources:
 
 
 def find_test(reference: str, tests: PythonSources) -> Place | None:
-    """Return the place of ``test_file.py::test_name`` or ``test_file.py::Class::test_name``."""
+    """Return the place of a test, given as ``file.py::[Class::]test_name``."""
     file, *names = reference.split("::")
     for place in tests.objects.get(".".join(names), []):
         if names and place.path == f"{tests.folder.name}/{file}":
@@ -306,12 +315,16 @@ class Proofs:
         sections = parse_map(self.map_file.read_text(encoding="utf-8"))
         self.sections = [s for s in sections if s.title != NOT_PROVED]
         self.limits = next((s.text for s in sections if s.title == NOT_PROVED), "")
-        self.statements = parse_statements(self.statement_file.read_text(encoding="utf-8"))
+        self.statements = parse_statements(
+            self.statement_file.read_text(encoding="utf-8")
+        )
         self.lean = find_lean(root / "proofs")
         self.package = PythonSources(root / "jumufraktiv")
         self.tests = PythonSources(root / "tests")
         self.entries = [entry for section in self.sections for entry in section.entries]
-        self._owner = {name: entry for entry in self.entries for name in entry.lean_names}
+        self._owner = {
+            name: entry for entry in self.entries for name in entry.lean_names
+        }
 
     def statement(self, name: str) -> Statement:
         """Return the record of a Lean name."""
@@ -326,10 +339,12 @@ class Proofs:
 
     def _cited(self, entry: Entry) -> list[Entry]:
         found = [self.statement(name) for name in entry.lean_names]
-        # The proof of an example with numbers says nothing about what the result rests on.
+        # The proof of an example says nothing about what the result rests on.
         found = [s for s in found if not s.is_example] or found
         owners = {self._owner.get(name) for s in found for name in s.proof_uses}
-        return [other for other in self.entries if other in owners and other is not entry]
+        return [
+            other for other in self.entries if other in owners and other is not entry
+        ]
 
     def kind(self, entry: Entry) -> str:
         """Return the key in ``KINDS`` of a result."""
@@ -338,16 +353,18 @@ class Proofs:
             return "example"
         if all(s.is_definition for s in found):
             return "definition"
-        return "computed" if entry.is_tested else "background"
+        return "used" if entry.is_used else "background"
 
     def rests_on(self, entry: Entry) -> list[Entry]:
-        """Return the results that the proofs of a result use, in the order of the map."""
+        """Return the results that the proof of this one uses, in map order."""
         return self._below[entry.slug]
 
     def definitions(self, entry: Entry) -> list[tuple[str, Entry]]:
-        """Return the definitions in the statements of a result that another result holds."""
+        """Return the definitions in the statements, with the results that hold them."""
         names = {n for name in entry.lean_names for n in self.statement(name).rests_on}
-        owners = [(name, self._owner[name]) for name in sorted(names) if name in self._owner]
+        owners = [
+            (name, self._owner[name]) for name in sorted(names) if name in self._owner
+        ]
         return [(name, owner) for name, owner in owners if owner is not entry]
 
     def needed_for(self, entry: Entry) -> list[Entry]:
@@ -377,7 +394,12 @@ class Proofs:
         found = []
         slugs = [item.slug for item in [*self.sections, *self.entries]]
         found += [f"two headings with the address {s!r}" for s in repeated(slugs)]
-        listed = [n for e in self.entries for n in e.lean_names if not n.startswith("Example.")]
+        listed = [
+            n
+            for e in self.entries
+            for n in e.lean_names
+            if not n.startswith("Example.")
+        ]
         found += [f"{name} is in more than one result" for name in repeated(listed)]
         found += [
             f"{name} has a docstring in Lean and is in no result"
@@ -387,11 +409,15 @@ class Proofs:
         if not self.limits:
             found.append(f"no list under {NOT_PROVED!r}")
         for entry in self.entries:
-            found += [f"{entry.title}: {problem}" for problem in self._problems_of(entry)]
+            found += [
+                f"{entry.title}: {problem}" for problem in self._problems_of(entry)
+            ]
         return found
 
     def _problems_of(self, entry: Entry) -> list[str]:
-        found = [f"no field {name!r}" for name in REQUIRED if not entry.fields.get(name)]
+        found = [
+            f"no field {name!r}" for name in REQUIRED if not entry.fields.get(name)
+        ]
         if "$$" not in entry.text:
             found.append("no formula")
         if not entry.lean_names:
@@ -409,11 +435,13 @@ class Proofs:
             for name in names
             if name not in linked and name not in self.package.other
         ]
-        if used and not linked and not NOTHING.match(used):
+        if used and entry.is_used and not linked:
             found.append("the field 'Used by' names no function of the package")
         tested = entry.fields.get("Tested by", "")
         found += [
-            f"{name} is not a test" for name in codes(tested) if not find_test(name, self.tests)
+            f"{name} is not a test"
+            for name in codes(tested)
+            if not find_test(name, self.tests)
         ]
         if tested and not codes(tested) and not NOTHING.match(tested):
             found.append("the field 'Tested by' names no test")
@@ -444,7 +472,8 @@ def load() -> Proofs:
 
 INLINE = re.compile(
     r"`(?P<code>[^`]+)`|\$(?P<math>[^$]+)\$|\*\*(?P<strong>[^*]+)\*\*"
-    r"|(?<![\w*])\*(?P<emphasis>[^*\s][^*]*)\*(?![\w*])|\[(?P<text>[^\]]+)\]\((?P<url>[^)\s]+)\)",
+    r"|(?<![\w*])\*(?P<emphasis>[^*\s][^*]*)\*(?![\w*])"
+    r"|\[(?P<text>[^\]]+)\]\((?P<url>[^)\s]+)\)",
     flags=re.S,
 )
 
@@ -481,12 +510,14 @@ def display_math(tex: str) -> nodes.math_block:
     """Return a displayed formula with the attributes that Sphinx reads."""
     tex = tex.strip()
     block = nodes.math_block(tex, tex)
-    block.update_all_atts({"nowrap": False, "no-wrap": False, "number": None, "label": None})
+    block.update_all_atts(
+        {"nowrap": False, "no-wrap": False, "number": None, "label": None}
+    )
     return block
 
 
 def blocks(text: str) -> list[nodes.Node]:
-    """Return the paragraphs, displayed formulas and bullet lists of a Markdown text."""
+    """Return the paragraphs, formulas, lists and tables of a Markdown text."""
     found = []
     for index, part in enumerate(re.split(r"\$\$(.+?)\$\$", text, flags=re.S)):
         if index % 2:
@@ -496,9 +527,28 @@ def blocks(text: str) -> list[nodes.Node]:
             if paragraph.startswith("- "):
                 items = re.split(r"^- ", paragraph, flags=re.M)[1:]
                 found.append(bullets([inline(item) for item in items]))
+            elif paragraph.startswith("|"):
+                found.append(table(paragraph))
             else:
                 found.append(nodes.paragraph("", "", *inline(paragraph)))
     return found
+
+
+def table(text: str) -> nodes.table:
+    """Return a Markdown table, whose second line separates the head from the rows."""
+    lines = [line.strip().strip("|").split("|") for line in text.splitlines()]
+    rows = [
+        nodes.row(
+            "", *(nodes.entry("", nodes.paragraph("", "", *inline(c))) for c in cells)
+        )
+        for cells in (lines[0], *lines[2:])
+    ]
+    columns = [nodes.colspec(colwidth=1) for _ in lines[0]]
+    group = nodes.tgroup(
+        "", *columns, nodes.thead("", rows[0]), nodes.tbody("", *rows[1:])
+    )
+    group["cols"] = len(columns)
+    return nodes.table("", group)
 
 
 def bullets(items: list[list[nodes.Node]], *classes: str) -> nodes.bullet_list:
@@ -523,15 +573,15 @@ def external(text: str, url: str, *classes: str) -> nodes.reference:
 
 
 def lean_block(code: str) -> nodes.literal_block:
-    """Return Lean code. ``force`` accepts what the highlighter does not know."""
-    return nodes.literal_block(code, code, language="lean4", force=True, classes=["proof-lean"])
+    """Return Lean code. Highlighting would make the page 3 times larger."""
+    return nodes.literal_block(code, code, language="text", classes=["proof-lean"])
 
 
 # -- The directives -----------------------------------------------------------
 
 
 class ProofDirective(Directive):
-    """What the directives share: the files, and links that work with and without Sphinx."""
+    """The files, and links that work with and without Sphinx."""
 
     def run(self) -> list[nodes.Node]:
         """Build the nodes, and report a fault in the files as an error of the page."""
@@ -554,7 +604,9 @@ class ProofDirective(Directive):
         if self.env is None:
             address = label.removeprefix("proof-")
             url = f"{page.rpartition('/')[2]}.html#{address}"
-            return nodes.reference("", text, refuri=url, internal=True, classes=list(classes))
+            return nodes.reference(
+                "", text, refuri=url, internal=True, classes=list(classes)
+            )
         from sphinx import addnodes
 
         return addnodes.pending_xref(
@@ -580,7 +632,7 @@ class ProofDirective(Directive):
         return node
 
     def python_link(self, near: tuple[str, ...]):
-        """Return the function that turns a Python name into links, for :func:`inline`."""
+        """Return the function that makes links of Python names, for :func:`inline`."""
 
         def make(name: str) -> list[nodes.Node]:
             literal = nodes.literal("", name)
@@ -593,14 +645,16 @@ class ProofDirective(Directive):
         return make
 
     def _api_link(self, literal: nodes.literal, place: Place) -> nodes.Element:
-        """Link to the API pages where they have the object. Sphinx drops the link if not."""
+        """Link to the API pages. Sphinx drops the link if they lack the object."""
         if self.env is None or place.python is None:
             return literal
         from sphinx import addnodes
 
         target = place.python
         # The API pages document the classes under the name that users import.
-        if match := re.search(r"\.(MGF(?:Derivative|LinearModel|Prior)(?:\.\w+)?)$", target):
+        if match := re.search(
+            r"\.(MGF(?:Derivative|LinearModel|Prior)(?:\.\w+)?)$", target
+        ):
             target = f"jumufraktiv.{match[1]}"
         literal["classes"] += ["xref", "py", "py-obj"]
         return addnodes.pending_xref(
@@ -617,7 +671,9 @@ class ProofDirective(Directive):
     def statement_nodes(self, name: str) -> list[nodes.Node]:
         """Return a Lean statement below its name, which links to the source."""
         statement = self.proofs.statement(name)
-        head = nodes.paragraph("", "", nodes.literal("", statement.name), classes=["proof-name"])
+        head = nodes.paragraph(
+            "", "", nodes.literal("", statement.name), classes=["proof-name"]
+        )
         if place := self.proofs.lean.get(statement.name):
             source = external("source", place.url, "proof-source")
             head += [nodes.Text(" "), source]
@@ -638,7 +694,9 @@ class ProofExplorer(ProofDirective):
         )
         sections = []
         for part in self.proofs.sections:
-            section = nodes.section("", nodes.title("", part.title), classes=["proof-section"])
+            section = nodes.section(
+                "", nodes.title("", part.title), classes=["proof-section"]
+            )
             section += blocks(part.text)
             section += [self.card(entry) for entry in part.entries]
             sections.append(self.label(section, part.slug))
@@ -647,10 +705,16 @@ class ProofExplorer(ProofDirective):
     def card(self, entry: Entry) -> nodes.Element:
         """Return the card of a result."""
         kind = self.proofs.kind(entry)
-        card = nodes.section("", nodes.title("", "", *inline(entry.title)), classes=["proof-card"])
+        card = nodes.section(
+            "", nodes.title("", "", *inline(entry.title)), classes=["proof-card"]
+        )
         meta = nodes.paragraph("", "", classes=["proof-meta"])
-        meta += nodes.inline("", KINDS[kind], classes=["proof-kind", f"proof-kind-{kind}"])
-        meta += self.link("Show on the map", f"proof-map-{entry.slug}", MAP, "proof-to-map")
+        meta += nodes.inline(
+            "", KINDS[kind], classes=["proof-kind", f"proof-kind-{kind}"]
+        )
+        meta += self.link(
+            "Show on the map", f"proof-map-{entry.slug}", MAP, "proof-to-map"
+        )
         card += meta
         card += blocks(entry.text)
         card += self.facts(entry)
@@ -665,7 +729,10 @@ class ProofExplorer(ProofDirective):
     def facts(self, entry: Entry) -> nodes.definition_list:
         """Return the fields of a result and its links to other results."""
         used = entry.fields["Used by"]
-        links = {"Used by": self.python_link(tuple(codes(used))), "Tested by": self.test_link}
+        links = {
+            "Used by": self.python_link(tuple(codes(used))),
+            "Tested by": self.test_link,
+        }
         made = []
         for name in ("Holds when", "Limits", "Used by", "Tested by"):
             if text := entry.fields.get(name):
@@ -679,17 +746,19 @@ class ProofExplorer(ProofDirective):
                 for name, owner in self.proofs.definitions(entry)
             ],
         }
-        made += [
-            self.fact(name, bullets([[link] for link in links], "proof-links"))
-            for name, links in related.items()
-            if links
-        ]
+        for name, links in related.items():
+            content = [bullets([[link] for link in links], "proof-links")]
+            if len(links) > LONG:
+                summary = f"<details><summary>{len(links)} results</summary>"
+                content = [html(summary), *content, html("</details>")]
+            if links:
+                made.append(self.fact(name, *content))
         return nodes.definition_list("", *made, classes=["proof-facts", "simple"])
 
-    def fact(self, name: str, content: nodes.Node) -> nodes.definition_list_item:
+    def fact(self, name: str, *content: nodes.Node) -> nodes.definition_list_item:
         """Return one row of the facts."""
         return nodes.definition_list_item(
-            "", nodes.term("", name), nodes.definition("", content)
+            "", nodes.term("", name), nodes.definition("", *content)
         )
 
     def test_link(self, reference: str) -> list[nodes.Node]:
@@ -713,7 +782,9 @@ class ProofMap(ProofDirective):
             )
         ]
         for part in self.proofs.sections:
-            chips = bullets([[self.entry_link(entry)] for entry in part.entries], "proof-chips")
+            chips = bullets(
+                [[self.entry_link(entry)] for entry in part.entries], "proof-chips"
+            )
             for item, entry in zip(chips, part.entries, strict=True):
                 self.label(item, f"map-{entry.slug}")
             title = nodes.paragraph("", "", nodes.strong("", part.title))
@@ -732,11 +803,11 @@ class ProofLimits(ProofDirective):
 class ProofChain(ProofDirective):
     r"""A diagram of boxes in rows, with arrows from each row to the next.
 
-    Blocks are separated by a blank line. The first line of a block has the number of its row,
-    its title and the section of ``THEOREM_MAP.md`` that it links to. Then come a formula and a
-    sentence::
+    Blocks are separated by a blank line. The first line of a block has the number of
+    its row, its title and the section of ``THEOREM_MAP.md`` that it links to. Then come
+    a formula and a sentence::
 
-        3 | Evidence | Likelihoods and evidence
+        3 | Evidence | From the prior to the evidence
         $$ p(y) = c\, D^a M(-b) $$
         The integral of the likelihood over the prior.
     """
@@ -751,11 +822,15 @@ class ProofChain(ProofDirective):
             head, _, body = block.partition("\n")
             row, title, section = (part.strip() for part in head.split("|"))
             if section not in titles:
-                raise ProofError(f"no section {section!r} in THEOREM_MAP.md")
+                raise ProofError(
+                    f"no section {section!r} in THEOREM_MAP.md: {list(titles)}"
+                )
             slug = titles[section].slug
             link = self.link(title, f"proof-{slug}", EXPLORER)
             heading = nodes.paragraph("", "", link, classes=["proof-box-title"])
-            rows.setdefault(row, []).append(box(heading, *blocks(body), classes="proof-box"))
+            rows.setdefault(row, []).append(
+                box(heading, *blocks(body), classes="proof-box")
+            )
         found, above = [], 0
         for boxes in rows.values():
             if above:
@@ -766,10 +841,12 @@ class ProofChain(ProofDirective):
 
 
 def connector(above: int, below: int) -> str:
-    """Return the lines from the boxes of one row to a bar and from there to the next row."""
+    """Return the lines from the boxes of one row, over a bar, to the next row."""
     tops = [100 * (2 * i + 1) / (2 * above) for i in range(above)]
     ends = [100 * (2 * i + 1) / (2 * below) for i in range(below)]
-    path = "".join(f"M{x:g} 0V10" for x in tops) + "".join(f"M{x:g} 10V20" for x in ends)
+    path = "".join(f"M{x:g} 0V10" for x in tops) + "".join(
+        f"M{x:g} 10V20" for x in ends
+    )
     path += f"M{min(tops + ends):g} 10H{max(tops + ends):g}"
     return (
         '<svg class="proof-join" viewBox="0 0 100 20" preserveAspectRatio="none" '
@@ -780,9 +857,9 @@ def connector(above: int, below: int) -> str:
 class ProofStatement(ProofDirective):
     """A Lean statement and the meaning of its parts.
 
-    The argument is the Lean name. Each line of the content has a part of the statement in
-    backticks, a colon, and what it means. A part that the statement does not contain is an
-    error, so the explanation stays with the theorem.
+    The argument is the Lean name. Each line of the content has a part of the statement
+    in backticks, a colon, and what it means. A part that the statement does not contain
+    is an error, so the explanation stays with the theorem.
     """
 
     required_arguments = 1
@@ -799,8 +876,14 @@ class ProofStatement(ProofDirective):
                 raise ProofError(f"{statement.name} does not contain {part!r}")
             term = nodes.term("", "", nodes.literal("", part))
             text = nodes.paragraph("", "", *inline(meaning))
-            rows.append(nodes.definition_list_item("", term, nodes.definition("", text)))
-        return [name, code, nodes.definition_list("", *rows, classes=["proof-parts", "simple"])]
+            rows.append(
+                nodes.definition_list_item("", term, nodes.definition("", text))
+            )
+        return [
+            name,
+            code,
+            nodes.definition_list("", *rows, classes=["proof-parts", "simple"]),
+        ]
 
 
 DIRECTIVES = {
@@ -813,7 +896,7 @@ DIRECTIVES = {
 
 
 def add_assets(app, pagename, templatename, context, doctree):
-    """Load the style and the script on the pages on the proofs, and on no other page."""
+    """Load the style and the script on the pages on the proofs only."""
     del templatename, context, doctree
     if pagename.startswith("proofs/"):
         app.add_css_file("proofs.css")

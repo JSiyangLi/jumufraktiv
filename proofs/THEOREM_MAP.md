@@ -1,49 +1,325 @@
 # Theorem map
 
-$M$ is the moment-generating function of the prior $\mu$, and $M^{(n)}$ its derivative of whole
-order $n$. $D^a M$ is its Liouville-Caputo derivative of real order $a \ge 0$ with lower limit
-$-\infty$, which Lean calls `caputoDeriv`. The theorems are in the namespace `Jumufraktiv`, and
-[`STATEMENTS.md`](STATEMENTS.md) gives their conditions. "Proved" means that the proof has no gap and
-no added axiom.
+Each result in words and as a formula, with its conditions, the Python code that uses it and the tests
+that check the code. $M$ is the moment-generating function (MGF) of the prior $\mu$, and $D^a M$ is its
+derivative of real order $a$. The names after "Lean" are in the namespace `Jumufraktiv`, and
+[`STATEMENTS.md`](STATEMENTS.md) gives each of them in words and in Lean.
 
-| Lean theorem | Mathematical statement | Python implementation | Test | Status |
-|---|---|---|---|---|
-| `iteratedDeriv_priorMgf`, `iteratedDeriv_priorMgf_of_neg` | $M^{(n)}(t) = \int \theta^n e^{t\theta}\, \mu(d\theta)$ below the last point where $M$ is finite | `mgfDerivative` in `derivativeDispatch.py`, and `numeric_expectation.py`, which computes the integral. `mgf_finite_below` declares the point. | `test_analytic_reference.py::test_integer_derivative_matches_closed_form`, `test_default_quadrature.py::test_unlike_points_do_not_hide_each_other` | proved |
-| `iteratedDerivWithin_priorMgf` | the same at the last point, for the derivative from the left, when the integral is finite | the integral at $t = 0$, which `check_integral_exists` in `numeric_expectation.py` allows below `max_finite_moment` | `test_broken_power_law.py::test_an_integer_moment_between_the_slopes` | proved |
-| `prod_kernel` | observations with likelihoods $c_i \theta^{a_i} e^{-b_i\theta}$ have the product of the $c_i$ and the sums of the $a_i$ and $b_i$ | the functions in `like_stats/`, where each $a_i$ is whole (Poisson, Pareto, Weibull and others) | `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood` | proved |
-| `integral_kernel`, `integral_prod_kernel`, `integral_kernel_boundary` | $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta) = c\, M^{(a)}(-b)$ | `MGFDerivative.evidence` | `test_analytic_reference.py::test_evidence_matches_closed_form` | proved |
-| `poisson_eq_kernel`, `integral_prod_poisson` | the evidence of Poisson counts $y_i$ with exposures $E_i$ is $\prod_i (E_i^{y_i} / y_i!)\, M^{(\sum y_i)}(-\sum E_i)$ | `like_stats/Poisson.py`, `MGFDerivative.evidence` | `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`, `test_analytic_reference.py::test_evidence_matches_closed_form` | proved |
-| `integral_pi_prod_comp`, `integral_pi_prod_kernel` | with independent priors $\mu_j$, the evidence of observations in groups is $\prod_j c_j\, M_j^{(A_j)}(-B_j)$, with $A_j$, $B_j$ the sums and $c_j$ the product over group $j$ | `MGFLinearModel.evidence` and `MGFLinearModel.clusters`, for a design with one non-zero entry in each row and no offset | `test_linear_model.py::test_a_block_design_is_a_product_over_groups` | proved |
-| `integral_prod_poisson_of_finite`, `integral_pi_poisson_regression`, `integral_pi_poisson_regression_of_sigmaFinite` | the same for Poisson counts with means $E_i e^{x_i\cdot\beta} \theta_{g(i)}$, where $A_j$ is the total count and $B_j = \sum_{g(i)=j} E_i e^{x_i\cdot\beta}$. The first two are for priors of finite mass, and the third includes improper priors | `MGFLinearModel.evidence` with the entries $E_i e^{x_i\cdot\beta}$ in `design` | `test_linear_model.py::test_a_block_design_is_a_product_over_groups`, with the entries as given numbers | proved |
-| `group_factor_eq_one` | a group without observations has the factor 1 under a probability prior | `MGFLinearModel`, which leaves out a parameter that is in no row | `test_linear_model.py::test_a_parameter_in_no_row_is_not_integrated` | proved |
-| `integral_kernel_pos`, `iteratedDeriv_priorMgf_pos`, `integral_kernel_dirac_zero` | $M^{(n)}(t) > 0$ for a prior on positive values that is not zero, and the evidence is 0 for a prior with all mass at 0 and $a > 0$ | `_check_result_is_possible` in `derivativeDispatch.py` and `MGFDerivative._store_result`, which refuse any other value | `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused` | proved |
-| `posterior`, `isProbabilityMeasure_posterior`, `isProbabilityMeasure_posterior_kernel`, `integral_posterior`, `posterior_prod_poisson` | the posterior has the density $L(\theta) / \int L\, d\mu$ with respect to the prior, and total mass 1 | `MGFDerivative.post_density`, which multiplies by the density of the prior | `test_analytic_reference.py::test_post_density_matches_conjugate_gamma` | proved |
-| `priorMgf_posterior`, `priorMgf_posterior_boundary` | the MGF of the posterior is $M^{(a)}(r - b) / M^{(a)}(-b)$ | `MGFDerivative.post_mgf` | `test_analytic_reference.py::test_post_mgf_matches_conjugate_gamma`, `test_sequential_update.py::test_the_mgf_at_the_end_of_its_domain_after_an_update` | proved |
-| `integral_pow_posterior`, `integral_pow_posterior_boundary` | the $q$-th moment of the posterior is $M^{(a+q)}(-b) / M^{(a)}(-b)$ | `MGFDerivative.post_raw_moment` | `test_analytic_reference.py::test_post_raw_moment_matches_conjugate_gamma` | proved |
-| `caputoDeriv`, `caputoDeriv_natCast` | $D^a f(t) = \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1} f^{(n)}(t-u)\, du$ with the smallest whole $n > a$, and $f^{(a)}(t)$ for a whole $a$ | `mgfDerivative` in `derivativeDispatch.py`, which sends whole and fractional orders to different backends | `test_explicit_backends.py::test_values_and_types_do_not_depend_on_the_backend` | definition, and proved for a whole $a$ |
-| `caputoDeriv_exp`, `integrableOn_iteratedDeriv_exp` | $D^a e^{t\theta} = \theta^a e^{t\theta}$ for $\theta \ge 0$, and the integral is finite | the identity behind every backend for fractional orders | `test_fixed_grid_kernel.py::test_cases_the_old_kernel_got_right_are_unchanged`, where the prior is a gamma distribution | proved |
-| `caputoDeriv_const`, `not_integrableOn_const`, `integrableOn_priorMgf_gammaMeasure_iff` | the Liouville-Caputo derivative of a constant is 0 at every $a > 0$. The integral in the Riemann-Liouville derivative is infinite for a constant that is not 0, and for a gamma prior with shape $\alpha \le \gamma$, where $u^{\gamma-1}$ is the weight | the choice of the operator, which `CLAUDE.md` explains. The package does not have the Riemann-Liouville derivative | none | proved |
-| `caputoDeriv_priorMgf`, `caputoDeriv_priorMgf_of_neg`, `integrable_rpow_mul_exp` | $D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta)$ for every real $a \ge 0$ below the last point where $M$ is finite, and the integral is finite | `mgfDerivative` in `derivativeDispatch.py`, and `numeric_expectation.py`, which computes the integral | `test_default_quadrature.py::test_a_request_larger_than_one_block_keeps_its_order`, `test_closed_form_derivatives.py::test_a_declared_closed_form_is_the_derivative`, `test_explicit_backends.py::test_values_and_types_do_not_depend_on_the_backend` | proved |
-| `integral_iteratedDeriv_priorMgf`, `integrableOn_iteratedDeriv_priorMgf_iff` | $\frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1} M^{(n)}(t-u)\, du = \int \theta^a e^{t\theta}\, \mu(d\theta)$ for every whole $n > a$, and the left integral is finite exactly when the right one is | `numeric_fractionalDeriv_grid.py` and `numeric_fractionalDeriv_mpmath.py`, which use $n = \lfloor a \rfloor + 1$ | `test_fixed_grid_kernel.py::test_cases_the_old_kernel_got_right_are_unchanged`, `test_explicit_backends.py::test_mpmath_is_accurate_for_a_small_value` | proved |
-| `caputoDeriv_priorMgf_boundary`, `integral_realKernel_boundary` | the same at the last point for an $a$ that is not whole, when the integral is finite, and the evidence there | the integral at $t = 0$, which `check_integral_exists` in `numeric_expectation.py` allows below `max_finite_moment`, and the methods `"scipy"` and `"mpmath"` | `test_broken_power_law.py::test_a_fractional_moment_between_the_slopes`, `test_beta_prime_prior.py::test_the_posterior_without_exposure` | proved |
-| `realKernel`, `realKernel_natCast`, `prod_realKernel`, `integral_realKernel`, `integral_prod_realKernel` | $\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta) = \big(\prod_i c_i\big)\, D^A M(-B)$ for real $a_i$, with the sums $A \ge 0$ and $B$ of the $a_i$ and $b_i$ | `MGFDerivative.evidence`, and the functions in `like_stats/` | `test_deferred_construction.py::TestConstruction::test_evidence_matches_the_closed_form`, `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood` | proved |
-| `gammaPDFReal_eq_realKernel`, `integral_prod_gammaPDFReal`, `posterior_prod_gammaPDFReal` | the evidence of observations $y_i$ from gamma distributions with known shapes $\alpha_i$ and the rate $\theta$ is $\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\, D^{\sum \alpha_i} M(-\sum y_i)$ | `like_stats/Gamma.py`, `MGFDerivative.evidence` | `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`, `test_deferred_construction.py::TestConstruction::test_evidence_matches_the_closed_form` | proved |
-| `integral_pi_prod_realKernel` | the evidence of observations in groups with independent priors is $\prod_j c_j\, D^{A_j} M_j(-B_j)$ for real orders | `MGFLinearModel.evidence`, for a design with one non-zero entry in each row and no offset | `test_linear_model.py::test_a_block_design_is_a_product_over_groups`, at whole orders, and `test_linear_model.py::test_known_parameters_are_split_between_the_groups`, for the sums at real orders | proved |
-| `integral_realKernel_pos`, `caputoDeriv_priorMgf_pos`, `isProbabilityMeasure_posterior_realKernel` | $D^a M(t) > 0$ for a prior on positive values that is not zero, and the posterior has total mass 1 | `_check_result_is_possible` in `derivativeDispatch.py` and `MGFDerivative._store_result`, which refuse any other value | `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused` | proved |
-| `priorMgf_posterior_realKernel`, `priorMgf_posterior_realKernel_boundary` | the MGF of the posterior is $D^a M(r - b) / D^a M(-b)$, also at the last point for an $a$ that is not whole | `MGFDerivative.post_mgf` | `test_closed_form_derivatives.py::test_a_posterior_used_as_a_prior_inherits_a_power_law_form`. At the last point a whole order is tested, in `test_sequential_update.py::test_the_mgf_at_the_end_of_its_domain_after_an_update` | proved |
-| `integral_rpow_posterior`, `integral_rpow_posterior_boundary` | the moment of real order $q$ of the posterior is $D^{a+q} M(-b) / D^a M(-b)$ for $q \ge -a$, also at the last point for orders $a$ and $a + q$ that are not whole | `MGFDerivative.post_raw_moment` | `test_posterior_digits.py::test_a_large_order`, `test_beta_prime_prior.py::test_the_posterior_without_exposure` | proved |
-| `priorMgf_gammaMeasure`, `caputoDeriv_gammaMeasure`, `iteratedDeriv_gammaMeasure` | the gamma prior has $M(t) = (\beta / (\beta - t))^\alpha$ and $D^a M(t) = \frac{\Gamma(\alpha+a)}{\Gamma(\alpha)}\, \beta^\alpha (\beta - t)^{-\alpha-a}$ for $t < \beta$ and every real $a \ge 0$, with the whole orders as a special case | `gamma_log_mgf_derivative` in `MGFdictionary/gammaMGF.py` | `test_closed_form_derivatives.py::test_a_declared_closed_form_is_the_derivative`, `test_closed_form_derivatives.py::test_the_gamma_closed_form_next_to_its_edge` | proved |
-| `integral_prod_poisson_gammaMeasure`, `posterior_gammaMeasure`, `posterior_gammaMeasure_realKernel`, `posterior_prod_poisson_gammaMeasure` | the evidence of Poisson counts under the gamma prior, and the posterior, which is the gamma distribution with shape $\alpha + a$ and rate $\beta + b$, also for a real $a$ | `MGFDerivative.evidence`, `MGFDerivative.post_density` | `test_analytic_reference.py::test_evidence_matches_closed_form`, `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`, `test_analytic_route.py::test_an_update_keeps_the_closed_form` | proved |
-| `betaPrimeMeasure`, `isProbabilityMeasure_betaPrimeMeasure` | the beta-prime density with shapes $a, b$ and scale $s$ has total mass 1 | `beta_prime_logpdf` in `MGFdictionary/betaPrimeMGF.py` | `test_beta_prime_prior.py::test_the_log_density` | proved |
-| `tricomiU`, `integrableOn_tricomiU`, `tricomiU_add_one`, `caputoDeriv_betaPrimeMeasure`, `iteratedDeriv_betaPrimeMeasure` | the beta-prime prior has $D^q M(t) = s^q\, \frac{\Gamma(a+b)\, \Gamma(a+q)}{\Gamma(a)\, \Gamma(b)}\, U(a+q, 1+q-b, -st)$ for $t < 0$ and every real $q \ge 0$, with $U$ defined by its integral | `beta_prime_log_mgf_derivative` in `MGFdictionary/betaPrimeMGF.py`, which evaluates the same integral | `test_beta_prime_prior.py::test_the_derivatives_of_the_mgf` | proved. The proof does not cover that `hyperu` in SciPy or mpmath is this integral |
-| `Example.iteratedDeriv_flat`, `Example.evidence_flat` | $M^{(n)}(-b) = n! / b^{n+1}$ for the flat prior, and a numerical evidence of 80/729 | none, a check that the conditions can hold together | none | proved |
-| `Example.evidence_groups`, `Example.evidence_groups_flat`, `Example.posterior_mean_flat`, `Example.posterior_mgf_flat`, `Example.posterior_gamma`, `Example.posterior_second_moment_heavyTail`, `Example.iteratedDeriv_betaPrime` | regressions with the evidence 1/144 under gamma priors and 1/81 under flat priors, posteriors under the flat, the gamma and a heavy-tailed prior, and one derivative for the beta-prime prior | none, a check that the conditions can hold together | none | proved |
-| `Example.caputoDeriv_flat`, `Example.evidence_gammaLikelihood`, `Example.posterior_half_moment`, `Example.evidence_groups_real`, `Example.posterior_second_moment_heavyTail_half` | $D^{1/2} M(-4) = \sqrt{\pi}/16$ for the flat prior, two gamma observations with the evidence $\sqrt{2}/(4\pi)$ and the posterior moment $3\sqrt{2\pi}/8$ of order 1/2, two groups with the evidence 1/64, and a posterior under a heavy-tailed prior at $b = 0$ | none, a check that the conditions can hold together | none | proved |
+The documentation is built from this file. It adds a search box and a map of which result uses which.
 
-Not proved yet: observations that depend on several latent parameters or have an offset, the joint
-posterior of several latent parameters, the closed forms of the other priors, the moments of the
-beta-prime prior at $t = 0$, and derivatives of the incomplete moment-generating function, which is
-the integral up to a point $u$. Neither are the predictive distribution and the statement that
-updating in steps gives the posterior of all the data. At the last finite point, two results are
-missing. One is the evidence of groups in which the order of a group is not whole. The other is the
-moment of order $q$ of the posterior when one of $a$ and $a + q$ is whole and the other is not.
+## The derivative of the MGF
+
+### The derivative is an integral over the prior
+
+The derivative of order $a$ of the moment-generating function is the integral of $\theta^a e^{t\theta}$
+over the prior. The order can be any real number of zero or more, and the prior can be improper.
+
+$$ D^a M(t) = \int \theta^a\, e^{t\theta}\, \mu(d\theta) $$
+
+- **Holds when:** the prior has only positive values, and $M$ is finite at $t$. A prior of finite mass meets
+  the second condition at every $t \le 0$.
+- **Used by:** `mgfDerivative` in `derivativeDispatch.py`, which chooses a method for the left side, and
+  `numeric_expectation.py`, which computes the right side.
+- **Tested by:** `test_closed_form_derivatives.py::test_a_declared_closed_form_is_the_derivative`,
+  `test_explicit_backends.py::test_values_and_types_do_not_depend_on_the_backend`
+- **Lean:** `caputoDeriv_priorMgf`, `priorMgf`, `integrable_exp_of_nonpos`
+
+### One definition for every real order
+
+At a whole order $D^a$ is the ordinary derivative, taken from the left. At any other order $a > 0$ it is the
+Liouville-Caputo derivative with lower limit $-\infty$, where $n$ is the smallest whole number above $a$.
+
+$$ D^a f(t) = \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, f^{(n)}(t-u)\, du $$
+
+- **Holds when:** at a whole order $n$, the derivative from the left is the ordinary one for every function
+  with $n$ continuous derivatives around $t$. For $M$ this is every $t$ below the last point where $M$ is
+  finite.
+- **Used by:** `mgfDerivative` in `derivativeDispatch.py`, which sends whole and fractional orders to
+  different backends.
+- **Tested by:** `test_explicit_backends.py::test_values_and_types_do_not_depend_on_the_backend`
+- **Lean:** `caputoDeriv`, `caputoDeriv_natCast_of_contDiffAt`, `caputoDeriv_natCast_priorMgf`
+
+### An exponential is multiplied by a power
+
+The derivative of order $a$ multiplies $e^{t\theta}$ by $\theta^a$. This property makes the order of the
+derivative match the power of $\theta$ in the likelihood.
+
+$$ D^a e^{t\theta} = \theta^a\, e^{t\theta} $$
+
+- **Holds when:** $a \ge 0$ and $\theta \ge 0$.
+- **Used by:** `numeric_fractionalDeriv_grid.py` and `numeric_fractionalDeriv_mpmath.py`, which compute the
+  integral in the definition.
+- **Tested by:** `test_fixed_grid_kernel.py::test_cases_the_old_kernel_got_right_are_unchanged`
+- **Lean:** `caputoDeriv_exp`, `integrableOn_iteratedDeriv_exp`
+
+### One integral for every fractional order
+
+The integral that defines the fractional derivative gives the same value with every whole number $n > a$.
+The left integral is finite exactly when the right one is.
+
+$$ \frac{1}{\Gamma(n-a)} \int_0^\infty u^{n-a-1}\, M^{(n)}(t-u)\, du
+= \int \theta^a\, e^{t\theta}\, \mu(d\theta) $$
+
+- **Holds when:** the prior has only positive values, $M$ is finite at $t$, and $n > a$.
+- **Used by:** `numeric_fractionalDeriv_grid.py` and `numeric_fractionalDeriv_mpmath.py`, which use
+  $n = \lfloor a \rfloor + 1$.
+- **Tested by:** `test_fixed_grid_kernel.py::test_cases_the_old_kernel_got_right_are_unchanged`,
+  `test_explicit_backends.py::test_mpmath_is_accurate_for_a_small_value`
+- **Lean:** `integral_iteratedDeriv_priorMgf`, `integrableOn_iteratedDeriv_priorMgf_iff`
+
+### When the derivative exists
+
+Below the last point where $M$ is finite, every derivative exists. At the last point, which is $t = 0$ for a
+heavy-tailed prior, the derivative of order $a$ exists exactly when the integral is finite. If it exists at one
+order, it exists at every lower order.
+
+$$ D^a M(0) \text{ exists} \iff \int \theta^a\, \mu(d\theta) < \infty $$
+
+- **Holds when:** the prior has only positive values, and $M$ is finite at the point.
+- **Used by:** `check_integral_exists` in `numeric_expectation.py`, which refuses an order whose integral is
+  infinite.
+- **Tested by:** `test_broken_power_law.py::test_an_integer_moment_between_the_slopes`,
+  `test_broken_power_law.py::test_a_fractional_moment_between_the_slopes`
+- **Lean:** `integrable_rpow_mul_exp`, `integrable_rpow_of_le`,
+  `differentiableWithinAt_iteratedDerivWithin_priorMgf_iff`, `Example.differentiableWithinAt_heavyTail_iff`
+
+### The derivatives are positive
+
+Every derivative of $M$ that exists is above 0. A negative value or a zero in a calculation is therefore a
+numerical failure.
+
+$$ D^a M(t) > 0 $$
+
+- **Holds when:** the prior has only positive values and is not zero, $M$ is finite at $t$, and the integral of
+  $\theta^a e^{t\theta}$ is finite.
+- **Used by:** `_check_result_is_possible` in `derivativeDispatch.py` and `MGFDerivative._store_result`, which
+  refuse any other value.
+- **Tested by:** `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
+- **Lean:** `caputoDeriv_priorMgf_pos_iff`
+
+### The Riemann-Liouville derivative can be infinite
+
+The Riemann-Liouville derivative integrates first and differentiates afterwards. Its integral is infinite for a
+constant that is not 0, and for a gamma prior whose shape $\alpha$ is at most $\gamma$. The Liouville-Caputo
+derivative of a constant is 0.
+
+$$ \int_0^\infty u^{\gamma-1}\, M(t-u)\, du < \infty \iff \alpha > \gamma $$
+
+- **Holds when:** the prior is the gamma distribution with shape $\alpha$ and rate $\beta$, $t < \beta$ and
+  $\gamma > 0$.
+- **Used by:** nothing in the package, which does not have the Riemann-Liouville derivative.
+- **Tested by:** none
+- **Lean:** `caputoDeriv_const`, `not_integrableOn_const`, `integrableOn_priorMgf_gammaMeasure_iff`
+
+## From the prior to the evidence
+
+### The evidence is a derivative of the MGF
+
+The evidence is the integral of the likelihood over the prior. For the likelihood $c\,\theta^a e^{-b\theta}$ it
+is $c$ times the derivative of order $a$ of the moment-generating function at $-b$.
+
+$$ \int c\, \theta^a e^{-b\theta}\, \mu(d\theta) = c\; D^a M(-b) $$
+
+- **Holds when:** the prior has only positive values, and $M$ is finite at $-b$. The prior may be improper.
+- **Used by:** `MGFDerivative.evidence`
+- **Tested by:** `test_analytic_reference.py::test_evidence_matches_closed_form`,
+  `test_deferred_construction.py::TestConstruction::test_evidence_matches_the_closed_form`
+- **Lean:** `integral_kernel`, `integral_prod_kernel`, `Example.caputoDeriv_flat`
+
+### Several observations have one likelihood
+
+The likelihoods of several observations multiply to one likelihood of the same form. The constants multiply,
+and the orders and rates add up.
+
+$$ \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}
+= \Big(\prod_i c_i\Big)\, \theta^{\sum_i a_i}\, e^{-(\sum_i b_i)\,\theta} $$
+
+- **Holds when:** $\theta > 0$.
+- **Used by:** the functions in `like_stats/`, which return the sums for each likelihood.
+- **Tested by:** `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`
+- **Lean:** `prod_kernel`, `kernel`
+
+### The evidence is positive when it is finite
+
+An infinite evidence means that the posterior does not exist. Otherwise the evidence is above 0, except for a
+prior with all its mass at 0.
+
+$$ 0 < \int c\, \theta^a e^{-b\theta}\, \mu(d\theta) < \infty $$
+
+- **Holds when:** the prior gives positive mass to the positive numbers, $c > 0$, and the integral is finite. It
+  is finite for $a \ge 0$ when $M$ is finite at a point above $-b$.
+- **Used by:** `MGFDerivative._store_result`, which refuses an evidence of 0 or below.
+- **Tested by:** `test_posterior_summaries.py::test_an_impossible_normalising_constant_is_refused`
+- **Lean:** `integral_kernel_pos_iff`, `integrable_kernel`, `integral_kernel_dirac_zero`
+
+## Likelihoods
+
+### Poisson counts
+
+Independent counts $y_i$ with means $E_i\theta$ have a derivative of whole order as their evidence. The order is
+the total count, and the exposures $E_i$ add up.
+
+$$ p(y) = \prod_i \frac{E_i^{y_i}}{y_i!}\; M^{(\sum_i y_i)}\Big(-\sum_i E_i\Big) $$
+
+- **Holds when:** the prior has only positive values, and $M$ is finite at $-\sum_i E_i$.
+- **Used by:** `like_stats/Poisson.py`, `MGFDerivative.evidence`
+- **Tested by:** `test_analytic_reference.py::test_evidence_matches_closed_form`
+- **Lean:** `poisson_eq_kernel`, `integral_prod_poisson`, `Example.evidence_flat`
+
+### Gamma observations with an unknown rate
+
+Observations $y_i$ from gamma distributions with known shapes $\alpha_i$ and the rate $\theta$ have a derivative
+of real order $\sum_i \alpha_i$ as their evidence.
+
+$$ p(y) = \prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\; D^{\sum_i \alpha_i} M\Big(-\sum_i y_i\Big) $$
+
+- **Holds when:** the prior has only positive values, $M$ is finite at $-\sum_i y_i$, $\alpha_i > 0$ and
+  $y_i > 0$.
+- **Used by:** `like_stats/Gamma.py`, `MGFDerivative.evidence`
+- **Tested by:** `test_likelihood_correctness.py::test_statistics_reconstruct_the_likelihood`
+- **Lean:** `gammaPDFReal_eq_kernel`, `integral_prod_gammaPDFReal`, `Example.evidence_gammaLikelihood`
+
+## The posterior
+
+### The posterior is a distribution
+
+The posterior has the density $L(\theta) / \int L\, d\mu$ with respect to the prior. Its total mass is 1 exactly
+when the evidence is finite.
+
+$$ \pi(d\theta \mid y) = \frac{c\, \theta^a e^{-b\theta}}{c\; D^a M(-b)}\, \mu(d\theta) $$
+
+- **Holds when:** the prior gives positive mass to the positive numbers, and the evidence is finite.
+- **Used by:** `MGFDerivative.post_density`, which multiplies by the density of the prior.
+- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`
+- **Lean:** `posterior`, `isProbabilityMeasure_posterior`, `isProbabilityMeasure_posterior_kernel_iff`,
+  `integral_posterior`, `integrable_posterior_iff`, `posterior_prod_poisson`, `posterior_prod_gammaPDFReal`
+
+### Moments of the posterior
+
+The moment of real order $q$ of the posterior is a ratio of two derivatives at the same point.
+
+$$ \mathbb{E}[\theta^q \mid y] = \frac{D^{a+q} M(-b)}{D^a M(-b)} $$
+
+- **Holds when:** the prior has only positive values, $M$ is finite at $-b$, and the evidence and the integral of
+  $\theta^{a+q} e^{-b\theta}$ over the prior are finite.
+- **Used by:** `MGFDerivative.post_raw_moment`
+- **Tested by:** `test_analytic_reference.py::test_post_raw_moment_matches_conjugate_gamma`,
+  `test_posterior_digits.py::test_a_large_order`
+- **Lean:** `integral_rpow_posterior`, `integrable_rpow_posterior_iff`, `Example.posterior_half_moment`
+
+### The MGF of the posterior
+
+The moment-generating function of the posterior is a ratio of two derivatives of the same order.
+
+$$ \mathbb{E}[e^{r\theta} \mid y] = \frac{D^a M(r-b)}{D^a M(-b)} $$
+
+- **Holds when:** the prior has only positive values, $M$ is finite at $-b$ and at $r - b$, and the evidence is
+  finite.
+- **Used by:** `MGFDerivative.post_mgf`
+- **Tested by:** `test_analytic_reference.py::test_post_mgf_matches_conjugate_gamma`,
+  `test_sequential_update.py::test_the_mgf_at_the_end_of_its_domain_after_an_update`
+- **Lean:** `priorMgf_posterior`, `Example.posterior_mgf_flat`
+
+## Several parameters
+
+### Groups with one parameter each
+
+With independent priors, the evidence of observations in groups is a product with one factor for each group $j$.
+The sums $A_j$ and $B_j$ of the orders and rates run over the observations of the group.
+
+$$ p(y) = \prod_j c_j\; D^{A_j} M_j(-B_j) $$
+
+- **Holds when:** each observation depends on the parameter of one group, and $M_j$ is finite at $-B_j$ for
+  every group of order $A_j \ne 0$. The priors are σ-finite, as every prior with a density is.
+- **Used by:** `MGFLinearModel.evidence` and `MGFLinearModel.clusters`
+- **Tested by:** `test_linear_model.py::test_a_block_design_is_a_product_over_groups`
+- **Lean:** `integral_pi_prod_comp`, `integral_pi_prod_kernel`, `Example.evidence_groups`
+- **Limits:** an observation that depends on several parameters, or has an offset, is not covered.
+
+### Poisson regression with group effects
+
+Poisson counts with means $E_i e^{x_i\cdot\beta}\, \theta_{g(i)}$ have the same product form for known
+coefficients $\beta$.
+
+$$ A_j = \sum_{g(i)=j} y_i, \qquad B_j = \sum_{g(i)=j} E_i\, e^{x_i\cdot\beta} $$
+
+- **Holds when:** the priors of the group effects are independent, σ-finite and on positive values, and $M_j$ is
+  finite at $-B_j$ for every group with a count above 0.
+- **Used by:** `MGFLinearModel.evidence`, with the entries $E_i e^{x_i\cdot\beta}$ in `design`.
+- **Tested by:** `test_linear_model.py::test_a_block_design_is_a_product_over_groups`
+- **Lean:** `integral_pi_poisson_regression`, `Example.evidence_regression`
+
+### A group without observations
+
+A group without observations has the factor 1, so the model can leave its parameter out.
+
+$$ D^0 M_j(0) = 1 $$
+
+- **Holds when:** the prior of the group is a probability distribution.
+- **Used by:** `MGFLinearModel`, which leaves out a parameter that is in no row.
+- **Tested by:** `test_linear_model.py::test_a_parameter_in_no_row_is_not_integrated`
+- **Lean:** `group_factor_eq_one`
+
+## Priors
+
+### Gamma prior
+
+The derivative of every real order has a closed form for the gamma distribution with shape $\alpha$ and rate
+$\beta$.
+
+$$ D^a M(t) = \frac{\Gamma(\alpha+a)}{\Gamma(\alpha)}\, \beta^\alpha\, (\beta-t)^{-\alpha-a} $$
+
+- **Holds when:** $t < \beta$ and $a \ge 0$.
+- **Used by:** `gamma_log_mgf_derivative` in `MGFdictionary/gammaMGF.py`
+- **Tested by:** `test_closed_form_derivatives.py::test_a_declared_closed_form_is_the_derivative`,
+  `test_closed_form_derivatives.py::test_the_gamma_closed_form_next_to_its_edge`
+- **Lean:** `caputoDeriv_gammaMeasure`, `priorMgf_gammaMeasure`
+
+### The gamma prior is conjugate
+
+Under a gamma prior the posterior is the gamma distribution with shape $\alpha + a$ and rate $\beta + b$.
+
+$$ \theta \mid y \sim \mathrm{Gamma}(\alpha + a,\; \beta + b) $$
+
+- **Holds when:** $\alpha + a > 0$ and $\beta + b > 0$.
+- **Used by:** `MGFDerivative.post_density`
+- **Tested by:** `test_analytic_reference.py::test_post_density_matches_conjugate_gamma`,
+  `test_analytic_route.py::test_an_update_keeps_the_closed_form`
+- **Lean:** `posterior_gammaMeasure`, `posterior_prod_poisson_gammaMeasure`,
+  `integral_prod_poisson_gammaMeasure`, `Example.posterior_gamma`
+
+### Beta-prime prior
+
+The beta-prime distribution with shapes $a$ and $b$ and scale $s$ has derivatives in terms of Tricomi's function
+$U$, which is defined by its integral. At $t = 0$ they are the moments, which are finite for $q < b$.
+
+$$ D^q M(t) = s^q\, \frac{\Gamma(a+b)\,\Gamma(a+q)}{\Gamma(a)\,\Gamma(b)}\; U(a+q,\, 1+q-b,\, -st) $$
+
+- **Holds when:** $t < 0$ and $q > -a$.
+- **Used by:** `beta_prime_log_mgf_derivative` in `MGFdictionary/betaPrimeMGF.py`, which evaluates the same
+  integral.
+- **Tested by:** `test_beta_prime_prior.py::test_the_derivatives_of_the_mgf`
+- **Lean:** `caputoDeriv_betaPrimeMeasure`, `tricomiU`, `integrableOn_tricomiU`, `tricomiU_add_one`,
+  `integral_rpow_betaPrimeMeasure`, `integrable_rpow_betaPrimeMeasure_iff`,
+  `caputoDeriv_betaPrimeMeasure_zero`, `Example.caputoDeriv_betaPrime`
+- **Limits:** the proof does not cover that `hyperu` in SciPy or mpmath is this integral.
+
+### The beta-prime density has mass 1
+
+The beta-prime density with shapes $a$ and $b$ and scale $s$ integrates to 1.
+
+$$ \int_0^\infty \frac{(\theta/s)^{a-1}\,(1+\theta/s)^{-a-b}}{s\,B(a,b)}\, d\theta = 1 $$
+
+- **Holds when:** $a$, $b$ and $s$ are positive.
+- **Used by:** `beta_prime_logpdf` in `MGFdictionary/betaPrimeMGF.py`
+- **Tested by:** `test_beta_prime_prior.py::test_the_log_density`
+- **Lean:** `betaPrimePDF`, `betaPrimeMeasure`, `isProbabilityMeasure_betaPrimeMeasure`
+
+## Not proved
+
+- Observations that depend on several latent parameters or have an offset.
+- The joint posterior of several latent parameters.
+- The predictive distribution, and that updating in steps gives the posterior of all the data.
+- The derivatives of the incomplete moment-generating function, which is the integral up to a point $u$ and
+  gives the CDF of the posterior.
+- The closed forms of the priors other than the gamma and the beta-prime distribution.
