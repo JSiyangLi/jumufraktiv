@@ -83,14 +83,13 @@
     }
 
     // Of a Lean statement only the name counts, because its code names much of the library.
-    const texts = cards.map((card) =>
-      [
-        ...Array.from(card.children).filter((child) => child.tagName !== "DETAILS"),
-        ...card.querySelectorAll(".proof-name"),
-      ]
-        .map((node) => node.textContent.toLowerCase())
-        .join(" "),
-    );
+    // A folded list of links does not count, because the match would be out of sight.
+    const texts = cards.map((card) => {
+      const copy = card.cloneNode(true);
+      const names = Array.from(copy.querySelectorAll(".proof-name"));
+      copy.querySelectorAll("details").forEach((fold) => fold.remove());
+      return [copy, ...names].map((node) => node.textContent.toLowerCase()).join(" ");
+    });
 
     function apply() {
       const wanted = words.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -120,14 +119,22 @@
       reset();
       words.focus();
     });
-    // A link to a card that the search hides shows all cards again, before it is followed.
-    document.addEventListener("click", (event) => {
-      const link = event.target.closest('a[href^="#"]');
-      const target = link && document.getElementById(link.hash.slice(1));
+    // An address of a card that the search hides shows all cards again.
+    function reveal(hash) {
+      const target = document.getElementById(hash.slice(1));
       if (target && target.closest("[hidden]")) {
         reset();
+        target.scrollIntoView();
+      }
+    }
+    // A link to the address that the page already has changes nothing in the address.
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest('a[href^="#"]');
+      if (link) {
+        reveal(link.hash);
       }
     });
+    window.addEventListener("hashchange", () => reveal(location.hash));
     sections[0].before(tools);
     apply();
   }

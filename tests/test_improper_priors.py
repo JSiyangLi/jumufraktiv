@@ -315,3 +315,15 @@ def test_a_linear_model_refuses_an_improper_posterior():
     MGFLinearModel([gamma, pareto], [0.5], [[1.0, 1.0]], **options)
     with pytest.raises(ValueError, match=r"1 is improper at a = 2, b = 0\. .*'pareto'"):
         MGFLinearModel([gamma, pareto], [0.5] * 2, [[1.0, 1.0]] * 2, **options)
+
+    # An order of 1/2 has no expansion, and the same order decides.
+    pareto = registry_prior("pareto", alpha=0.4, xi=1.0)
+    with pytest.raises(ValueError, match=r"1 is improper at a = 0\.5, b = 0\. .*'pareto'"):
+        MGFLinearModel(
+            [gamma, pareto],
+            [0.5],
+            [[1.0, 1.0]],
+            likelihood="normal",
+            mean=0.5,
+            approximation="laplace",
+        )
