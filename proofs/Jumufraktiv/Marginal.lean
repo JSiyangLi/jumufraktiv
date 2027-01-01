@@ -64,6 +64,12 @@ theorem poisson_eq_kernel (E : ℝ≥0) (y : ℕ) (θ : ℝ≥0) :
   simp [poissonMeasure_real_singleton, kernel, mul_pow]
   ring
 
+theorem prod_poisson_ae_eq_kernel (hpos : ∀ᵐ θ ∂μ, 0 < θ) (s : Finset ι) (E : ι → ℝ≥0)
+    (y : ι → ℕ) :
+    (fun θ => ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i})
+      =ᵐ[μ] kernel (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !) (∑ i ∈ s, y i) (∑ i ∈ s, (E i : ℝ)) :=
+  hpos.mono fun θ hθ => by simp only [poisson_eq_kernel, coe_toNNReal θ hθ.le, prod_kernel]
+
 /-- The evidence of independent Poisson counts $y_i$ with means $E_i\theta$ is
 $\big(\prod_i E_i^{y_i} / y_i!\big)\, M^{(\sum_i y_i)}\big(-\sum_i E_i\big)$. The prior has only
 positive values and its moment-generating function is finite at some $t_0 > -\sum_i E_i$. A prior of
@@ -73,8 +79,6 @@ theorem integral_prod_poisson (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hint : Integrabl
     ∫ θ, ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i} ∂μ
       = (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !)
         * iteratedDeriv (∑ i ∈ s, y i) (priorMgf μ) (-∑ i ∈ s, (E i : ℝ)) := by
-  rw [← integral_prod_kernel hpos hint s _ y _ hE]
-  refine integral_congr_ae (hpos.mono fun θ hθ => ?_)
-  simp only [poisson_eq_kernel, coe_toNNReal θ hθ.le]
+  rw [integral_congr_ae (prod_poisson_ae_eq_kernel hpos s E y), integral_kernel hpos hint _ _ hE]
 
 end Jumufraktiv

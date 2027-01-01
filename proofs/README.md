@@ -36,6 +36,11 @@ runs these commands when the folder changes.
 - **The moment-generating function is finite at some point $t_0$.** The results below $t_0$ need
   nothing else. At $t_0$ itself, the integral of $\theta^n e^{t_0\theta}$ must be finite too.
 - **The orders are whole numbers.** Fractional orders are not covered yet.
+- **The priors of different groups are independent**, and each observation depends on the
+  parameter of one group. The prior of each group is σ-finite, which means that the real line is a
+  countable union of sets of finite mass. Every prior with a density is σ-finite.
+- **Tricomi's function $U$ is defined by its integral**, because Mathlib does not have it. The
+  link to the $U$ of a table or a program is outside the proofs.
 
 ## Adding a result
 

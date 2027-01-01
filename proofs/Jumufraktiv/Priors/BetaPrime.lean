@@ -1,0 +1,157 @@
+import Jumufraktiv.Marginal
+import Mathlib.Probability.Distributions.Beta
+
+/-!
+# The beta-prime prior
+
+The derivatives of its moment-generating function are values of Tricomi's confluent hypergeometric
+function. Mathlib does not have this function, so it is defined here by its integral. The proofs do
+not show that a program or a table which names a function `U` computes the same integral.
+-/
+
+namespace Jumufraktiv
+
+open MeasureTheory ProbabilityTheory Set Real
+
+variable {a b s t z : ℝ}
+
+/-- Tricomi's confluent hypergeometric function for $a > 0$ and $z > 0$, defined by the integral
+$U(a, b, z) = \frac{1}{\Gamma(a)} \int_0^\infty e^{-zx}\, x^{a-1}\, (1 + x)^{b-a-1}\, dx$. This
+integral is in the Digital Library of Mathematical Functions (DLMF, chapter 13). The proofs do not
+cover the link to other definitions of $U$, such as the one in SciPy. -/
+noncomputable def tricomiU (a b z : ℝ) : ℝ :=
+  1 / Gamma a * ∫ x in Ioi 0, exp (-z * x) * x ^ (a - 1) * (1 + x) ^ (b - a - 1)
+
+theorem integrableOn_rpow_mul_exp (ha : 0 < a) (hz : 0 < z) :
+    IntegrableOn (fun x => x ^ (a - 1) * exp (-(z * x))) (Ioi 0) := by
+  refine .of_integral_ne_zero ?_
+  rw [integral_rpow_mul_exp_neg_mul_Ioi ha hz]
+  positivity
+
+/-- The integral that defines $U(a, b, z)$ is finite for $a > 0$, $z > 0$ and every real $b$. -/
+theorem integrableOn_tricomiU (ha : 0 < a) (hz : 0 < z) (b : ℝ) :
+    IntegrableOn (fun x => exp (-z * x) * x ^ (a - 1) * (1 + x) ^ (b - a - 1)) (Ioi 0) := by
+  obtain ⟨m, hm⟩ := exists_nat_ge (b - a - 1)
+  have h : IntegrableOn (fun x => ∑ k ∈ Finset.range (m + 1),
+      (m.choose k : ℝ) * (x ^ (a + k - 1) * exp (-(z * x)))) (Ioi 0) :=
+    integrable_finsetSum _ fun k _ =>
+      (integrableOn_rpow_mul_exp (a := a + k) (by positivity) hz).const_mul _
+  refine h.mono' (by fun_prop) ((ae_restrict_mem measurableSet_Ioi).mono fun x (hx : 0 < x) => ?_)
+  have hle : (1 + x) ^ (b - a - 1) ≤ (1 + x) ^ m := by
+    rw [← rpow_natCast]
+    exact rpow_le_rpow_of_exponent_le (by linarith) hm
+  rw [norm_of_nonneg (by positivity)]
+  calc exp (-z * x) * x ^ (a - 1) * (1 + x) ^ (b - a - 1)
+      ≤ exp (-z * x) * x ^ (a - 1) * (1 + x) ^ m := by gcongr
+    _ = _ := by
+      rw [add_comm 1 x, add_pow, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun k _ => ?_
+      rw [show a + k - 1 = a - 1 + k by ring, rpow_add_natCast hx.ne', one_pow, neg_mul]
+      ring
+
+/-- $U(a, a + 1, z) = z^{-a}$ for $a > 0$ and $z > 0$ (DLMF, chapter 13). -/
+theorem tricomiU_add_one (ha : 0 < a) (hz : 0 < z) : tricomiU a (a + 1) z = z ^ (-a) := by
+  have h := integral_rpow_mul_exp_neg_mul_Ioi ha hz
+  have := (Gamma_pos_of_pos ha).ne'
+  simp [tricomiU, mul_comm (exp _), h, inv_rpow hz.le, rpow_neg hz.le, field]
+
+/-- The density of the beta-prime prior with shapes $a$ and $b$ and scale $s$ at $\theta > 0$,
+$\frac{1}{B(a, b)\, s} (\theta/s)^{a-1} (1 + \theta/s)^{-a-b}$, where
+$B(a, b) = \Gamma(a)\, \Gamma(b) / \Gamma(a + b)$. -/
+noncomputable def betaPrimePDF (a b s θ : ℝ) : ℝ :=
+  1 / (beta a b * s) * (θ / s) ^ (a - 1) * (1 + θ / s) ^ (-a - b)
+
+/-- The beta-prime prior with shapes $a, b > 0$ and scale $s > 0$, the distribution on the positive
+numbers with the density above. -/
+noncomputable def betaPrimeMeasure (a b s : ℝ) : Measure ℝ :=
+  (volume.restrict (Ioi 0)).withDensity fun θ => ENNReal.ofReal (betaPrimePDF a b s θ)
+
+theorem betaPrimeMeasure_pos : ∀ᵐ θ ∂betaPrimeMeasure a b s, 0 < θ :=
+  (withDensity_absolutelyContinuous _ _).ae_le (ae_restrict_mem measurableSet_Ioi)
+
+theorem image_odds (hs : 0 < s) : (fun u => s * (u / (1 - u))) '' Ioo 0 1 = Ioi 0 := by
+  ext θ
+  constructor
+  · rintro ⟨u, ⟨h0, h1⟩, rfl⟩
+    exact mul_pos hs (div_pos h0 (sub_pos.2 h1))
+  · intro (hθ : 0 < θ)
+    refine ⟨θ / (s + θ), ⟨by positivity, (div_lt_one (by positivity)).2 (by linarith)⟩, ?_⟩
+    have : s + θ ≠ 0 := by positivity
+    beta_reduce
+    rw [one_sub_div this, add_sub_cancel_right]
+    field_simp
+
+theorem hasDerivAt_odds {u : ℝ} (hu : 1 - u ≠ 0) :
+    HasDerivAt (fun u => s * (u / (1 - u))) (s * (1 / (1 - u) ^ 2)) u := by
+  convert! ((hasDerivAt_id u).div ((hasDerivAt_id u).const_sub 1) hu).const_mul s using 2
+  simp
+
+theorem betaPrimePDF_odds (hs : 0 < s) {u : ℝ} (hu : u ∈ Ioo 0 1) :
+    |s * (1 / (1 - u) ^ 2)| * betaPrimePDF a b s (s * (u / (1 - u)))
+      = 1 / beta a b * u ^ (a - 1) * (1 - u) ^ (b - 1) := by
+  obtain ⟨w, hw⟩ : ∃ w, w = 1 - u := ⟨_, rfl⟩
+  have hw0 : 0 < w := by rw [hw]; exact sub_pos.2 hu.2
+  have h1 : 1 + u / w = w⁻¹ := by field_simp; rw [hw]; ring
+  rw [← hw, abs_of_pos (by positivity), betaPrimePDF, mul_div_cancel_left₀ _ hs.ne', h1,
+    div_rpow hu.1.le hw0.le, inv_rpow hw0.le, ← rpow_neg hw0.le,
+    show -(-a - b) = (a - 1) + (b - 1) + (2 : ℕ) by push_cast; ring, rpow_add_natCast hw0.ne',
+    rpow_add hw0]
+  field_simp
+
+/-- The beta-prime prior is a probability distribution for shapes $a, b > 0$ and a scale $s > 0$.
+The substitution $\theta = s\, u / (1 - u)$ turns its density into that of the beta distribution. -/
+theorem isProbabilityMeasure_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) :
+    IsProbabilityMeasure (betaPrimeMeasure a b s) := by
+  refine ⟨?_⟩
+  rw [betaPrimeMeasure, withDensity_apply _ .univ, Measure.restrict_univ, ← image_odds hs,
+    lintegral_image_eq_lintegral_abs_deriv_mul measurableSet_Ioo
+      (fun u hu => (hasDerivAt_odds (sub_pos.2 hu.2).ne').hasDerivWithinAt) ?_,
+    ← lintegral_betaPDF_eq_one ha hb, lintegral_betaPDF]
+  · refine setLIntegral_congr_fun measurableSet_Ioo fun u hu => ?_
+    simp only [← ENNReal.ofReal_mul (abs_nonneg _), betaPrimePDF_odds hs hu]
+  · intro u hu v hv h
+    have hu' := (sub_pos.2 hu.2).ne'
+    have hv' := (sub_pos.2 hv.2).ne'
+    have := (div_eq_div_iff hu' hv').1 (mul_left_cancel₀ hs.ne' h)
+    linarith
+
+theorem integral_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (f : ℝ → ℝ) :
+    ∫ θ, f θ ∂betaPrimeMeasure a b s = ∫ θ in Ioi 0, betaPrimePDF a b s θ * f θ := by
+  rw [betaPrimeMeasure, integral_withDensity_eq_integral_toReal_smul
+    (by unfold betaPrimePDF; fun_prop) (by simp)]
+  refine setIntegral_congr_fun measurableSet_Ioi fun θ (hθ : 0 < θ) => ?_
+  have := beta_pos ha hb
+  simp only [smul_eq_mul]
+  rw [ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity)]
+
+/-- The $n$-th derivative of the moment-generating function of the beta-prime prior with shapes
+$a, b > 0$ and scale $s > 0$ is, at every $t < 0$ and for every whole $n$, $M^{(n)}(t)
+= s^n\, \frac{\Gamma(a + b)\, \Gamma(a + n)}{\Gamma(a)\, \Gamma(b)}\, U(a + n,\, 1 + n - b,\, -st)$.
+-/
+theorem iteratedDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht : t < 0)
+    (n : ℕ) :
+    iteratedDeriv n (priorMgf (betaPrimeMeasure a b s)) t
+      = s ^ n * (Gamma (a + b) * Gamma (a + n) / (Gamma a * Gamma b))
+        * tricomiU (a + n) (1 + n - b) (-s * t) := by
+  have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
+  have hsub : ∫ θ in Ioi 0, betaPrimePDF a b s θ * (θ ^ n * exp (t * θ))
+      = s * ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ n * exp (t * (s * x))) := by
+    simpa using (integral_comp_mul_left_Ioi'
+      (fun θ => betaPrimePDF a b s θ * (θ ^ n * exp (t * θ))) 0 hs).symm
+  have hint : ∫ x in Ioi 0, betaPrimePDF a b s (s * x) * ((s * x) ^ n * exp (t * (s * x)))
+      = ∫ x in Ioi 0, s ^ n / (beta a b * s) * (exp (-(-s * t) * x) * x ^ (a + n - 1)
+          * (1 + x) ^ (1 + n - b - (a + n) - 1)) := by
+    refine setIntegral_congr_fun measurableSet_Ioi fun x (hx : 0 < x) => ?_
+    simp only [betaPrimePDF, mul_div_cancel_left₀ _ hs.ne', mul_pow,
+      show a + n - 1 = a - 1 + n by ring, rpow_add_natCast hx.ne',
+      show 1 + n - b - (a + n) - 1 = -a - b by ring, show t * (s * x) = -(-s * t) * x by ring]
+    ring
+  have h1 := (Gamma_pos_of_pos ha).ne'
+  have h2 := (Gamma_pos_of_pos hb).ne'
+  have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
+  have h4 := (Gamma_pos_of_pos (show 0 < a + n by positivity)).ne'
+  rw [iteratedDeriv_priorMgf_of_neg betaPrimeMeasure_pos ht, integral_betaPrimeMeasure ha hb hs,
+    hsub, hint, integral_const_mul, tricomiU, beta]
+  field_simp
+
+end Jumufraktiv
