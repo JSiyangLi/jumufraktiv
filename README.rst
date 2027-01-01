@@ -233,8 +233,9 @@ another package will serve you better.
    The ``"heaviside"``, ``"power"`` and ``"truncated log uniform"`` priors are
    improper. The evidence would contain the constant chosen for the density, so
    ``evidence()`` raises an error, and these priors cannot be used in a Bayes
-   factor. The constant cancels in every posterior quantity, and those are available where the posterior is proper, which is
-   where :math:`b(y) > 0` for these three.
+   factor. The constant cancels in every posterior quantity, and those are
+   available where the posterior is proper, which is where :math:`b(y) > 0` for
+   these three.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
@@ -273,6 +274,10 @@ Full documentation is hosted at
 - `Core concepts <https://jsiyangli.github.io/jumufraktiv/tutorial.html>`__:
   the calculation, posterior methods, custom priors, ``parameter_scale``,
   ``MGFLinearModel``, and differentiation backends.
+- `Approximate clusters
+  <https://jsiyangli.github.io/jumufraktiv/approximate_clusters.html>`__: a
+  corrected Laplace approximation for models that ``MGFLinearModel`` cannot
+  evaluate exactly.
 - Worked tutorials (`examples overview
   <https://jsiyangli.github.io/jumufraktiv/examples.html>`__):
   `1. Pump failure <https://jsiyangli.github.io/jumufraktiv/tutorials/pump_failure.html>`__,

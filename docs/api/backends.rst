@@ -1,8 +1,9 @@
 Backends and Utilities
 ======================
 
-Symbolic and numeric differentiation backends, posterior density tabulation, root
-finding, special functions, log-space arithmetic, and symbolic caching.
+Symbolic and numeric differentiation backends, the approximation of clusters, posterior
+density tabulation, root finding, special functions, log-space arithmetic, and symbolic
+caching.
 
 Symbolic Backends
 -----------------
@@ -41,6 +42,13 @@ Numeric Backends
 .. automodule:: jumufraktiv.numeric_symbolic_decision
    :members:
    :undoc-members:
+
+Approximation of Clusters
+-------------------------
+
+.. automodule:: jumufraktiv.laplace_approximation
+   :members:
+   :exclude-members: LaplaceFit
 
 Posterior Tabulation and Root Finding
 -------------------------------------

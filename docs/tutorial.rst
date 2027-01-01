@@ -284,6 +284,8 @@ observation that depends on two or more latent parameters is refused. A set of
 shared observations is refused as well when its orders are too large, because the
 size of the calculation grows as the product, over the parameters they share, of
 the total order that involves each. The error states that size and the limits.
+``approximation="laplace"`` approximates the evidence in both cases, and
+:doc:`approximate_clusters` states the method and its errors.
 
 Choosing a differentiation backend
 ----------------------------------

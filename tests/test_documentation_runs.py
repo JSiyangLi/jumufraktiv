@@ -85,6 +85,21 @@ def test_every_readme_example_runs(index, tmp_path):
     )
 
 
+def test_the_page_on_approximate_clusters_runs(tmp_path):
+    """Its examples are doctests, so the printed values are checked too."""
+    page = REPO / "docs" / "approximate_clusters.rst"
+    result = subprocess.run(
+        [sys.executable, "-m", "doctest", str(page)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=600,
+    )
+
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
+    assert ">>> " in page.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("pattern,reason", sorted(RETIRED.items()))
 def test_the_readme_does_not_use_a_retired_api(pattern, reason):
     assert not re.search(pattern, README.read_text(encoding="utf-8")), reason
@@ -501,7 +516,14 @@ def test_the_documentation_toctree_resolves():
     names = [line.strip() for block in blocks for line in block.splitlines()]
     pages = [name for name in names if "<http" not in name]
 
-    assert set(pages) == {"installation", "tutorial", "examples", "api", "citing"}
+    assert set(pages) == {
+        "installation",
+        "tutorial",
+        "approximate_clusters",
+        "examples",
+        "api",
+        "citing",
+    }
 
     for name in pages:
         assert (REPO / "docs" / f"{name}.rst").exists(), (
