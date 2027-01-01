@@ -1,4 +1,4 @@
-import Jumufraktiv.Fractional.Posterior
+import Jumufraktiv.Posterior
 
 /-!
 # The gamma prior
@@ -63,25 +63,15 @@ $D^a M(t) = \frac{\Gamma(\alpha + a)}{\Gamma(\alpha)}\,
 theorem caputoDeriv_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a : ℝ} (ha : 0 ≤ a) (ht : t < β) :
     caputoDeriv a (priorMgf (gammaMeasure α β)) t
       = Gamma (α + a) / Gamma α * (β ^ α / (β - t) ^ (α + a)) := by
-  obtain ⟨t₀, h, h₀⟩ := exists_between ht
-  rw [caputoDeriv_priorMgf gammaMeasure_pos (integrable_exp_gammaMeasure hα hβ h₀) h ha,
+  rw [caputoDeriv_priorMgf gammaMeasure_pos (integrable_exp_gammaMeasure hα hβ ht) ha,
     integral_rpow_mul_exp_gammaMeasure hα hβ (by positivity) ht]
-
-/-- The $n$-th derivative of the moment-generating function of the gamma prior with shape
-$\alpha > 0$ and rate $\beta > 0$ is, at every $t < \beta$,
-$M^{(n)}(t)
-= \frac{\Gamma(\alpha + n)}{\Gamma(\alpha)}\, \frac{\beta^\alpha}{(\beta - t)^{\alpha + n}}$. -/
-theorem iteratedDeriv_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (ht : t < β) (n : ℕ) :
-    iteratedDeriv n (priorMgf (gammaMeasure α β)) t
-      = Gamma (α + n) / Gamma α * (β ^ α / (β - t) ^ (α + n)) := by
-  rw [← caputoDeriv_natCast, caputoDeriv_gammaMeasure hα hβ n.cast_nonneg ht]
 
 /-- The moment-generating function of the gamma prior with shape $\alpha > 0$ and rate $\beta > 0$
 is $M(t) = \big(\beta / (\beta - t)\big)^\alpha$ at every $t < \beta$. -/
 theorem priorMgf_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (ht : t < β) :
     priorMgf (gammaMeasure α β) t = (β / (β - t)) ^ α := by
-  have h := iteratedDeriv_gammaMeasure hα hβ ht 0
-  rwa [iteratedDeriv_zero, Nat.cast_zero, add_zero, div_self (Gamma_pos_of_pos hα).ne', one_mul,
+  have h := caputoDeriv_gammaMeasure hα hβ le_rfl ht
+  rwa [caputoDeriv_zero, add_zero, div_self (Gamma_pos_of_pos hα).ne', one_mul,
     ← div_rpow hβ.le (sub_pos.2 ht).le] at h
 
 /-- The integral in the Riemann-Liouville derivative with the weight $u^{\gamma-1}$, $\gamma > 0$,
@@ -120,26 +110,25 @@ theorem integral_prod_poisson_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (s : Fi
     (y : ι → ℕ) :
     ∫ θ, ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i} ∂gammaMeasure α β
       = (∏ i ∈ s, (E i : ℝ) ^ y i / (y i) !)
-        * (Gamma (α + ∑ i ∈ s, y i) / Gamma α
-          * (β ^ α / (β + ∑ i ∈ s, (E i : ℝ)) ^ (α + ∑ i ∈ s, y i))) := by
-  have := isProbabilityMeasure_gammaMeasure hα hβ
-  have hE : 0 ≤ ∑ i ∈ s, (E i : ℝ) := Finset.sum_nonneg fun _ _ => NNReal.coe_nonneg _
-  rw [integral_prod_poisson_of_finite gammaMeasure_pos, iteratedDeriv_gammaMeasure hα hβ
-    (by linarith), sub_neg_eq_add, Nat.cast_sum]
+        * (Gamma (α + ∑ i ∈ s, (y i : ℝ)) / Gamma α
+          * (β ^ α / (β + ∑ i ∈ s, (E i : ℝ)) ^ (α + ∑ i ∈ s, (y i : ℝ)))) := by
+  have hE : -∑ i ∈ s, (E i : ℝ) < β := by
+    linarith [Finset.sum_nonneg fun i (_ : i ∈ s) => NNReal.coe_nonneg (E i)]
+  rw [integral_prod_poisson gammaMeasure_pos s E y (integrable_exp_gammaMeasure hα hβ hE),
+    caputoDeriv_gammaMeasure hα hβ (by positivity) hE, sub_neg_eq_add]
 
 /-- The posterior of a gamma prior is a gamma distribution. With shape $\alpha > 0$, rate
-$\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$, a real $a \ge 0$ and
+$\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and real $a > -\alpha$ and
 $b > -\beta$, the posterior has the shape $\alpha + a$ and the rate $\beta + b$. -/
-theorem posterior_gammaMeasure_realKernel (hα : 0 < α) (hβ : 0 < β) {a b c : ℝ} (hc : 0 < c)
-    (ha : 0 ≤ a) (hb : -b < β) :
-    posterior (gammaMeasure α β) (realKernel c a b) = gammaMeasure (α + a) (β + b) := by
-  have hb' : 0 < β + b := by linarith
-  have hN : ∫ θ, realKernel c a b θ ∂gammaMeasure α β
+theorem posterior_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {a b c : ℝ} (hc : 0 < c)
+    (ha : 0 < α + a) (hb : 0 < β + b) :
+    posterior (gammaMeasure α β) (kernel c a b) = gammaMeasure (α + a) (β + b) := by
+  have hN : ∫ θ, kernel c a b θ ∂gammaMeasure α β
       = c * (Gamma (α + a) / Gamma α * (β ^ α / (β + b) ^ (α + a))) := by
-    simp only [realKernel, mul_assoc, integral_const_mul,
-      integral_rpow_mul_exp_gammaMeasure hα hβ (add_pos_of_pos_of_nonneg hα ha) hb, sub_neg_eq_add]
+    simp only [kernel, mul_assoc, integral_const_mul,
+      integral_rpow_mul_exp_gammaMeasure hα hβ ha (neg_lt_iff_pos_add.2 hb), sub_neg_eq_add]
   rw [posterior, hN, gammaMeasure, gammaMeasure,
-    ← withDensity_mul _ (measurable_gammaPDF α β) (by unfold realKernel; fun_prop)]
+    ← withDensity_mul _ (measurable_gammaPDF α β) (by unfold kernel; fun_prop)]
   refine withDensity_congr_ae ?_
   filter_upwards [Measure.ae_ne volume 0] with θ hθ
   obtain hθ | hθ := lt_or_gt_of_ne hθ
@@ -147,38 +136,28 @@ theorem posterior_gammaMeasure_realKernel (hα : 0 < α) (hβ : 0 < β) {a b c :
   · rw [Pi.mul_apply, gammaPDF, gammaPDF, ← ENNReal.ofReal_mul (gammaPDFReal_nonneg hα hβ θ)]
     congr 1
     have := (Gamma_pos_of_pos hα).ne'
-    have := (Gamma_pos_of_pos (show 0 < α + a by positivity)).ne'
+    have := (Gamma_pos_of_pos ha).ne'
     have := (rpow_pos_of_pos hβ α).ne'
-    have := (rpow_pos_of_pos hb' (α + a)).ne'
-    simp only [gammaPDFReal, ite_eq_left hθ.le, realKernel, show α + a - 1 = α - 1 + a by ring,
+    have := (rpow_pos_of_pos hb (α + a)).ne'
+    simp only [gammaPDFReal, ite_eq_left hθ.le, kernel, show α + a - 1 = α - 1 + a by ring,
       rpow_add hθ, show -((β + b) * θ) = -(β * θ) + -b * θ by ring, exp_add]
     field_simp
 
-/-- The posterior of a gamma prior at a whole order. With shape $\alpha > 0$, rate
-$\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and $b > -\beta$, the
-posterior has the shape $\alpha + a$ and the rate $\beta + b$. -/
-theorem posterior_gammaMeasure (hα : 0 < α) (hβ : 0 < β) {c : ℝ} (hc : 0 < c) (a : ℕ) {b : ℝ}
-    (hb : -b < β) : posterior (gammaMeasure α β) (kernel c a b) = gammaMeasure (α + a) (β + b) := by
-  rw [← posterior_gammaMeasure_realKernel hα hβ hc a.cast_nonneg hb,
-    funext (realKernel_natCast c a b)]
-
 /-- Under the gamma prior with shape $\alpha > 0$ and rate $\beta > 0$, the posterior given
 independent Poisson counts $y_i$ with means $E_i\theta$ is the gamma distribution with shape
-$\alpha + \sum_i y_i$ and rate $\beta + \sum_i E_i$. Each observation with a
-positive count has a positive exposure. Otherwise the counts have probability 0 and there is no
-posterior. -/
+$\alpha + \sum_i y_i$ and rate $\beta + \sum_i E_i$. Each observation with a positive count has a
+positive exposure. Otherwise the counts have probability 0 and there is no posterior. -/
 theorem posterior_prod_poisson_gammaMeasure (hα : 0 < α) (hβ : 0 < β) (s : Finset ι) (E : ι → ℝ≥0)
     (y : ι → ℕ) (hE : ∀ i ∈ s, y i ≠ 0 → E i ≠ 0) :
     posterior (gammaMeasure α β)
         (fun θ => ∏ i ∈ s, (poissonMeasure (E i * θ.toNNReal)).real {y i})
-      = gammaMeasure (α + ∑ i ∈ s, y i) (β + ∑ i ∈ s, (E i : ℝ)) := by
-  have hB : 0 ≤ ∑ i ∈ s, (E i : ℝ) := Finset.sum_nonneg fun _ _ => NNReal.coe_nonneg _
+      = gammaMeasure (α + ∑ i ∈ s, (y i : ℝ)) (β + ∑ i ∈ s, (E i : ℝ)) := by
   have hc : 0 < ∏ i ∈ s, (E i : ℝ) ^ y i / (y i) ! := by
     refine Finset.prod_pos fun i hi => div_pos ?_ (by positivity)
     obtain h | h := eq_or_ne (y i) 0
     · simp [h]
     · exact pow_pos (NNReal.coe_pos.2 (pos_iff_ne_zero.2 (hE i hi h))) _
-  rw [posterior_prod_poisson gammaMeasure_pos, posterior_gammaMeasure hα hβ hc _ (by linarith),
-    Nat.cast_sum]
+  rw [posterior_prod_poisson gammaMeasure_pos,
+    posterior_gammaMeasure hα hβ hc (by positivity) (by positivity)]
 
 end Jumufraktiv

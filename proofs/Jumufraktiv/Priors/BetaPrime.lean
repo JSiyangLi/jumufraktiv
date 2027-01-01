@@ -1,4 +1,4 @@
-import Jumufraktiv.Fractional.Mgf
+import Jumufraktiv.Mgf
 import Mathlib.Probability.Distributions.Beta
 
 /-!
@@ -151,19 +151,79 @@ theorem caputoDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht 
   have h2 := (Gamma_pos_of_pos hb).ne'
   have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
   have h4 := (Gamma_pos_of_pos (show 0 < a + q by positivity)).ne'
-  rw [caputoDeriv_priorMgf_of_neg betaPrimeMeasure_pos ht hq, integral_betaPrimeMeasure ha hb hs,
+  rw [caputoDeriv_priorMgf betaPrimeMeasure_pos
+    (integrable_exp_of_nonpos betaPrimeMeasure_pos ht.le) hq, integral_betaPrimeMeasure ha hb hs,
     hsub, hint, integral_const_mul, tricomiU, beta]
   field_simp
 
-/-- The $n$-th derivative of the moment-generating function of the beta-prime prior with shapes
-$a, b > 0$ and scale $s > 0$ is, at every $t < 0$ and for every whole $n$, $M^{(n)}(t)
-= s^n\, \frac{\Gamma(a + b)\, \Gamma(a + n)}{\Gamma(a)\, \Gamma(b)}\, U(a + n,\, 1 + n - b,\, -st)$.
--/
-theorem iteratedDeriv_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) (ht : t < 0)
-    (n : ℕ) :
-    iteratedDeriv n (priorMgf (betaPrimeMeasure a b s)) t
-      = s ^ n * (Gamma (a + b) * Gamma (a + n) / (Gamma a * Gamma b))
-        * tricomiU (a + n) (1 + n - b) (-s * t) := by
-  rw [← caputoDeriv_natCast, caputoDeriv_betaPrimeMeasure ha hb hs ht n.cast_nonneg, rpow_natCast]
+theorem betaPrimePDF_mul_rpow (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q θ : ℝ} (hq : 0 < a + q)
+    (hqb : q < b) (hθ : 0 < θ) :
+    betaPrimePDF a b s θ * θ ^ q
+      = s ^ q * (beta (a + q) (b - q) / beta a b) * betaPrimePDF (a + q) (b - q) s θ := by
+  have h1 := (beta_pos ha hb).ne'
+  have h2 := (beta_pos hq (sub_pos.2 hqb)).ne'
+  have h3 : θ ^ q = s ^ q * (θ / s) ^ q := by
+    rw [← mul_rpow hs.le (by positivity), mul_div_cancel₀ _ hs.ne']
+  rw [betaPrimePDF, betaPrimePDF, h3, show a + q - 1 = a - 1 + q by ring,
+    rpow_add (by positivity), show -(a + q) - (b - q) = -a - b by ring]
+  field_simp
+
+/-- The moment of real order $q$ of the beta-prime prior with shapes $a, b > 0$ and scale $s > 0$ is
+$\int \theta^q\, \mu(d\theta) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$
+for $-a < q < b$. -/
+theorem integral_rpow_betaPrimeMeasure (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q : ℝ}
+    (hq : 0 < a + q) (hqb : q < b) :
+    ∫ θ, θ ^ q ∂betaPrimeMeasure a b s
+      = s ^ q * (Gamma (a + q) * Gamma (b - q) / (Gamma a * Gamma b)) := by
+  have := isProbabilityMeasure_betaPrimeMeasure hq (sub_pos.2 hqb) hs
+  have h := integral_betaPrimeMeasure hq (sub_pos.2 hqb) hs fun _ => 1
+  have h3 := (Gamma_pos_of_pos (add_pos ha hb)).ne'
+  simp only [integral_const, probReal_univ, one_smul, mul_one] at h
+  rw [integral_betaPrimeMeasure ha hb hs, setIntegral_congr_fun measurableSet_Ioi fun θ hθ =>
+    betaPrimePDF_mul_rpow ha hb hs hq hqb hθ, integral_const_mul, ← h, beta, beta,
+    show a + q + (b - q) = a + b by ring]
+  field_simp
+
+/-- The moment of order $q > -a$ of the beta-prime prior with shapes $a, b > 0$ and scale $s > 0$ is
+finite exactly when $q < b$. -/
+theorem integrable_rpow_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q : ℝ}
+    (hq : 0 < a + q) : Integrable (fun θ => θ ^ q) (betaPrimeMeasure a b s) ↔ q < b := by
+  refine ⟨fun h => ?_, fun h => .of_integral_ne_zero ?_⟩
+  · have hB := beta_pos ha hb
+    rw [betaPrimeMeasure, integrable_withDensity_iff_integrable_smul'
+      (by unfold betaPrimePDF; fun_prop) (by simp)] at h
+    have h' : IntegrableOn (fun θ => θ ^ (q - b - 1)) (Ioi s) := by
+      refine (IntegrableOn.mono_set h (Ioi_subset_Ioi hs.le)).const_mul
+        (beta a b * s * 2 ^ (a + b) / s ^ (b + 1)) |>.mono' (by fun_prop) ?_
+      filter_upwards [ae_restrict_mem measurableSet_Ioi] with θ (hθs : s < θ)
+      have hθ := hs.trans hθs
+      have h1 : (2 * (θ / s)) ^ (-a - b) ≤ (1 + θ / s) ^ (-a - b) :=
+        rpow_le_rpow_of_nonpos (by positivity) (by linarith [(one_lt_div hs).2 hθs])
+          (by linarith)
+      rw [norm_of_nonneg (by positivity), smul_eq_mul,
+        ENNReal.toReal_ofReal (by unfold betaPrimePDF; positivity), betaPrimePDF]
+      calc θ ^ (q - b - 1) = beta a b * s * 2 ^ (a + b) / s ^ (b + 1)
+            * (1 / (beta a b * s) * (θ / s) ^ (a - 1) * (2 * (θ / s)) ^ (-a - b) * θ ^ q) := by
+            rw [show -a - b = -(a + b) by ring, rpow_neg (by positivity),
+              mul_rpow zero_le_two (by positivity), div_rpow hθ.le hs.le, div_rpow hθ.le hs.le]
+            simp only [rpow_sub hθ, rpow_sub hs, rpow_add hθ, rpow_add hs, rpow_one]
+            field_simp
+        _ ≤ _ := by gcongr
+    linarith [(integrableOn_Ioi_rpow_iff hs).1 h']
+  · rw [integral_rpow_betaPrimeMeasure ha hb hs hq h]
+    have := sub_pos.2 h
+    positivity
+
+/-- The derivative of real order $0 \le q < b$ of the moment-generating function of the beta-prime
+prior with shapes $a, b > 0$ and scale $s > 0$ at the last point where it is finite is the moment
+$D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$. -/
+theorem caputoDeriv_betaPrimeMeasure_zero (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q : ℝ}
+    (hq : 0 ≤ q) (hqb : q < b) :
+    caputoDeriv q (priorMgf (betaPrimeMeasure a b s)) 0
+      = s ^ q * (Gamma (a + q) * Gamma (b - q) / (Gamma a * Gamma b)) := by
+  have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
+  rw [caputoDeriv_priorMgf betaPrimeMeasure_pos (by simp) hq,
+    ← integral_rpow_betaPrimeMeasure ha hb hs (by positivity) hqb]
+  simp
 
 end Jumufraktiv

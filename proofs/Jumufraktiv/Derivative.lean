@@ -35,6 +35,9 @@ theorem caputoDeriv_natCast (n : ℕ) (f : ℝ → ℝ) (t : ℝ) :
     caputoDeriv n f t = iteratedDerivWithin n f (Iic t) t := by
   simp [caputoDeriv]
 
+theorem caputoDeriv_zero (f : ℝ → ℝ) (t : ℝ) : caputoDeriv 0 f t = f t := by
+  simp [caputoDeriv]
+
 /-- At a whole order $n$ the derivative is the ordinary $n$-th derivative of every function that has
 $n$ continuous derivatives around $t$. -/
 theorem caputoDeriv_natCast_of_contDiffAt {n : ℕ} {f : ℝ → ℝ} (hf : ContDiffAt ℝ n f t) :
