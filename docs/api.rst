@@ -17,7 +17,7 @@ The main classes, with a tutorial that uses each:
      - Example
    * - choose a prior by name, or supply one
      - :class:`MGFPrior`
-     - :doc:`tutorials/pump_failure`
+     - :doc:`tutorials/choosing_prior`
    * - evidence and posterior of one positive parameter
      - :class:`MGFDerivative`
      - :doc:`tutorials/pump_failure`

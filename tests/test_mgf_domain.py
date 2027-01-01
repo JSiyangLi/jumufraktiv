@@ -183,3 +183,19 @@ def test_a_moment_below_the_bound_is_still_admitted_at_the_origin():
     post = MGFDerivative(prior, data=[1], likelihood="poisson", scale=1.0)
 
     assert np.isfinite(float(post.post_mgf(1.0, log=False)))
+
+
+@pytest.mark.parametrize("name", sorted(n for n, b in MGF_BOUNDS.items() if b < np.inf))
+@pytest.mark.parametrize("function", ["mgf", "cgf"])
+def test_the_mgf_of_a_prior_is_refused_beyond_its_domain(name, function):
+    """A formula evaluated there can be finite, and even negative."""
+    prior = MGFPrior.from_registry(name, params=PRIOR_PARAMS[name])
+    with pytest.raises(ValueError, match=r"finite only|exists only|must be"):
+        getattr(prior, function)(MGF_BOUNDS[name] + 0.37)
+
+
+def test_the_jax_mgf_of_the_gamma_prior_ends_with_its_domain():
+    prior = MGFPrior.from_registry("gamma", params={"alpha": 3.0, "beta": 6.0})
+    assert float(prior.mgf_jax(5.0)) == pytest.approx(216.0)
+    assert np.isnan(float(prior.mgf_jax(6.0)))
+    assert np.isnan(float(prior.mgf_jax(7.0)))

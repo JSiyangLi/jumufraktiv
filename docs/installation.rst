@@ -59,3 +59,4 @@ Next steps
 
 :doc:`tutorial` explains the calculation and the main methods. The
 :doc:`pump failure example <tutorials/pump_failure>` is the first complete analysis.
+:doc:`tutorials/choosing_prior` describes the built-in priors by group.

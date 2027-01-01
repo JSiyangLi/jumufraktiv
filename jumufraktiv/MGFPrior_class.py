@@ -12,7 +12,7 @@ Examples
 --------
 >>> # Build from registry
 >>> gamma_prior = MGFPrior.from_registry('gamma', params={'alpha': 2.0, 'beta': 3.0})
->>> gamma_prior.mgf(-1.0)
+>>> float(gamma_prior.mgf(-1.0))
 0.5625
 
 >>> # Manual construction with symbolic expressions
@@ -285,7 +285,7 @@ class MGFPrior:
     >>> gamma_prior = MGFPrior.from_registry(
     ...     'gamma', params={'alpha': 2.0, 'beta': 3.0}
     ... )
-    >>> gamma_prior.mgf(-1.0)
+    >>> float(gamma_prior.mgf(-1.0))
     0.5625
     """
 
@@ -731,7 +731,7 @@ class MGFPrior:
         >>> gamma_prior = MGFPrior.from_registry(
         ...     'gamma', params={'alpha':2.0, 'beta':3.0}
         ... )
-        >>> gamma_prior.mgf(-1.0)
+        >>> float(gamma_prior.mgf(-1.0))
         0.5625
 
         >>> # With symbolic simplification

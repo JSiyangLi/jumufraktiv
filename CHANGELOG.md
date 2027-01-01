@@ -77,6 +77,9 @@ without a deprecation period.
 - **A built-in prior `"tempered stable"`**, with index `alpha`, tempering rate `lam` and scale
   `delta`. The derivative of its MGF at every real order comes from a contour integral, and its
   density from a table. `alpha = 1/2` is the inverse Gaussian prior.
+- **Two guides in the documentation.** "Choosing a prior" groups the built-in priors by their tails and
+  limits and tabulates their properties. "Derivatives by formula and by integral" compares the two
+  ways in which the default method computes a derivative.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -420,6 +423,8 @@ The entries of this first list change results. Each gives a value before and aft
 scale unless it says otherwise. The values after were checked against closed forms or independent
 quadrature.
 
+- **The MGF of the gamma prior outside its range.** With shape 3 and rate 3, `prior.mgf(4)` was -27. It
+  raises an error now, as for the other priors, and the JAX version returns `nan`.
 - **Posterior moments, MGF, CDF and predictive lost digits at a large order or rate.** Pareto with
   `alpha = 2.5`, `xi = 3`, a Poisson count of 2 and `scale=1e12`: the posterior mean was 3.00006 and is
   now 3 + 1.0e-12. `MGFLinearModel` and posteriors used as priors had the same defect. An explicit
