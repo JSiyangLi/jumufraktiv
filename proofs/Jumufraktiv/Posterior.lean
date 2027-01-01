@@ -13,15 +13,18 @@ namespace Jumufraktiv
 open MeasureTheory ProbabilityTheory Set Real
 open scoped NNReal Nat
 
-variable {μ : Measure ℝ} {a b c t₀ : ℝ} {L : ℝ → ℝ} {ι : Type*}
+section Definition
+
+variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {L : Ω → ℝ}
 
 /-- The posterior of the parameter under the prior $\mu$ and the likelihood $L$. It is the measure
-with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. Lean divides by 0 with the
-result 0, so it is the zero measure when the evidence is 0 or infinite. -/
-noncomputable def posterior (μ : Measure ℝ) (L : ℝ → ℝ) : Measure ℝ :=
+with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. The parameter can be a
+number or a vector. Lean divides by 0 with the result 0, so it is the zero measure when the evidence
+is 0 or infinite. -/
+noncomputable def posterior (μ : Measure Ω) (L : Ω → ℝ) : Measure Ω :=
   μ.withDensity fun θ => ENNReal.ofReal (L θ / ∫ x, L x ∂μ)
 
-theorem posterior_congr_ae {L' : ℝ → ℝ} (h : L =ᵐ[μ] L') : posterior μ L = posterior μ L' := by
+theorem posterior_congr_ae {L' : Ω → ℝ} (h : L =ᵐ[μ] L') : posterior μ L = posterior μ L' := by
   rw [posterior, integral_congr_ae h]
   exact withDensity_congr_ae (h.mono fun θ hθ => by simp only [hθ])
 
@@ -38,7 +41,7 @@ theorem isProbabilityMeasure_posterior (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ
 /-- Let the likelihood be nonnegative and measurable. The integral of $f$ over the posterior is
 $\int f(\theta)\, L(\theta)\, \mu(d\theta) / \int L\, d\mu$. Lean gives both sides the value 0 when
 the evidence is 0 or infinite, or when $f L$ has no finite integral. -/
-theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : ℝ → ℝ) :
+theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : Ω → ℝ) :
     ∫ θ, f θ ∂posterior μ L = (∫ θ, f θ * L θ ∂μ) / ∫ θ, L θ ∂μ := by
   rw [posterior, integral_withDensity_eq_integral_toReal_smul₀ (by fun_prop) (by simp),
     ← integral_div]
@@ -48,7 +51,7 @@ theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : �
 
 /-- Let the likelihood be nonnegative and the evidence finite and not 0. A function $f$ has a finite
 integral over the posterior exactly when $f L$ has a finite integral over the prior. -/
-theorem integrable_posterior_iff (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) (f : ℝ → ℝ) :
+theorem integrable_posterior_iff (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) (f : Ω → ℝ) :
     Integrable f (posterior μ L) ↔ Integrable (fun θ => f θ * L θ) μ := by
   have hm := (Integrable.of_integral_ne_zero hne).1.aemeasurable
   rw [posterior, integrable_withDensity_iff_integrable_smul₀' (by fun_prop) (by simp),
@@ -56,6 +59,10 @@ theorem integrable_posterior_iff (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ
   refine integrable_congr (hL.mono fun θ hθ => ?_)
   simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
   ring
+
+end Definition
+
+variable {μ : Measure ℝ} {a b c t₀ : ℝ} {L : ℝ → ℝ} {ι : Type*}
 
 /-- The evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ with a real $a \ge 0$ is finite if
 the moment-generating function of the prior is finite at some $t_0 > -b$. The prior has only

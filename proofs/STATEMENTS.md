@@ -378,54 +378,57 @@ Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 ## Jumufraktiv.Posterior
 
 ### `Jumufraktiv.posterior`
-<!-- Jumufraktiv.posterior | 18233336059464154244 | 12881422192704842225 -->
+<!-- Jumufraktiv.posterior | 16658759864964345798 | 1979708596568139058 -->
 
 The posterior of the parameter under the prior $\mu$ and the likelihood $L$. It is the measure
-with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. Lean divides by 0 with the
-result 0, so it is the zero measure when the evidence is 0 or infinite.
+with the density $L(\theta) / \int L\, d\mu$ with respect to the prior. The parameter can be a
+number or a vector. Lean divides by 0 with the result 0, so it is the zero measure when the evidence
+is 0 or infinite.
 
 ```lean
-Jumufraktiv.posterior (μ : MeasureTheory.Measure ℝ) (L : ℝ → ℝ) : MeasureTheory.Measure ℝ :=
-  μ.withDensity fun θ => ENNReal.ofReal (L θ / ∫ (x : ℝ), L x ∂μ)
+Jumufraktiv.posterior.{u_1} {Ω : Type u_1} [MeasurableSpace Ω] (μ : MeasureTheory.Measure Ω) (L : Ω → ℝ) :
+  MeasureTheory.Measure Ω :=
+  μ.withDensity fun θ => ENNReal.ofReal (L θ / ∫ (x : Ω), L x ∂μ)
 ```
 
 ### `Jumufraktiv.isProbabilityMeasure_posterior`
-<!-- Jumufraktiv.isProbabilityMeasure_posterior | 8760344730795196644 | 4218558347545309667 -->
+<!-- Jumufraktiv.isProbabilityMeasure_posterior | 408420410392293702 | 4218558347545309667 -->
 
 When the evidence is finite and not 0, the posterior is a probability distribution. The
 likelihood is nonnegative. An integral that is not 0 in Lean is finite.
 
 ```lean
-Jumufraktiv.isProbabilityMeasure_posterior {μ : MeasureTheory.Measure ℝ} {L : ℝ → ℝ} (hL : (0 : ℝ → ℝ) ≤ᵐ[μ] L)
-  (hne : ∫ (θ : ℝ), L θ ∂μ ≠ (0 : ℝ)) : MeasureTheory.IsProbabilityMeasure (Jumufraktiv.posterior μ L)
+Jumufraktiv.isProbabilityMeasure_posterior.{u_1} {Ω : Type u_1} [MeasurableSpace Ω] {μ : MeasureTheory.Measure Ω}
+  {L : Ω → ℝ} (hL : (0 : Ω → ℝ) ≤ᵐ[μ] L) (hne : ∫ (θ : Ω), L θ ∂μ ≠ (0 : ℝ)) :
+  MeasureTheory.IsProbabilityMeasure (Jumufraktiv.posterior μ L)
 ```
 
 Rests on: `Jumufraktiv.posterior`
 
 ### `Jumufraktiv.integral_posterior`
-<!-- Jumufraktiv.integral_posterior | 12488737573843132229 | 17988132764268000214 -->
+<!-- Jumufraktiv.integral_posterior | 4214925929421662672 | 17988132764268000214 -->
 
 Let the likelihood be nonnegative and measurable. The integral of $f$ over the posterior is
 $\int f(\theta)\, L(\theta)\, \mu(d\theta) / \int L\, d\mu$. Lean gives both sides the value 0 when
 the evidence is 0 or infinite, or when $f L$ has no finite integral.
 
 ```lean
-Jumufraktiv.integral_posterior {μ : MeasureTheory.Measure ℝ} {L : ℝ → ℝ} (hL : (0 : ℝ → ℝ) ≤ᵐ[μ] L)
-  (hm : AEMeasurable L μ) (f : ℝ → ℝ) :
-  ∫ (θ : ℝ), f θ ∂Jumufraktiv.posterior μ L = (∫ (θ : ℝ), f θ * L θ ∂μ) / ∫ (θ : ℝ), L θ ∂μ
+Jumufraktiv.integral_posterior.{u_1} {Ω : Type u_1} [MeasurableSpace Ω] {μ : MeasureTheory.Measure Ω} {L : Ω → ℝ}
+  (hL : (0 : Ω → ℝ) ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : Ω → ℝ) :
+  ∫ (θ : Ω), f θ ∂Jumufraktiv.posterior μ L = (∫ (θ : Ω), f θ * L θ ∂μ) / ∫ (θ : Ω), L θ ∂μ
 ```
 
 Rests on: `Jumufraktiv.posterior`
 
 ### `Jumufraktiv.integrable_posterior_iff`
-<!-- Jumufraktiv.integrable_posterior_iff | 18248209680253074704 | 3368594012496507737 -->
+<!-- Jumufraktiv.integrable_posterior_iff | 8886665315240705783 | 3368594012496507737 -->
 
 Let the likelihood be nonnegative and the evidence finite and not 0. A function $f$ has a finite
 integral over the posterior exactly when $f L$ has a finite integral over the prior.
 
 ```lean
-Jumufraktiv.integrable_posterior_iff {μ : MeasureTheory.Measure ℝ} {L : ℝ → ℝ} (hL : (0 : ℝ → ℝ) ≤ᵐ[μ] L)
-  (hne : ∫ (θ : ℝ), L θ ∂μ ≠ (0 : ℝ)) (f : ℝ → ℝ) :
+Jumufraktiv.integrable_posterior_iff.{u_1} {Ω : Type u_1} [MeasurableSpace Ω] {μ : MeasureTheory.Measure Ω} {L : Ω → ℝ}
+  (hL : (0 : Ω → ℝ) ≤ᵐ[μ] L) (hne : ∫ (θ : Ω), L θ ∂μ ≠ (0 : ℝ)) (f : Ω → ℝ) :
   MeasureTheory.Integrable f (Jumufraktiv.posterior μ L) ↔ MeasureTheory.Integrable (fun θ => f θ * L θ) μ
 ```
 
@@ -479,7 +482,7 @@ Jumufraktiv.integral_kernel_dirac_zero {a : ℝ} (c : ℝ) (ha : a ≠ (0 : ℝ)
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff`
-<!-- Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff | 2177065558431023502 | 8789313800040274786 -->
+<!-- Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff | 3995552631547484983 | 8789313800040274786 -->
 
 The posterior under the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ is a probability
 distribution exactly when the evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ is finite.
@@ -498,7 +501,7 @@ Jumufraktiv.isProbabilityMeasure_posterior_kernel_iff {μ : MeasureTheory.Measur
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.priorMgf_posterior`
-<!-- Jumufraktiv.priorMgf_posterior | 8618183236949375673 | 8268543783626486541 -->
+<!-- Jumufraktiv.priorMgf_posterior | 15432408649639682242 | 8268543783626486541 -->
 
 The moment-generating function of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
 with $c > 0$ and a real $a$ is $D^a M(r - b) / D^a M(-b)$ at $r$. The prior has only positive
@@ -518,7 +521,7 @@ Jumufraktiv.priorMgf_posterior {μ : MeasureTheory.Measure ℝ} {b c : ℝ} (hpo
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`
 
 ### `Jumufraktiv.integral_rpow_posterior`
-<!-- Jumufraktiv.integral_rpow_posterior | 17543659868796257201 | 9335761166748203452 -->
+<!-- Jumufraktiv.integral_rpow_posterior | 16938992671622133382 | 9335761166748203452 -->
 
 The moment of real order $q$ of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$
 with $c > 0$ and a real $a$ is $\int \theta^q\, \mathrm{post}(d\theta) = D^{a+q} M(-b) / D^a M(-b)$
@@ -539,7 +542,7 @@ Jumufraktiv.integral_rpow_posterior {μ : MeasureTheory.Measure ℝ} {b c : ℝ}
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
 ### `Jumufraktiv.integrable_rpow_posterior_iff`
-<!-- Jumufraktiv.integrable_rpow_posterior_iff | 17163672200200688893 | 423658702525352183 -->
+<!-- Jumufraktiv.integrable_rpow_posterior_iff | 970214327428251241 | 423658702525352183 -->
 
 Let the evidence of the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ be finite, for a
 prior with only positive values. The moment of real order $q$ of the posterior is finite exactly
@@ -556,7 +559,7 @@ Jumufraktiv.integrable_rpow_posterior_iff {μ : MeasureTheory.Measure ℝ} {a b 
 Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.posterior`
 
 ### `Jumufraktiv.posterior_prod_poisson`
-<!-- Jumufraktiv.posterior_prod_poisson | 2750766879151754696 | 15046234889622516061 -->
+<!-- Jumufraktiv.posterior_prod_poisson | 11419646387970103361 | 15046234889622516061 -->
 
 The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and
@@ -573,7 +576,7 @@ Jumufraktiv.posterior_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.posterior_prod_gammaPDFReal`
-<!-- Jumufraktiv.posterior_prod_gammaPDFReal | 12728414883539624202 | 4895112921698058669 -->
+<!-- Jumufraktiv.posterior_prod_gammaPDFReal | 2275764041265223391 | 4895112921698058669 -->
 
 The posterior given observations $y_i > 0$ from gamma distributions with known shapes
 $\alpha_i$ and the unknown rate $\theta$ is the posterior under the likelihood
@@ -759,7 +762,7 @@ Jumufraktiv.integral_prod_poisson_gammaMeasure.{u_1} {α β : ℝ} {ι : Type u_
 ```
 
 ### `Jumufraktiv.posterior_gammaMeasure`
-<!-- Jumufraktiv.posterior_gammaMeasure | 13683472785354362032 | 412291039366856041 -->
+<!-- Jumufraktiv.posterior_gammaMeasure | 329623020407221171 | 412291039366856041 -->
 
 The posterior of a gamma prior is a gamma distribution. With shape $\alpha > 0$, rate
 $\beta > 0$ and the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ and real $a > -\alpha$ and
@@ -775,7 +778,7 @@ Jumufraktiv.posterior_gammaMeasure {α β : ℝ} (hα : (0 : ℝ) < α) (hβ : (
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.posterior_prod_poisson_gammaMeasure`
-<!-- Jumufraktiv.posterior_prod_poisson_gammaMeasure | 10376493676616323690 | 8965855241227234252 -->
+<!-- Jumufraktiv.posterior_prod_poisson_gammaMeasure | 905807000305399660 | 8965855241227234252 -->
 
 Under the gamma prior with shape $\alpha > 0$ and rate $\beta > 0$, the posterior given
 independent Poisson counts $y_i$ with means $E_i\theta$ is the gamma distribution with shape
@@ -975,7 +978,7 @@ Jumufraktiv.Example.evidence_flat :
 Rests on: `Jumufraktiv.Example.flat`
 
 ### `Jumufraktiv.Example.posterior_mgf_flat`
-<!-- Jumufraktiv.Example.posterior_mgf_flat | 14079709695900991021 | 14349082535638844903 -->
+<!-- Jumufraktiv.Example.posterior_mgf_flat | 1417493245577732476 | 14349082535638844903 -->
 
 The moment-generating function of the posterior of this example is $(3/2)^6 = 729/64$ at
 $r = 1$.
@@ -994,7 +997,7 @@ Jumufraktiv.Example.posterior_mgf_flat :
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.posterior`, `Jumufraktiv.Example.flat`
 
 ### `Jumufraktiv.Example.posterior_gamma`
-<!-- Jumufraktiv.Example.posterior_gamma | 2845988537746854233 | 16850671853297039237 -->
+<!-- Jumufraktiv.Example.posterior_gamma | 17434898750028850050 | 16850671853297039237 -->
 
 The same counts and exposures under the gamma prior with shape 2 and rate 3 give the gamma
 distribution with shape 7 and rate 6 as the posterior.
@@ -1027,7 +1030,7 @@ Jumufraktiv.Example.evidence_gammaLikelihood :
 ```
 
 ### `Jumufraktiv.Example.posterior_half_moment`
-<!-- Jumufraktiv.Example.posterior_half_moment | 5607290848622207385 | 13929194112115097745 -->
+<!-- Jumufraktiv.Example.posterior_half_moment | 14790388209764461936 | 13929194112115097745 -->
 
 The posterior of this example has the moment of order 1/2 equal to $3\sqrt{2\pi} / 8$.
 
@@ -1116,7 +1119,7 @@ Jumufraktiv.Example.differentiableWithinAt_heavyTail_iff (n : ℕ) :
 Rests on: `Jumufraktiv.priorMgf`, `Jumufraktiv.Example.heavyTail`
 
 ### `Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff`
-<!-- Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff | 10542964474106940450 | 1262325768886648986 -->
+<!-- Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff | 7264974297474106901 | 1262325768886648986 -->
 
 Under this heavy-tailed prior and the likelihood $\theta^a$, which has $c = 1$ and $b = 0$, the
 posterior is a probability distribution exactly when $a < 7/2$.
@@ -1131,7 +1134,7 @@ Jumufraktiv.Example.isProbabilityMeasure_heavyTail_iff (a : ℝ) :
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.Example.posterior_moment_heavyTail`
-<!-- Jumufraktiv.Example.posterior_moment_heavyTail | 17580400423222292634 | 9451442457005502396 -->
+<!-- Jumufraktiv.Example.posterior_moment_heavyTail | 3418699413192624736 | 9451442457005502396 -->
 
 Under this heavy-tailed prior and the likelihood $\theta$, which has $c = 1$, $a = 1$ and
 $b = 0$, the posterior has the moment of order 3/2 equal to 5/2. It is the ratio of
@@ -1148,7 +1151,7 @@ Jumufraktiv.Example.posterior_moment_heavyTail :
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.Example.integrable_posterior_heavyTail_iff`
-<!-- Jumufraktiv.Example.integrable_posterior_heavyTail_iff | 14027565697033105584 | 5509515632437939639 -->
+<!-- Jumufraktiv.Example.integrable_posterior_heavyTail_iff | 15888859679198303180 | 5509515632437939639 -->
 
 The moment of order $q$ of this posterior is finite exactly when $q < 5/2$.
 
