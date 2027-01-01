@@ -33,6 +33,9 @@ without a deprecation period.
   latent parameters or have an offset, the likelihoods of the package, updating in steps, predictions,
   the distribution function and quantiles of the posterior, and the closed forms of the other priors.
   The map lists what is not proved.
+- **Documentation pages on the Lean proofs**: what is proved and what is not, every result with its
+  conditions, code, tests and Lean statement, and a map of which result uses which. They are built from
+  the files in `proofs/`.
 - **`MGFLinearModel.clusters`**: the contribution of each cluster of latent parameters to the log
   evidence, with its observations, the method that computed it and the size of its expansion.
   `log_constant` holds the part that belongs to no cluster. The error for an expansion that is too

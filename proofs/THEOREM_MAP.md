@@ -4,6 +4,8 @@ Each result in words and as a formula, with its conditions, the Python code that
 that check the code. The names after "Lean" are in the namespace `Jumufraktiv`, and
 [`STATEMENTS.md`](STATEMENTS.md) gives each of them in words and in Lean.
 
+The documentation is built from this file. It adds a search box and a map of which result uses which.
+
 These symbols and terms have the same meaning in every result, unless the result says otherwise:
 
 - **Prior $\mu$:** the distribution of the unknown parameter $\theta > 0$ before the data. A proper prior has

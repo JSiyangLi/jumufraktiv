@@ -142,7 +142,7 @@ them.
 | `numeric_symbolic_decision.py` | whether SymPy or JAX supplies the cumulants for `bell` |
 | `data/`, `docs/tutorials/` | the NGC 2516 counts, and the tutorials. The cake, ship and coal-mining tutorials download their data. `choosing_prior.py` and `derivative_routes.py` are guides, listed in `docs/index.rst`. The others are listed in `docs/examples.rst` |
 | `examples/`, `notebooks/` | a longer script for the NGC 2516 counts, the two notebooks |
-| `proofs/` | Lean proofs of the exact identities. `proofs/THEOREM_MAP.md` names the Python code of each. Not shipped |
+| `proofs/` | Lean proofs of the exact identities. `proofs/THEOREM_MAP.md` has each result in words and names its Python code and its tests. `docs/_ext/proofs.py` builds the pages in `docs/proofs/` from it and from `proofs/STATEMENTS.md`, which Lean writes. `tests/test_proofs_page.py` fails on a name that does not exist. In the sdist and not in the wheel |
 
 **Layer rules**
 
