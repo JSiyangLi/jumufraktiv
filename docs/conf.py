@@ -61,7 +61,8 @@ autodoc_default_options = {
 }
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "dev"]
+# A `.py` file in this folder is a tutorial to MyST-NB, and these two are not.
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "_ext", "dev"]
 
 
 # -- Options for HTML output -------------------------------------------------

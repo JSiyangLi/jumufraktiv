@@ -5,6 +5,7 @@
 Sphinx. Lean checks in its own CI job that ``STATEMENTS.md`` is up to date.
 """
 
+import ast
 import importlib.util
 import json
 import math
@@ -80,13 +81,13 @@ def in_field(name, new):
             in_field("Used by", "`no_such_file.py`"),
             "no_such_file.py is not in the pack",
         ),
-        (in_field("Used by", "a function"), "'Used by' names nothing of the package"),
+        (in_field("Used by", "a function"), "'Used by' names nothing"),
         (
             in_field("Tested by", "`test_linear_model.py::test_no`"),
             "test_no is not a test",
         ),
         (in_field("Tested by", "`test_linear_model.py`"), "model.py is not a test"),
-        (in_field("Tested by", "a test"), "'Tested by' names no test"),
+        (in_field("Tested by", "a test"), "'Tested by' names nothing"),
         (edit(r"\$\$.*?\$\$", ""), "no formula"),
         (edit("^## Not proved", "## Other"), "no list under"),
         (edit(r"^(### [^\n]*)\n", r"\1\n\n\1\n"), "two headings with the address"),
@@ -110,7 +111,7 @@ def test_an_unknown_field_is_refused(tmp_path):
         "**Holds when:**", "**Hold when:**", 1
     )
     changed.write_text(text, encoding="utf-8")
-    with pytest.raises(extension.ProofError, match="unknown field"):
+    with pytest.raises(extension.ProofError, match="unknown or second field"):
         extension.Proofs(map_file=changed)
 
 
@@ -158,7 +159,7 @@ def test_every_directive_is_on_a_page_and_builds():
 
 
 def test_every_result_has_a_card_and_a_place_on_the_map():
-    """A card has its address, its Lean statements and links to cards that exist."""
+    """A card has its address and its Lean statements, and every link ends at a card."""
     proofs = extension.Proofs()
     slugs = {entry.slug for entry in proofs.entries}
     results = build(".. proof-explorer::")
@@ -172,17 +173,21 @@ def test_every_result_has_a_card_and_a_place_on_the_map():
         text = cards[entry.slug].astext()
         assert all(proofs.statement(name).lean in text for name in entry.lean_names)
 
-    chips = {
-        i
-        for node in build(".. proof-map::").findall(nodes.list_item)
-        for i in node["ids"]
-    }
+    places = build(".. proof-map::")
+    chips = {i for node in places.findall(nodes.list_item) for i in node["ids"]}
     assert chips == {f"map-{slug}" for slug in slugs}
+    data = re.search(r"<script[^>]*>(.*)</script>", places.astext())[1]
+    uses = json.loads(data)
+    assert set(uses) == slugs
+    assert any(uses.values())
 
-    graph = json.loads(json.dumps(proofs.graph()))
-    assert {record["id"] for record in graph} == slugs
-    assert {slug for record in graph for slug in record["rests"]} <= slugs
-    assert any(record["rests"] for record in graph)
+    links = {
+        node["refuri"]
+        for page in (results, places)
+        for node in page.findall(nodes.reference)
+        if node["internal"]
+    }
+    assert {link.partition("#")[2].removeprefix("map-") for link in links} <= slugs
 
 
 def test_the_explained_theorem_must_contain_the_explained_parts():
@@ -193,12 +198,23 @@ def test_the_explained_theorem_must_contain_the_explained_parts():
         build(block.replace(part, "(hfalse : False)"))
 
 
-def test_the_chain_links_to_headings_that_exist():
-    """A renamed heading of the map stops the build of the diagram."""
-    with pytest.raises(Exception, match="no heading 'No such heading'"):
-        build(
-            ".. proof-chain::\n\n   1 | Box | No such heading\n   $$ 1 $$\n   Text.\n"
-        )
+def test_the_overview_links_to_headings_that_exist():
+    """A box on the first page names a section or a result by its label."""
+    page = (PAGES / "index.rst").read_text(encoding="utf-8")
+    labels = re.findall(r":link: (proof-\S+)", page)
+    assert labels
+    assert set(labels) <= set(build(".. proof-explorer::").nameids)
+
+
+def test_sphinx_does_not_take_the_extension_for_a_tutorial():
+    """MyST-NB makes a page of every Python file that is not in `exclude_patterns`."""
+    config = (ROOT / "docs" / "conf.py").read_text(encoding="utf-8")
+    excluded = ast.literal_eval(
+        re.search(r"^exclude_patterns = (\[.*?\])$", config, flags=re.M | re.S)[1]
+    )
+    files = {path.relative_to(ROOT / "docs") for path in ROOT.glob("docs/**/*.py")}
+    pages = {path for path in files if path.parts[0] not in {*excluded, "tutorials"}}
+    assert pages == set()
 
 
 def test_the_python_example_agrees_with_its_comments():

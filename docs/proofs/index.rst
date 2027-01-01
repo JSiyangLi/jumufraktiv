@@ -1,10 +1,14 @@
 What is proved
 ==============
 
-The main formulas of jumufraktiv are proved in `Lean <https://lean-lang.org>`__, a language in which a
-computer checks each step of a proof. A proof covers every prior and every data set that meets its
-conditions. It is about the formula in exact real numbers. The Python code computes with rounded numbers,
-and the :ref:`tests named with each result <proof-results>` compare its output with known values.
+jumufraktiv computes the evidence and the posterior from derivatives of the moment-generating function (MGF)
+of the prior. The main formulas behind it are proved in `Lean <https://lean-lang.org>`__, a language in which a
+computer checks each step of a proof.
+
+Each result states its conditions. If your prior, your likelihood and your data meet them, the formula is
+exact. The numbers that the package returns come from Python code, which evaluates the formula with rounded
+numbers. No proof covers this code. The tests named with :doc:`each result <results>` compare its output
+with known values.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -15,7 +19,7 @@ and the :ref:`tests named with each result <proof-results>` compare its output w
 
       Search every result by topic, by function or by test, with its conditions and its Lean statement.
 
-   .. grid-item-card:: What rests on what
+   .. grid-item-card:: Which result uses which
       :link: map
       :link-type: doc
 
@@ -24,41 +28,95 @@ and the :ref:`tests named with each result <proof-results>` compare its output w
 From the prior to the posterior
 -------------------------------
 
-The package computes one quantity, the derivative :math:`D^a M(-b)` of the moment-generating function
-(MGF) of the prior. The other formulas follow from it. An arrow means that the lower box uses the upper
-one, and each title leads to its results.
+The main quantity in the formulas is the derivative :math:`D^a M(-b)` of the MGF. An arrow means that a row
+uses the rows above it. Each box is a link to its results.
 
-.. proof-chain::
+.. grid:: 1 1 2 2
+   :gutter: 3
+   :margin: 0
 
-   1 | Prior | Priors
-   $$ M(t) = \int e^{t\theta}\, \mu(d\theta) $$
-   A distribution $\mu$ of a positive parameter $\theta$, through its MGF.
+   .. grid-item-card:: Prior
+      :link: proof-priors
+      :link-type: ref
+      :text-align: center
 
-   1 | Likelihood | Observations multiply to one likelihood
-   $$ L(\theta) = c\, \theta^a e^{-b\theta} $$
-   The data enter through $a$, $b$ and $c$.
+      .. math:: M(t) = \int e^{t\theta}\, \mu(d\theta)
 
-   2 | Derivative of the MGF | Derivatives of the moment-generating function are integrals
-   $$ D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta) $$
-   The derivative of any real order $a \ge 0$ is an integral over the prior.
+      A distribution :math:`\mu` of a positive parameter :math:`\theta`, through its MGF.
 
-   3 | Evidence | The evidence is a derivative
-   $$ p(y) = c\; D^a M(-b) $$
-   The derivative at $t = -b$ integrates the likelihood over the prior.
+   .. grid-item-card:: Likelihood
+      :link: proof-likelihoods
+      :link-type: ref
+      :text-align: center
 
-   4 | Posterior | The posterior
-   $$ \mathbb{E}[\theta^q \mid y] = \frac{D^{a+q} M(-b)}{D^a M(-b)} $$
-   Moments and predictions are ratios of two derivatives.
+      .. math:: L(\theta) = c\, \theta^a e^{-b\theta}
 
-   4 | Several parameters | The evidence of independent groups
-   $$ p(y) = \prod_j c_j\; D^{A_j} M_j(-B_j) $$
-   Groups with independent priors have one factor each.
+      The likelihoods of the package have this form. The data enter through :math:`a`, :math:`b` and
+      :math:`c`.
+
+.. rst-class:: proof-arrow
+
+↓
+
+.. grid:: 1
+   :margin: 0
+
+   .. grid-item-card:: Derivative of the MGF
+      :link: proof-derivatives-of-the-moment-generating-function-are-integrals
+      :link-type: ref
+      :text-align: center
+
+      .. math:: D^a M(t) = \int \theta^a e^{t\theta}\, \mu(d\theta)
+
+      The derivative of any real order :math:`a \ge 0` is an integral over the prior.
+
+.. rst-class:: proof-arrow
+
+↓
+
+.. grid:: 1
+   :margin: 0
+
+   .. grid-item-card:: Evidence
+      :link: proof-the-evidence-is-a-derivative
+      :link-type: ref
+      :text-align: center
+
+      .. math:: p(y) = c\; D^a M(-b)
+
+      The derivative at :math:`t = -b` integrates the likelihood over the prior.
+
+.. rst-class:: proof-arrow
+
+↓
+
+.. grid:: 1 1 2 2
+   :gutter: 3
+   :margin: 0
+
+   .. grid-item-card:: Posterior
+      :link: proof-the-posterior
+      :link-type: ref
+      :text-align: center
+
+      .. math:: \mathbb{E}[\theta^q \mid y] = \frac{D^{a+q} M(-b)}{D^a M(-b)}
+
+      Moments and predictions are ratios of two derivatives.
+
+   .. grid-item-card:: Several parameters
+      :link: proof-several-latent-parameters
+      :link-type: ref
+      :text-align: center
+
+      .. math:: p(y) = C \sum_k w_k \prod_j D^{A_j + k_j} M_j(-B_j)
+
+      An observation can depend on several parameters, each with its own prior. If its order is whole, its
+      likelihood multiplies out to a finite sum over :math:`k`. Independent groups have one term.
 
 How to read a result
 --------------------
 
-This section reads one theorem. It is about the evidence, which is the probability of the data averaged
-over the prior.
+The evidence is the probability of the data averaged over the prior. Its theorem is the example here.
 
 **In words.** Suppose that the likelihood has the form :math:`c\,\theta^a e^{-b\theta}`. Then its integral
 over the prior is :math:`c` times the derivative of order :math:`a` of the MGF, taken at :math:`-b`.
@@ -77,7 +135,7 @@ the equation follows them.
    prior is 1 or finite, so the prior may be improper.
    `(c a : ℝ)`: The constant $c$ and the order $a$ are real numbers. The order need not be whole.
    `(hint : MeasureTheory.Integrable (fun θ => Real.exp (-b * θ)) μ)`: The MGF is finite at $-b$. Every
-   probability distribution meets this condition when $b \ge 0$.
+   probability distribution on positive values meets this condition when $b \ge 0$.
    `∫ (θ : ℝ), Jumufraktiv.kernel c a b θ ∂μ`: The left side of the formula. `kernel` is the likelihood
    $c\,\theta^a e^{-b\theta}$.
    `c * Jumufraktiv.caputoDeriv a (Jumufraktiv.priorMgf μ) (-b)`: The right side. `caputoDeriv` is the
@@ -110,9 +168,9 @@ the package computes the right side, and a numerical integral over the prior giv
 What is not proved
 ------------------
 
-The proofs do not cover the Python code, its numerical integration, its tolerances and its rounding. The
-approximation for large clusters has :doc:`measured errors </approximate_clusters>` and no proof. These
-formulas have no proof yet:
+The proofs do not cover the Python code, its numerical integration, its tolerances or its rounding. The
+approximation for large clusters has :doc:`measured errors </approximate_clusters>` and no proof. The
+following parts have no proof either:
 
 .. proof-limits::
 

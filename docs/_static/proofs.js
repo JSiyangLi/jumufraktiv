@@ -1,267 +1,200 @@
-/* The search on the page of results, and the map of what rests on what. Both pages are
-   complete without this script. It reads the data that docs/_ext/proofs.py puts on them. */
+/* For the pages that docs/_ext/proofs.py builds: formulas that are typeset when they are
+   needed, the search on the page of results, and the map. Without this script the pages
+   are complete, and MathJax typesets every formula at once. */
 (function () {
   "use strict";
 
-  const LONG = 8; // a longer list on the map starts with this many results
+  const cards = Array.from(document.querySelectorAll(".proof-card"));
 
-  const read = (id) => {
-    const node = document.getElementById(id);
-    return node && JSON.parse(node.textContent);
-  };
+  // -- Formulas ----------------------------------------------------------------
 
-  /** Make an element. `children` are elements or text. */
-  function make(tag, attributes, ...children) {
-    const node = document.createElement(tag);
-    for (const [name, value] of Object.entries(attributes || {})) {
-      node.setAttribute(name, value);
+  /* The page of results has more than 1,500 formulas. This script runs before MathJax and
+     hides each card and each fold in it from the first pass, with the class that MathJax
+     ignores. `processHtmlClass` would overrule that class inside elements named `math`. */
+  const LATER = "mathjax_ignore";
+
+  function typeset(node) {
+    if (!node.classList.contains(LATER)) {
+      return;
     }
-    node.append(...children);
-    return node;
+    node.classList.remove(LATER);
+    const startup = window.MathJax.startup;
+    // Without a promise MathJax has not started, and its first pass will find the node.
+    if (startup && startup.promise) {
+      startup.promise = startup.promise.then(() => MathJax.typesetPromise([node]));
+    }
   }
 
-  function option(value, text) {
-    return make("option", { value }, text);
-  }
-
-  // -- The page of results -----------------------------------------------------
-
-  function addSearch(tools, results, filters) {
-    const cards = results.map((result) => ({
-      result,
-      node: document.getElementById(result.id),
-    }));
-    const sections = Array.from(document.querySelectorAll(".proof-section"));
-    const title = (section) => {
-      // The link to the heading is part of its text.
-      const heading = section.querySelector("h2");
-      return heading.firstChild.textContent;
+  if (cards.length && "IntersectionObserver" in window) {
+    window.MathJax = window.MathJax || {};
+    window.MathJax.options = {
+      ...window.MathJax.options,
+      processHtmlClass: "mathjax_process",
     };
+    const near = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            near.unobserve(entry.target);
+            typeset(entry.target);
+          }
+        }
+      },
+      { rootMargin: "100% 0%" },
+    );
+    for (const card of cards) {
+      const fold = card.querySelector("details");
+      fold.classList.add(LATER);
+      // A click, a key and the browser's own search all open a fold with this event.
+      fold.addEventListener("toggle", () => typeset(fold));
+      card.classList.add(LATER);
+      near.observe(card);
+    }
+    window.addEventListener("beforeprint", () => cards.forEach(typeset));
+  }
 
-    const words = make("input", {
-      type: "search",
-      placeholder: "gamma, evidence, post_mgf, caputoDeriv",
-      autocomplete: "off",
-    });
-    const section = make(
-      "select",
-      {},
-      option("", "All topics"),
-      ...sections.map((node) => option(node.id, title(node))),
+  // -- The search on the page of results ---------------------------------------
+
+  function addSearch() {
+    const sections = Array.from(document.querySelectorAll(".proof-section"));
+    const tools = document.createElement("div");
+    tools.setAttribute("role", "search");
+    tools.className = "proof-tools";
+    tools.innerHTML = `
+      <label>Search
+        <input type="search" placeholder="gamma, evidence, post_mgf" autocomplete="off">
+      </label>
+      <label>Topic <select><option value="">All topics</option></select></label>
+      <p><span role="status"></span> <button type="button">Show all</button></p>`;
+    const [words, topic, status, button] = ["input", "select", "span", "button"].map(
+      (tag) => tools.querySelector(tag),
     );
-    const present = Object.keys(filters).filter((key) =>
-      results.some((result) => result.tags.includes(key)),
+    for (const section of sections) {
+      // The heading also holds the link to itself.
+      const title = section.querySelector("h2").firstChild.textContent;
+      topic.append(new Option(title, section.id));
+    }
+
+    // Of a Lean statement only the name counts, because its code names much of the library.
+    const texts = cards.map((card) =>
+      [
+        ...Array.from(card.children).filter((child) => child.tagName !== "DETAILS"),
+        ...card.querySelectorAll(".proof-name"),
+      ]
+        .map((node) => node.textContent.toLowerCase())
+        .join(" "),
     );
-    const filter = make(
-      "select",
-      {},
-      option("", "All results"),
-      ...present.map((key) => option(key, filters[key])),
-    );
-    const count = make("span", { role: "status" });
-    const clear = make("button", { type: "button" }, "Show all");
 
     function apply() {
       const wanted = words.value.toLowerCase().split(/\s+/).filter(Boolean);
-      let shown = 0;
-      for (const { result, node } of cards) {
-        const match =
-          (!section.value || result.section === section.value) &&
-          (!filter.value || result.tags.includes(filter.value)) &&
-          wanted.every((word) => result.search.includes(word));
-        node.hidden = !match;
-        shown += match ? 1 : 0;
+      cards.forEach((card, i) => {
+        card.hidden =
+          !wanted.every((word) => texts[i].includes(word)) ||
+          Boolean(topic.value && card.parentNode.id !== topic.value);
+      });
+      for (const section of sections) {
+        section.hidden = !section.querySelector(".proof-card:not([hidden])");
       }
-      for (const node of sections) {
-        node.hidden = !node.querySelector(".proof-card:not([hidden])");
-      }
+      const shown = cards.filter((card) => !card.hidden).length;
       const all = shown === cards.length;
-      count.textContent = all
-        ? `${shown} results`
-        : shown
-          ? `${shown} of ${cards.length} results`
-          : "No result has all of these words.";
-      clear.hidden = all;
+      status.textContent = all ? `${shown} results` : `${shown} of ${cards.length} results`;
+      button.hidden = all;
     }
 
     function reset() {
       words.value = "";
-      section.value = "";
-      filter.value = "";
+      topic.value = "";
       apply();
     }
 
-    /** A link to a card that the filters hide shows all cards again. */
-    function reveal() {
-      const target = document.getElementById(
-        decodeURIComponent(location.hash.slice(1)),
-      );
-      if (target && target.closest("[hidden]")) {
-        reset();
-        target.scrollIntoView();
-      }
-    }
-
     words.addEventListener("input", apply);
-    section.addEventListener("change", apply);
-    filter.addEventListener("change", apply);
-    clear.addEventListener("click", () => {
+    topic.addEventListener("change", apply);
+    button.addEventListener("click", () => {
       reset();
       words.focus();
     });
-    window.addEventListener("hashchange", reveal);
-    // A click on a link to the address that the page already has changes no hash.
+    // A link to a card that the search hides shows all cards again, before it is followed.
     document.addEventListener("click", (event) => {
-      if (event.target.closest('a[href^="#"]')) {
-        setTimeout(reveal);
+      const link = event.target.closest('a[href^="#"]');
+      const target = link && document.getElementById(link.hash.slice(1));
+      if (target && target.closest("[hidden]")) {
+        reset();
       }
     });
-
-    tools.append(
-      make(
-        "div",
-        { class: "proof-controls", role: "search", "aria-label": "Results" },
-        make("label", {}, "Search", words),
-        make("label", {}, "Topic", section),
-        make("label", {}, "Show", filter),
-      ),
-      make("p", { class: "proof-count" }, count, clear),
-    );
-    tools.hidden = false;
+    sections[0].before(tools);
     apply();
   }
 
   // -- The map -----------------------------------------------------------------
 
-  function addMap(focus, results) {
-    const byId = new Map(results.map((result) => [result.id, result]));
-    const needs = (id) => results.filter((result) => result.rests.includes(id));
-    const chips = new Map(
-      results.map((result) => [
-        result.id,
-        document.getElementById(`map-${result.id}`).querySelector("a"),
-      ]),
-    );
-    const card = new Map(
-      results.map(({ id }) => [id, chips.get(id).getAttribute("href")]),
-    );
-
-    const pick = make("select", {});
-    for (const layer of document.querySelectorAll(".proof-layer")) {
-      const group = make("optgroup", { label: layer.querySelector("p").textContent });
-      for (const item of layer.querySelectorAll("li")) {
-        const id = item.id.replace(/^map-/, "");
-        group.append(option(id, byId.get(id).title));
-      }
-      pick.append(group);
+  function addMap(map) {
+    const uses = JSON.parse(map.querySelector("script").textContent);
+    const results = new Map();
+    for (const item of map.querySelectorAll("li")) {
+      const slug = item.id.replace("map-", "");
+      const link = item.querySelector("a");
+      results.set(slug, { link, title: link.textContent, card: link.href });
+      // The address now selects a result, and the browser must not scroll to the item.
+      item.removeAttribute("id");
+      link.href = `#map-${slug}`;
     }
-    const diagram = make("div", { class: "proof-diagram", "aria-live": "polite" });
-    focus.classList.add("proof-focus");
-    focus.append(make("label", { class: "proof-pick" }, "Result", pick), diagram);
+    const diagram = document.createElement("div");
+    diagram.className = "proof-diagram";
+    diagram.innerHTML = `
+      <div><p>Its proof uses</p><ul></ul></div>
+      <div class="proof-selected" tabindex="-1"><strong></strong><a>Formula and conditions</a></div>
+      <div><p>Needed for</p><ul></ul></div>`;
+    const [below, above] = diagram.querySelectorAll("ul");
+    const middle = diagram.querySelector(".proof-selected");
 
-    function links(items) {
-      return items.map((item) => {
-        const link = make("a", { href: `#map-${item.id}` }, item.title);
-        link.addEventListener("click", (event) => choose(event, item.id));
-        return make("li", {}, link);
-      });
+    function fill(list, slugs) {
+      list.replaceChildren(
+        ...slugs.map((slug) => {
+          const item = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = `#map-${slug}`;
+          link.textContent = results.get(slug).title;
+          item.append(link);
+          return item;
+        }),
+      );
+      list.parentNode.classList.toggle("proof-empty", slugs.length === 0);
     }
 
-    function side(heading, items, none) {
-      const list = make("ul", { class: "proof-tree" }, ...links(items));
-      if (items.length > LONG + 1) {
-        const more = make("button", { type: "button" }, `${items.length - LONG} more`);
-        more.addEventListener("click", () => {
-          list.replaceChildren(...links(items));
-          list.children[LONG].querySelector("a").focus();
-        });
-        list.replaceChildren(...links(items.slice(0, LONG)), make("li", {}, more));
+    function show(slug) {
+      for (const [other, { link }] of results) {
+        link.setAttribute("aria-current", String(other === slug));
       }
-      return make(
-        "div",
-        { class: "proof-side" },
-        make("p", {}, heading),
-        items.length ? list : make("span", { class: "proof-none" }, none),
+      middle.querySelector("strong").textContent = results.get(slug).title;
+      middle.querySelector("a").href = results.get(slug).card;
+      fill(below, uses[slug]);
+      fill(
+        above,
+        Object.keys(uses).filter((other) => uses[other].includes(slug)),
       );
     }
 
-    function select(id) {
-      const result = byId.get(id);
-      const below = result.rests.map((other) => byId.get(other));
-      const above = needs(id);
-      pick.value = id;
-      diagram.replaceChildren(
-        side("Its proof uses", below, "No other result of this list"),
-        make(
-          "div",
-          { class: "proof-middle", tabindex: "-1" },
-          make("strong", {}, result.title),
-          make("a", { href: card.get(id) }, "Formula and conditions"),
-        ),
-        side("Needed for", above, "No other result of this list"),
-      );
-      diagram.classList.toggle("proof-has-below", below.length > 0);
-      diagram.classList.toggle("proof-has-above", above.length > 0);
-      for (const [other, chip] of chips) {
-        const isBelow = result.rests.includes(other);
-        const isAbove = above.includes(byId.get(other));
-        chip.classList.toggle("proof-selected", other === id);
-        chip.classList.toggle("proof-below", isBelow);
-        chip.classList.toggle("proof-above", isAbove);
-        chip.classList.toggle("proof-apart", other !== id && !isBelow && !isAbove);
-        if (other === id) {
-          chip.setAttribute("aria-current", "true");
-        } else {
-          chip.removeAttribute("aria-current");
-        }
+    function follow() {
+      const slug = location.hash.replace("#map-", "");
+      if (results.has(slug)) {
+        show(slug);
+        diagram.scrollIntoView({ block: "nearest" });
+        // The link that was pressed may be gone. The focus also has the title read aloud.
+        middle.focus({ preventScroll: true });
       }
     }
 
-    function choose(event, id) {
-      event.preventDefault();
-      const inDiagram = diagram.contains(event.target);
-      history.replaceState(null, "", `#map-${id}`);
-      select(id);
-      focus.scrollIntoView({ block: "nearest" });
-      if (inDiagram) {
-        // The link that was pressed is gone, and a keyboard needs a place to go on from.
-        diagram.querySelector(".proof-middle").focus({ preventScroll: true });
-      }
-    }
-
-    function fromAddress() {
-      const id = decodeURIComponent(location.hash).replace(/^#map-/, "");
-      if (byId.has(id)) {
-        select(id);
-        focus.scrollIntoView({ block: "nearest" });
-        return true;
-      }
-      return false;
-    }
-
-    for (const [id, chip] of chips) {
-      chip.setAttribute("href", `#map-${id}`);
-      chip.addEventListener("click", (event) => choose(event, id));
-    }
-    pick.addEventListener("change", () => {
-      history.replaceState(null, "", `#map-${pick.value}`);
-      select(pick.value);
-    });
-    window.addEventListener("hashchange", fromAddress);
-    focus.hidden = false;
-    if (!fromAddress()) {
-      // Start with the result that the most proofs use.
-      const counts = results.map(({ id }) => needs(id).length);
-      select(results[counts.indexOf(Math.max(...counts))].id);
-    }
+    map.prepend(diagram);
+    show(results.keys().next().value);
+    follow();
+    window.addEventListener("hashchange", follow);
   }
 
-  const results = read("proof-data");
-  const tools = document.getElementById("proof-tools");
-  const focus = document.getElementById("proof-focus");
-  if (results && tools) {
-    addSearch(tools, results, read("proof-filters"));
-  } else if (results && focus) {
-    addMap(focus, results);
+  if (cards.length) {
+    addSearch();
+  }
+  const map = document.querySelector(".proof-map");
+  if (map) {
+    addMap(map);
   }
 })();
