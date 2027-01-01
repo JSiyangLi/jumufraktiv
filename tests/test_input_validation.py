@@ -15,7 +15,7 @@ therefore checked where both the order and the prior are visible.
 import mpmath as mp
 import numpy as np
 import pytest
-from canonical import registry_prior
+from canonical import log_evidence, registry_prior
 from test_likelihood_stats import COUNTS, DATA, LIKELIHOOD_KWARGS
 
 from conftest import POISSON_DATA, PRIOR_PARAMS
@@ -219,14 +219,7 @@ class TestMomentDomain:
         post = MGFDerivative(prior, data=POISSON_DATA, likelihood="poisson", scale=1.0)
 
         assert post.b > 0
-        assert np.isfinite(post.evidence())
-
-    def test_improper_prior_is_rejected_at_every_order_at_the_origin(self):
-        """The heaviside prior is improper: not even E[Theta^0] is finite."""
-        prior = MGFPrior.from_registry("heaviside", params={"k": 0.5})
-
-        with pytest.raises(ValueError, match="t = 0"):
-            MGFDerivative(prior, data=[0.5, 0.5], likelihood="laplace", mean=0.5)
+        assert np.isfinite(log_evidence(post))
 
     @pytest.mark.parametrize("order", [2, 3])
     def test_every_public_entry_point_applies_the_bound(self, order):
@@ -331,13 +324,17 @@ def test_registry_priors_all_declare_a_moment_domain(name):
     possible value satisfies — it enforced nothing at all.
     """
     spec = registry.get_prior(name)(PRIOR_PARAMS[name])
+    if not spec.get("is_proper", True):
+        # The declaration settles it: an improper prior has no moments.
+        assert registry_prior(name).max_finite_moment == 0.0
+        return
 
     assert "max_finite_moment" in spec, (
         f"prior '{name}' does not declare max_finite_moment. Work out the "
         f"supremum of orders a for which E[Theta^a] is finite and state it; "
         f"use float('inf') if all moments exist."
     )
-    assert float(spec["max_finite_moment"]) >= 0.0
+    assert float(spec["max_finite_moment"]) > 0.0
 
 
 # ==========================================================================

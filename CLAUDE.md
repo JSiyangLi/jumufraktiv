@@ -92,8 +92,9 @@ zero for continuous data and is ordinary once data is rounded.
 Admissibility at `t = 0` is a joint property of the order `a` and the prior. The same
 `b = 0` is fine against a Gamma prior at every order and fatal against `pareto(α=2)` at
 order 2. `like_stats` modules cannot see the prior, so they cannot decide it. The check is
-`check_integral_exists` in `numeric_expectation.py`, which the dispatcher and the
-constructor call.
+`check_integral_exists` in `numeric_expectation.py`, which the dispatcher calls. The
+constructors call it through `check_posterior_is_proper`, whose error says that the posterior
+is improper.
 
 The operator reads `M` only on `(−∞, t]`. It never needs `M` to the right of the evaluation
 point, so it works for priors whose MGF exists only for `t ≤ 0`, Pareto and lognormal among
@@ -382,7 +383,7 @@ cannot work out. Without them some results are refused and some can be wrong.
 | inverse gaussian | ∞ | `lam / (2 mu²)` | (0, ∞) | |
 | pareto | `alpha` | 0 | (`xi`, ∞) | |
 | uniform | ∞ | ∞ | (`a`, `b`) | |
-| heaviside | 0 | 0 | (`k`, ∞) | |
+| heaviside (improper) | 0 | 0 | (`k`, ∞) | |
 | broken power law | `gamma2` | 0 | (`g1`, ∞) | (`g2`,) |
 | lognormal | ∞ | 0 | (0, ∞) | |
 | weibull | ∞ | 0, `1 / scale` or ∞, for `shape` below, at or above 1 | (0, ∞) | |
@@ -406,6 +407,22 @@ result.
   at every quadrature node, and building an `rv_frozen` takes longer than evaluating it.
 - Add the prior to the README's table and its reference data to `tests/prior_references/`,
   from which the suite takes its prior cases.
+
+**An improper prior** declares `is_proper=False`. Its density has an infinite integral, so
+its constant factor is arbitrary. `mgf`, `cgf` and the other forms hold the unnormalised
+Laplace transform `∫ e^{tθ} p(θ) dθ`, because the backends read them and the constant cancels
+in posterior quantities. `unnormalized_laplace_transform` is the public name of that transform,
+and it refuses a proper prior.
+
+- `MGFPrior` sets `max_finite_moment` to 0 and `mgf_finite_below` to at most 0. A transform
+  that is finite at some `t < 0` leaves the infinite mass in the upper tail, so no moment
+  exists. A module declares `mgf_finite_below` and leaves out `max_finite_moment`.
+- `refuse_improper` guards the evidence: `evidence()` of both classes, and `clusters` and
+  `log_constant` of `MGFLinearModel`. There is no way to opt in. `log_abs`, `value` and
+  `value_numeric` stay readable. They are documented as the derivative `D^a M(-b)`, and hold
+  the constant of the density. Posterior quantities are ratios of them or of `_log_evidence`.
+- A posterior is proper, so a `_PosteriorPrior` is a proper prior and the evidence after an
+  update is available.
 
 **A posterior used as a prior** is a `_PosteriorPrior`. After any number of updates it holds
 the first prior and three numbers (total order, total rate, log normaliser), because the

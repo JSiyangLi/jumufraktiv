@@ -470,7 +470,7 @@ def test_a_point_past_the_mgf_is_refused(name, params, t):
     """The integral diverges there, and a truncated one does not."""
     prior = registry_prior(name, **params)
 
-    with pytest.raises(ValueError, match="its MGF is finite only for"):
+    with pytest.raises(ValueError, match=f"'{name}': .*finite only for t <"):
         expectationDeriv(1.5, prior, t=np.array([-1.0, t]))
     assert expectationDeriv(1.5, prior, t=t, u=2.0, complete=False)[0] == pytest.approx(
         _exact(name, params, 1.5, t, u=2.0), abs=1e-12

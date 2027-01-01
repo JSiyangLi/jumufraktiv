@@ -140,7 +140,13 @@ These fields describe the prior and are optional:
 
 ``max_finite_moment``
    The supremum of the orders :math:`a` for which :math:`E[\theta^a]` is finite.
-   It matters for a heavy-tailed prior when :math:`b(y) = 0`.
+   It matters for a heavy-tailed prior when :math:`b(y) = 0`. Give a tiny positive
+   number such as ``5e-324`` for a proper prior with no finite moment of positive order.
+
+``is_proper``
+   ``False`` for an improper prior, whose density has an infinite integral. The
+   two fields above are then limited to 0. A proper prior needs a positive
+   ``max_finite_moment`` and an ``mgf_finite_below`` that is not negative.
 
 ``log_mgf_derivative``
    A function ``f(order, t)`` that returns the logarithm of the derivative of the
@@ -152,6 +158,36 @@ Every posterior method works with such a prior under the default method. The met
 that differentiate, and ``post_cdf`` with a symbolic argument, need a formula for the
 MGF truncated at a point, which a prior supplied in this way does not have. With them
 ``post_cdf``, ``post_quantile``, ``post_interval`` and ``post_sample`` raise an error.
+
+Improper priors
+---------------
+
+The density of an improper prior has an infinite integral, so its constant factor is
+arbitrary. The built-in ``"heaviside"`` prior is 1 for :math:`\theta \ge k`. In place
+of an MGF such a prior has the unnormalised Laplace transform
+:math:`\int e^{t\theta} p(\theta)\, d\theta`, which is finite for :math:`t < 0`:
+
+.. code-block:: python
+
+   flat = MGFPrior.from_registry("heaviside", params={"k": 0.0})
+   flat.is_proper                               # False
+   flat.unnormalized_laplace_transform(-4.0)    # 0.25
+
+   first = MGFDerivative(flat, data=[1, 2, 3], likelihood="poisson")
+   first.post_raw_moment(1, log=False)          # 2.333333, the mean of Gamma(7, 3)
+
+The constant cancels in every posterior quantity. The evidence would contain it, so
+``first.evidence()`` raises an error, and so do ``evidence()``, ``clusters`` and
+``log_constant`` of an :class:`~jumufraktiv.MGFLinearModel` in which any prior is
+improper. A posterior is proper, so the evidence of later data given the first is
+available:
+
+.. code-block:: python
+
+   first.update(new_data=[5, 7]).evidence()     # -6.385493, log p(new data | first data)
+
+The posterior is proper where the derivative at :math:`t = -b(y)` is finite. Where it
+is not, as for :math:`b(y) = 0` with this prior, the constructor raises an error.
 
 Observations with different rates
 ---------------------------------
