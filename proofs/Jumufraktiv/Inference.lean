@@ -110,7 +110,8 @@ theorem posterior_posterior (hL₁ : 0 ≤ᵐ[μ] L₁) (hint : Integrable L₁ 
 /-- The evidence of two sets of observations is the product of the evidence at each step,
 $\int L_1 L_2\, d\mu = \int L_1\, d\mu \cdot \int L_2\, d\pi_1$, where $\pi_1$ is the posterior
 under $L_1$. This is $p(y_1, y_2) = p(y_1)\, p(y_2 \mid y_1)$. The likelihood $L_1$ is nonnegative
-and its evidence is finite. The prior may be improper. -/
+and its evidence is finite. The prior may be improper. If the evidence of both sets is infinite,
+Lean gives both sides the value 0. -/
 theorem integral_mul_eq_mul_integral_posterior (hL₁ : 0 ≤ᵐ[μ] L₁) (hint : Integrable L₁ μ)
     (L₂ : ℝ → ℝ) :
     ∫ θ, L₁ θ * L₂ θ ∂μ = (∫ θ, L₁ θ ∂μ) * ∫ θ, L₂ θ ∂posterior μ L₁ := by
@@ -145,7 +146,8 @@ new observation with the likelihood $c'\, \theta^{a'} e^{-b'\theta}$ has the den
 $c'\, D^{a+a'} M(-b-b') / D^a M(-b)$, which is the average of its likelihood over the posterior. It
 is also the evidence of the new observation when the posterior is used as its prior. The prior has
 only positive values and may be improper, $c > 0$, both orders $a$ and $a + a'$ are at least 0, and
-$M$ is finite at $-b$ and at $-b - b'$. -/
+$M$ is finite at $-b$ and at $-b - b'$. If the evidence of the first observations is infinite, Lean
+gives both sides the value 0. -/
 theorem integral_kernel_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a)
     (ha' : 0 ≤ a + a') (hint : Integrable (fun θ => exp (-b * θ)) μ)
     (hint' : Integrable (fun θ => exp ((-b - b') * θ)) μ) (c' : ℝ) :

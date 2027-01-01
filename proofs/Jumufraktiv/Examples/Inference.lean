@@ -70,6 +70,19 @@ theorem predictive_flat :
   norm_num [Nat.factorial] at h h' ⊢
   norm_num [h, h']
 
+/-- After the count 2, the next two counts are 1 and 0 with the joint predictive probability 1/27.
+The two counts share $\theta$, so this is not the product of their separate probabilities. -/
+theorem joint_predictive_flat :
+    ∫ θ, ∏ i : Fin 2, kernel 1 ((![1, 0] : Fin 2 → ℝ) i) 1 θ ∂posterior flat (kernel (1 / 2) 2 1)
+      = 1 / 27 := by
+  have h := caputoDeriv_flat_natCast 3 (b := 3) three_pos
+  have h' := caputoDeriv_flat_natCast 2 (b := 1) one_pos
+  rw [integral_prod_kernel_posterior flat_pos one_half_pos zero_le_two Finset.univ _ _ _
+    (by norm_num [Fin.sum_univ_two]) (integrable_exp_flat (by norm_num))
+    (integrable_exp_flat (by norm_num [Fin.sum_univ_two]))]
+  norm_num [Fin.sum_univ_two, Nat.factorial] at h h' ⊢
+  norm_num [h, h']
+
 /-- The evidence of both counts is $1 \cdot 3/16$, the evidence of the first times the predictive
 probability of the second. -/
 theorem evidence_in_steps : ∫ θ, kernel (1 / 2) 2 1 θ * kernel 1 1 1 θ ∂flat = 3 / 16 := by
@@ -142,6 +155,19 @@ theorem evidence_of_multiple :
     (integrable_exp_flat (by norm_num))]
   norm_num [Nat.factorial] at h ⊢
   norm_num [h]
+
+/-- The first derivative of the incomplete moment-generating function of the flat prior with $u = 1$
+is $\int_0^1 \theta e^\theta\, d\theta = 1$ at $t = 1$. The complete one is infinite there. -/
+theorem caputoDeriv_incompleteMgf_flat : caputoDeriv 1 (incompleteMgf flat 1) 1 = 1 := by
+  rw [caputoDeriv_incompleteMgf flat_pos (by simp [flat, Measure.restrict_apply, Iic_inter_Ioi])
+    zero_le_one, flat, Measure.restrict_restrict measurableSet_Iic, Iic_inter_Ioi,
+    ← intervalIntegral.integral_of_le zero_le_one,
+    intervalIntegral.integral_eq_sub_of_hasDerivAt (f := fun θ => (θ - 1) * exp θ)
+      (fun θ _ => ?_) ((Continuous.intervalIntegrable (by fun_prop (disch := norm_num)) _ _))]
+  · simp
+  · convert! ((hasDerivAt_id θ).sub_const 1).mul (Real.hasDerivAt_exp θ) using 1
+    simp
+    ring
 
 theorem posterior_exponential_Iic {u : ℝ} (hu : 0 ≤ u) :
     (posterior flat (kernel 1 0 1)).real (Iic u) = 1 - exp (-u) := by

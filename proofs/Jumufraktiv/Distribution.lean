@@ -58,7 +58,7 @@ theorem caputoDeriv_incompleteMgf (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hu : μ (Iic
 posterior probability of $\theta \le u$ is $D^a M(-b; u) / D^a M(-b)$, where the numerator is the
 derivative in $t$ of the incomplete moment-generating function at $t = -b$. The prior has only
 positive values and may be improper, $c > 0$, $a \ge 0$ is a real number, and $M$ is finite at
-$-b$. -/
+$-b$. If the evidence is infinite, Lean gives both sides the value 0. -/
 theorem posterior_real_Iic (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (ha : 0 ≤ a)
     (hint : Integrable (fun θ => exp (-b * θ)) μ) (u : ℝ) :
     (posterior μ (kernel c a b)).real (Iic u)
@@ -140,7 +140,8 @@ theorem existsUnique_quantile (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hμ : μ ≠ 0) 
 /-- The density of the posterior. If the prior has the density $f \ge 0$ with respect to a measure
 $\nu$, such as length, then the posterior has the density $f(\theta)\, L(\theta) / p$ with
 respect to $\nu$, where $p = \int f L\, d\nu$ is the evidence. The functions $f$ and $L$ are
-measurable. The prior may be improper. -/
+measurable. The prior may be improper. If $p$ is infinite, both sides are the zero measure in
+Lean. -/
 theorem posterior_withDensity {ν : Measure ℝ} {f : ℝ → ℝ} (hf : ∀ θ, 0 ≤ f θ) (hmf : Measurable f)
     (hL : Measurable L) :
     posterior (ν.withDensity fun θ => ENNReal.ofReal (f θ)) L
@@ -155,7 +156,8 @@ theorem posterior_withDensity {ν : Measure ℝ} {f : ℝ → ℝ} (hf : ∀ θ,
 /-- The density of the posterior under the likelihood $c\, \theta^a e^{-b\theta}$ is
 $f(\theta)\, \theta^a e^{-b\theta} / D^a M(-b)$, where $f \ge 0$ is the density of the prior. The
 constant $c > 0$ cancels. The prior has only positive values and may be improper, $a \ge 0$ is a
-real number, and $M$ is finite at $-b$. -/
+real number, and $M$ is finite at $-b$. If the evidence is infinite, both sides are the zero
+measure in Lean. -/
 theorem posterior_kernel_withDensity {f : ℝ → ℝ} (hf : ∀ θ, 0 ≤ f θ) (hmf : Measurable f)
     (hμ : μ = volume.withDensity fun θ => ENNReal.ofReal (f θ)) (hpos : ∀ᵐ θ ∂μ, 0 < θ)
     (hc : 0 < c) (ha : 0 ≤ a) (hint : Integrable (fun θ => exp (-b * θ)) μ) :
