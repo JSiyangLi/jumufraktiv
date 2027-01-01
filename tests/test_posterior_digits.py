@@ -459,3 +459,32 @@ def test_an_ordinary_posterior_keeps_the_closed_form(monkeypatch):
     exact = mp.quad(lambda x: x * density(x), points) / mp.quad(density, points)
     assert posterior.post_raw_moment(1) == pytest.approx(math.log(exact), abs=1e-11)
     assert posterior.update([3]).post_mgf(0.0) == pytest.approx(0.0, abs=1e-11)
+
+
+@pytest.mark.parametrize("count", [10**7, 10**9, 10**12])
+def test_a_large_count_beside_an_offset(count):
+    """The mean and MGF where ``(1 + theta)^count`` has the whole weight of the data.
+
+    The count fixes ``1 + theta`` near 2, and the peak without the offset is near 2.
+    """
+    prior = MGFPrior.from_registry("gamma", params={"alpha": 2.0, "beta": 3.0})
+    model = MGFLinearModel(
+        prior, [count], design=[[1.0]], offset=[1.0], scale=count / 2
+    )
+    sd = math.sqrt(8 / count)
+
+    with mp.workdps(40):
+
+        def integral(factor):
+            def integrand(u):
+                theta = 1 + sd * u
+                log = count * (mp.log1p(sd * u / 2) - sd * u / 2) + mp.log(theta)
+                return factor(theta) * mp.exp(log - 3 * sd * u)
+
+            return mp.quad(integrand, mp.linspace(-12, 12, 13))
+
+        whole = integral(lambda theta: 1)
+        mean = integral(lambda theta: theta) / whole
+        mgf = integral(lambda theta: mp.exp(theta / 2)) / whole
+    got = model.post_raw_moment([1], log=False), model.post_mgf([0.5], log=False)
+    np.testing.assert_allclose(got, [float(mean), float(mgf)], rtol=2e-11)

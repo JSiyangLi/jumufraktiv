@@ -492,8 +492,8 @@ class MGFLinearModel:
     def _centres(self) -> np.ndarray | None:
         """A point near the peak of each latent parameter's posterior, shape (n,).
 
-        It is the peak without the offsets. `None` where the factors are small enough
-        that the difference of two of their logarithms keeps its digits.
+        `None` where the factors are small enough that the difference of two of their
+        logarithms keeps its digits.
         """
         several = self._several
         orders = self._orders + self._a[several] @ (self.design[several] > 0.0)
@@ -518,6 +518,15 @@ class MGFLinearModel:
             theta0[chosen] = peak_of_integrand(
                 prior, orders[chosen], self._points[chosen]
             )
+        # An offset can move the peak by a large factor.
+        for plan in self._plan:
+            if plan.method == "quadrature":
+                i = plan.columns[0]
+                prior, order, point = self.priors[i], self._orders[i], self._points[i]
+                weighted = self._weighted(i, order, point, plan.rows, theta0[i])
+                _, order, point = over_first_prior(prior, order, point)
+                order = np.atleast_1d(order + self._slope(i, plan.rows, theta0[i]))
+                theta0[i] = peak_of_integrand(weighted, order, np.atleast_1d(point))[0]
         return theta0
 
     def _log_cluster_factors(
@@ -567,6 +576,8 @@ class MGFLinearModel:
                     posterior = self.priors[i]._centred.weighted(weighted)
                     value = posterior.log_expectation(orders[i], points[i])
                 else:
+                    if centre is not None:
+                        order = order + self._slope(i, plan.rows, centre)
                     value, _ = expectationDeriv(order, weighted, point, _theta0=centre)
                 factors.append(shift[i] + value)
                 continue
@@ -633,8 +644,11 @@ class MGFLinearModel:
         """The density `p(θ) Π_{j in rows} (d_j + R_j θ)^{a_j}`, as a prior.
 
         `order` and `point` are those at which it is integrated. With `theta0`, it is
-        divided by the value of that product at `theta0`. Where the prior is a
-        posterior that holds a `CentredPosterior`, `p` is its first prior.
+        divided by the value of that product at `theta0` and by `(θ / θ_0)^k`, with `k`
+        from `_slope`. Adding `k` to the order restores the integrand. The division
+        leaves a factor that is flat near `theta0`, where a rounded `θ` costs no digits.
+        Where the prior is a posterior that holds a `CentredPosterior`, `p` is its first
+        prior.
         """
         prior = self.priors[column]
         d, r, a = self.offset[rows], self.design[rows, column], self._a[rows]
@@ -650,10 +664,11 @@ class MGFLinearModel:
         log_density = log_prior_density(first)
 
         def log_factors(theta):
-            factors = d + r * theta[..., None]
             if theta0 is None:
-                return np.log(factors) @ a
-            return _log_ratio(factors, d + r * theta0) @ a
+                return np.log(d + r * theta[..., None]) @ a
+            change = r * (theta - theta0)[..., None] / (d + r * theta0)
+            slope = self._slope(column, rows, theta0)
+            return np.log1p(change) @ a - slope * _log_ratio(theta, theta0)
 
         return MGFPrior(
             name=prior.name,
@@ -662,6 +677,11 @@ class MGFLinearModel:
             breakpoints=tuple(breakpoints),
             mgf_finite_below=first.mgf_finite_below,
         )
+
+    def _slope(self, column: int, rows: np.ndarray, theta0: float) -> float:
+        """Slope in `log θ`, at `theta0`, of the product of factors in `_weighted`."""
+        term = self.design[rows, column] * theta0
+        return float(self._a[rows] @ (term / (self.offset[rows] + term)))
 
     def _log_derivatives(
         self,

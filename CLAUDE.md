@@ -413,7 +413,8 @@ result.
 the first prior and three numbers (total order, total rate, log normaliser), because the
 posterior is the first prior times `θ^order e^{−rate·θ}` over a constant. Its density stays
 in log space, it hands on `support` and `breakpoints`, and `mgf_finite_below` moves up by
-`b`. It lacks the forms the first prior lacks.
+`b`. It lacks the forms the first prior lacks. With a `CentredPosterior` it also has no
+closed form and no symbolic form.
 
 **The origin.** The uniform MGF has `t` in a denominator, so its expression reads 0/0 at
 `t = 0` where the value is finite. Values at the origin come from its closed form or from the
@@ -609,6 +610,8 @@ loss from the sizes of `log Dᵃ M(t)`, `a log a` and `a log|t|`. Past `1e-10`, 
 at the peak and adds `q log θ₀ + r θ₀` for the changes `q` and `r` of the order and the
 point. Every other method raises above `MAX_LOSS`. Pass `q` and `r` themselves, because
 `t + r` rounds.
+In `MGFLinearModel` a large power of `d + R θ` loses digits at a rounded `θ` in the same way,
+so `_weighted` divides it by its value and slope at `θ₀`, and the slope joins the order.
 
 - A `_PosteriorPrior` with such a normaliser holds a `CentredPosterior` in `_centred` and
   declares no closed form. Its own density, evaluated at a rounded `θ` on the side of a narrow
