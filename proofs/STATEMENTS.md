@@ -5,15 +5,16 @@ Written by `Statements.lean`. Edit the docstrings in the Lean files.
 ## Jumufraktiv.Derivative
 
 ### `Jumufraktiv.caputoDeriv`
-<!-- Jumufraktiv.caputoDeriv | 9718819511823597795 | 3087578915425473793 -->
+<!-- Jumufraktiv.caputoDeriv | 9718819511823597795 | 11144004839423215830 -->
 
 The derivative $D^a f(t)$ of order $a$, as the package computes it for $a \ge 0$. For a whole
 number $a$ it is the ordinary $a$-th derivative, taken from the left. For any other $a$ it is the
 Liouville-Caputo derivative with lower limit $-\infty$, $D^a f(t) = \frac{1}{\Gamma(n - a)}
 \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is the smallest whole number above $a$.
-Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a derivative that does not exist and
-to an integral that does not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an
-integral of $f$, called the fractional integral of order $-a$.
+Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a first derivative that does not
+exist, and a higher derivative is built from that value. Lean also gives 0 to an integral that does
+not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an integral of $f$, called the
+fractional integral of order $-a$.
 
 ```lean
 Jumufraktiv.caputoDeriv (a : ℝ) (f : ℝ → ℝ) (t : ℝ) : ℝ :=
@@ -306,12 +307,13 @@ Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf
 Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`
 
 ### `Jumufraktiv.integral_prod_kernel`
-<!-- Jumufraktiv.integral_prod_kernel | 2867649011599078361 | 3717588275957230095 -->
+<!-- Jumufraktiv.integral_prod_kernel | 2867649011599078361 | 6551755716553774500 -->
 
 The evidence of several observations that share one parameter,
 $\int \prod_i c_i\, \theta^{a_i} e^{-b_i\theta}\, \mu(d\theta)
 = \big(\prod_i c_i\big)\, D^A M\big(-\sum_i b_i\big)$ with the order $A = \sum_i a_i$. The
-prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$.
+prior has only positive values, and its moment-generating function is finite at $-\sum_i b_i$. If
+the evidence is infinite, Lean gives both sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_kernel.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
@@ -338,12 +340,13 @@ Jumufraktiv.poisson_eq_kernel (E : NNReal) (y : ℕ) (θ : NNReal) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.integral_prod_poisson`
-<!-- Jumufraktiv.integral_prod_poisson | 16950698686228351791 | 12858732523847310938 -->
+<!-- Jumufraktiv.integral_prod_poisson | 16950698686228351791 | 1971973666373325052 -->
 
 The evidence of independent Poisson counts $y_i$ with means $E_i\theta$ is
 $\big(\prod_i E_i^{y_i} / y_i!\big)\, M^{(A)}\big(-\sum_i E_i\big)$ with the whole order
 $A = \sum_i y_i$. The prior has only positive values, and its moment-generating function is finite
-at $-\sum_i E_i$. A prior of finite mass always meets the second condition.
+at $-\sum_i E_i$. A prior of finite mass always meets the second condition. If the evidence is
+infinite, Lean gives both sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_poisson.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
@@ -374,13 +377,14 @@ Jumufraktiv.gammaPDFReal_eq_kernel (α θ : ℝ) {y : ℝ} (hy : (0 : ℝ) ≤ y
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.integral_prod_gammaPDFReal`
-<!-- Jumufraktiv.integral_prod_gammaPDFReal | 6948336724203820078 | 2931863046681696798 -->
+<!-- Jumufraktiv.integral_prod_gammaPDFReal | 6948336724203820078 | 4306829849480327391 -->
 
 The evidence of independent observations $y_i > 0$ from gamma distributions with known shapes
 $\alpha_i$ and the unknown rate $\theta$ is
 $\Big(\prod_i \frac{y_i^{\alpha_i-1}}{\Gamma(\alpha_i)}\Big)\, D^A M\big(-\sum_i y_i\big)$ with the
 order $A = \sum_i \alpha_i$, which need not be whole. The prior has only positive values, and its
-moment-generating function is finite at $-\sum_i y_i$.
+moment-generating function is finite at $-\sum_i y_i$. If the evidence is infinite, Lean gives both
+sides the value 0.
 
 ```lean
 Jumufraktiv.integral_prod_gammaPDFReal.{u_1} {μ : MeasureTheory.Measure ℝ} {ι : Type u_1}
@@ -434,11 +438,11 @@ Jumufraktiv.gaussianPDFReal_eq_kernel (m y : ℝ) (θ : NNReal) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.halfNormal_eq_kernel`
-<!-- Jumufraktiv.halfNormal_eq_kernel | 16396313497296146411 | 14426116849084673092 -->
+<!-- Jumufraktiv.halfNormal_eq_kernel | 16396313497296146411 | 13612352617551398460 -->
 
 The half-normal density $\sqrt{2 / (\pi\sigma^2)}\, e^{-y^2 / (2\sigma^2)}$ with the unknown
 precision $\theta = 1/\sigma^2$ has $c = \sqrt{2/\pi}$, $a = 1/2$ and $b = y^2 / 2$. The scale is
-$\sigma \ne 0$.
+$\sigma \ne 0$. The package requires $y \ge 0$.
 
 ```lean
 Jumufraktiv.halfNormal_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ (0 : ℝ)) :
@@ -449,10 +453,11 @@ Jumufraktiv.halfNormal_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ (0 : ℝ)) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.rayleigh_eq_kernel`
-<!-- Jumufraktiv.rayleigh_eq_kernel | 12893576236721144496 | 12310848375617017920 -->
+<!-- Jumufraktiv.rayleigh_eq_kernel | 12893576236721144496 | 6990656904720011464 -->
 
 The Rayleigh density $\frac{y}{\sigma^2}\, e^{-y^2 / (2\sigma^2)}$ with the unknown rate
-$\theta = 1/\sigma^2$ has $c = y$, $a = 1$ and $b = y^2 / 2$. The scale is $\sigma \ne 0$.
+$\theta = 1/\sigma^2$ has $c = y$, $a = 1$ and $b = y^2 / 2$. The scale is $\sigma \ne 0$. The
+package requires $y > 0$.
 
 ```lean
 Jumufraktiv.rayleigh_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ (0 : ℝ)) :
@@ -463,11 +468,11 @@ Jumufraktiv.rayleigh_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ (0 : ℝ)) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.maxwellBoltzmann_eq_kernel`
-<!-- Jumufraktiv.maxwellBoltzmann_eq_kernel | 676512965728774683 | 8354470366749776278 -->
+<!-- Jumufraktiv.maxwellBoltzmann_eq_kernel | 676512965728774683 | 5586834408278987848 -->
 
 The Maxwell-Boltzmann density $\sqrt{2/\pi}\, \frac{y^2}{s^3}\, e^{-y^2 / (2s^2)}$ with the
 unknown rate $\theta = 1/(2s^2)$ has $c = 4y^2 / \sqrt{\pi}$, $a = 3/2$ and $b = y^2$. The scale is
-$s > 0$.
+$s > 0$. The package requires $y > 0$.
 
 ```lean
 Jumufraktiv.maxwellBoltzmann_eq_kernel (y : ℝ) {s : ℝ} (hs : (0 : ℝ) < s) :
@@ -524,11 +529,12 @@ Jumufraktiv.inverseGamma_eq_kernel (α y θ : ℝ) :
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.weibull_eq_kernel`
-<!-- Jumufraktiv.weibull_eq_kernel | 1683297327962940104 | 10012915220220319800 -->
+<!-- Jumufraktiv.weibull_eq_kernel | 1683297327962940104 | 16808617567660797311 -->
 
 The Weibull density $\frac{\rho}{s} \big(\frac{y}{s}\big)^{\rho-1} e^{-(y/s)^\rho}$ with the
 known shape $\rho$ and the scale $s > 0$, at $y \ge 0$. The unknown parameter is the rate
-$\theta = s^{-\rho}$, and $c = \rho\, y^{\rho-1}$, $a = 1$ and $b = y^\rho$.
+$\theta = s^{-\rho}$, and $c = \rho\, y^{\rho-1}$, $a = 1$ and $b = y^\rho$. For $0 < \rho < 1$ the
+density is infinite at $y = 0$, where Lean gives it the value 0. The package requires $y > 0$.
 
 ```lean
 Jumufraktiv.weibull_eq_kernel {y : ℝ} (ρ : ℝ) {s : ℝ} (hs : (0 : ℝ) < s) (hy : (0 : ℝ) ≤ y) :
@@ -553,11 +559,12 @@ Jumufraktiv.paretoPDFReal_eq_kernel {y σ : ℝ} (hσ : (0 : ℝ) < σ) (hy : σ
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.burrXII_eq_kernel`
-<!-- Jumufraktiv.burrXII_eq_kernel | 16393820959168677590 | 6215679051240569652 -->
+<!-- Jumufraktiv.burrXII_eq_kernel | 16393820959168677590 | 5712021045862291352 -->
 
 The Burr XII density $c k\, y^{c-1} / (1 + y^c)^{k+1}$ with the known shape $c$ and the unknown
 shape $k$ has the constant $c\, y^{c-1} / (1 + y^c)$, the order $a = 1$ and the rate
-$b = \log(1 + y^c)$, at $y \ge 0$.
+$b = \log(1 + y^c)$, at $y \ge 0$. For $0 < c < 1$ the density is infinite at $y = 0$, where Lean
+gives it the value 0. The package requires $y > 0$.
 
 ```lean
 Jumufraktiv.burrXII_eq_kernel {y : ℝ} (c k : ℝ) (hy : (0 : ℝ) ≤ y) :
@@ -618,11 +625,11 @@ Jumufraktiv.integral_kernel_rpow {θ p k α : ℝ} (hp : p ≠ (0 : ℝ)) (hk : 
 Rests on: `Jumufraktiv.kernel`
 
 ### `Jumufraktiv.integral_kernel_deriv`
-<!-- Jumufraktiv.integral_kernel_deriv | 13427223560117571793 | 5757482834262426653 -->
+<!-- Jumufraktiv.integral_kernel_deriv | 13427223560117571793 | 1117404703944334476 -->
 
-Let $b$ increase from $b(l) = 0$ to infinity on $y > l$, with the derivative $b' \ge 0$.
-Then $b'(y)\, \theta\, e^{-b(y)\theta}$ has the integral 1 over $y > l$, for every $\theta > 0$.
-The Pareto, Burr XII and Gompertz densities have this form.
+Let $b$ be continuous at $l$ with $b(l) = 0$, and let it increase to infinity on $y > l$, with
+the derivative $b' \ge 0$. Then $b'(y)\, \theta\, e^{-b(y)\theta}$ has the integral 1 over
+$y > l$, for every $\theta > 0$. The Pareto, Burr XII and Gompertz densities have this form.
 
 ```lean
 Jumufraktiv.integral_kernel_deriv {θ : ℝ} {b b' : ℝ → ℝ} {l : ℝ} (hcont : ContinuousWithinAt b (Set.Ici l) l)
@@ -1234,12 +1241,14 @@ Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeri
 Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`, `Jumufraktiv.integral_kernel_posterior`
 
 ### `Jumufraktiv.integral_integral_density`
-<!-- Jumufraktiv.integral_integral_density | 1119285860 | 1988618797801233265 -->
+<!-- Jumufraktiv.integral_integral_density | 1119285860 | 7978390462848698680 -->
 
 A predictive density has the total 1. Let $f(y \mid \theta) \ge 0$ be a density in $y$ with
 respect to a measure $\nu$, for almost every $\theta$ under a probability distribution $P$. Then
-$\int\!\int f(y \mid \theta)\, P(d\theta)\, \nu(dy) = 1$. For counts $\nu$ counts points and the
-integral over $y$ is a sum. The parameter can be a vector.
+$\int\!\int f(y \mid \theta)\, P(d\theta)\, \nu(dy) = 1$. The function $f$ is measurable in $y$ and
+$\theta$ together, and $\nu$ is s-finite, which means that it is a countable sum of finite measures.
+For counts $\nu$ counts points and the integral over $y$ is a sum. The parameter can be a
+vector.
 
 ```lean
 Jumufraktiv.integral_integral_density.{u_2, u_3} {Ω : Type u_2} {Y : Type u_3} [MeasurableSpace Ω] [MeasurableSpace Y]
@@ -1250,7 +1259,7 @@ Jumufraktiv.integral_integral_density.{u_2, u_3} {Ω : Type u_2} {Y : Type u_3} 
 ```
 
 ### `Jumufraktiv.integral_predictive_kernel`
-<!-- Jumufraktiv.integral_predictive_kernel | 12091399407408580861 | 3977160454343889538 -->
+<!-- Jumufraktiv.integral_predictive_kernel | 12091399407408580861 | 5131163671935178916 -->
 
 The formula for the predictive density has the total 1. Let a new observation $y$ have the
 likelihood $c(y)\, \theta^{a(y)} e^{-b(y)\theta}$, which for every $\theta > 0$ is a density in $y$
@@ -1258,7 +1267,8 @@ with respect to $\nu$, with $c(y) \ge 0$ and $b(y) \ge 0$. Then
 $\int c(y)\, D^{a+a(y)} M(-b-b(y)) / D^a M(-b)\, \nu(dy) = 1$. The prior has only positive values,
 is not the zero measure, and may be improper. The orders $a$ and $a(y)$ are any real numbers, the
 first observations have the constant $c > 0$, $M$ is finite at $-b$, and the first evidence is
-finite.
+finite. The functions $c(y)$, $a(y)$ and $b(y)$ are measurable, and $\nu$ is s-finite, which means
+that it is a countable sum of finite measures.
 
 ```lean
 Jumufraktiv.integral_predictive_kernel.{u_2} {μ : MeasureTheory.Measure ℝ} {a b c : ℝ}
@@ -1616,7 +1626,7 @@ Jumufraktiv.group_factor_eq_one.{u_1, u_2} {ν : MeasureTheory.Measure ℝ} {ι 
 Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
 
 ### `Jumufraktiv.integral_pi_poisson_regression`
-<!-- Jumufraktiv.integral_pi_poisson_regression | 11611089983898651589 | 13530781093016286297 -->
+<!-- Jumufraktiv.integral_pi_poisson_regression | 11611089983898651589 | 4605953236957125017 -->
 
 The evidence of a Poisson regression with groups. The counts $y_i$ are independent with means
 $E_i\, e^{x_i \cdot \beta}\, \theta_{g(i)}$, where $E_i \ge 0$ is an exposure, $x_i$ are covariates
@@ -1629,6 +1639,7 @@ moment-generating function $M_j$ is finite at $-B_j$. By `integrable_exp_of_nonp
 finite mass always meets this condition, because $-B_j \le 0$. An improper prior of a group with
 $A_j = 0$ can have $M_j(-B_j) = \infty$. Lean then gives both sides the value 0, and the formula
 says nothing about the evidence. An improper prior of a group without observations is such a case.
+The same happens if $M_j^{(A_j)}(-B_j)$ is infinite for a group with $A_j > 0$.
 
 ```lean
 Jumufraktiv.integral_pi_poisson_regression.{u_1, u_2, u_3} {ι : Type u_1} {G : Type u_2} {κ : Type u_3} [Fintype G]
@@ -1657,13 +1668,14 @@ Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.integral_pi_prod_comp`, 
 ## Jumufraktiv.Linear
 
 ### `Jumufraktiv.LinearModel`
-<!-- Jumufraktiv.LinearModel | 15422873958756472358 | 12171986901005650048 -->
+<!-- Jumufraktiv.LinearModel | 15422873958756472358 | 8591244701789258131 -->
 
 The data of a model with several latent parameters. Observation $i$ has the parameter
 $\beta_i = d_i + \sum_j R_{ij}\, \theta_j$ and the likelihood
 $c_i\, \beta_i^{a_i} e^{-b_i \beta_i}$. The set `expanded` holds the observations whose power
 $\beta_i^{a_i}$ is multiplied out. Each other observation has one term in $\beta_i$, which `term`
-names: `none` is the offset $d_i$, and `some j` is $R_{ij}\, \theta_j$.
+names: `none` is the offset $d_i$, and `some j` is $R_{ij}\, \theta_j$. The results below assume the
+conditions in `LinearModel.Valid`, except where they state weaker ones.
 
 ```lean
 Jumufraktiv.LinearModel.{u_4, u_5} (ι : Type u_4) (G : Type u_5) : Type (max u_4 u_5)
@@ -1863,16 +1875,16 @@ Jumufraktiv.LinearModel.likelihood_eq.{u_1, u_2} {ι : Type u_1} {G : Type u_2} 
 Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`, `Jumufraktiv.LinearModel.const`, `Jumufraktiv.LinearModel.splits`, `Jumufraktiv.LinearModel.coeff`, `Jumufraktiv.LinearModel.order`, `Jumufraktiv.LinearModel.power`, `Jumufraktiv.LinearModel.rate`
 
 ### `Jumufraktiv.LinearModel.integral_tilt_eq_sum`
-<!-- Jumufraktiv.LinearModel.integral_tilt_eq_sum | 2674635908592860896 | 8785071219758257721 -->
+<!-- Jumufraktiv.LinearModel.integral_tilt_eq_sum | 2674635908592860896 | 18363851818952660114 -->
 
 The product of the likelihood with $\prod_j \theta_j^{q_j} e^{r_j \theta_j}$, integrated over
 the independent priors, is
 $C \sum_k w(k) \prod_j \int \theta^{q_j + A_j + |k|_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$. The
 numbers $q_j$ and $r_j$ are any real numbers. Each prior is $\sigma$-finite and has only positive
-values. The integral on the left is finite, and then so is each integral on the right whose
-coefficient $w(k)$ is not 0. The moment-generating function of a prior can be infinite at
-$r_j - B_j$. An example is the improper density $1/\theta$, for which the integral is finite at
-positive powers of $\theta$.
+values. The integral on the left is finite. If no $c_i$ is 0 and no prior is the zero measure, each
+integral on the right whose coefficient $w(k)$ is not 0 is then finite too. The moment-generating
+function of a prior can be infinite at $r_j - B_j$. An example is the improper density $1/\theta$,
+for which the integral is finite at positive powers of $\theta$.
 
 ```lean
 Jumufraktiv.LinearModel.integral_tilt_eq_sum.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [Fintype ι] [DecidableEq ι]
@@ -1947,23 +1959,29 @@ Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufrakt
 Proof uses: `Jumufraktiv.LinearModel.integral_tilt`
 
 ### `Jumufraktiv.LinearModel.integrable_tilt_iff`
-<!-- Jumufraktiv.LinearModel.integrable_tilt_iff | 16589397142535320263 | 17788358377403388184 -->
+<!-- Jumufraktiv.LinearModel.integrable_tilt_iff | 10833879331768862625 | 8838719171462139996 -->
 
 When the integral in `integral_tilt` is finite. Let $E_j$ be the sum of the orders $a_i$ of the
 observations in `expanded` with $R_{ij} \ne 0$. Then
 $\int \prod_j \theta_j^{q_j} e^{r_j \theta_j} \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\,
 \mu(d\theta)$ is finite exactly when
 $\int \theta^{q_j + A_j + E_j} e^{(r_j - B_j)\theta}\, \mu_j(d\theta)$ is finite for every $j$.
-The evidence is the case $q = r = 0$. Each $c_i$ is positive, no $\beta_i$ is identically 0, and no
-prior is the zero measure. Each prior has only positive values, its moment-generating function is
-finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a prior always holds if its
-moment-generating function is finite at some point above $r_j - B_j$.
+The evidence is the case $q = r = 0$. The orders of the observations in `expanded` are any real
+numbers $a_i \ge 0$, so the result also covers orders that are not whole, for which
+`integral_tilt` has no formula. Each other observation has at most one term that is not 0. The
+offsets and the entries of the design matrix are not negative, and no $\beta_i$ is identically 0.
+Each $c_i$ is positive. Each prior has only positive values and is not the zero measure, its
+moment-generating function is finite at $r_j - B_j$, and $q_j + A_j \ge 0$. The condition on a
+prior always holds if its moment-generating function is finite at some point above $r_j - B_j$.
 
 ```lean
 Jumufraktiv.LinearModel.integrable_tilt_iff.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [Fintype ι] [DecidableEq ι]
   [Fintype G] [DecidableEq G] {m : Jumufraktiv.LinearModel ι G} {μ : G → MeasureTheory.Measure ℝ} {q r : G → ℝ}
-  (hm : m.Valid) (hc : ∀ (i : ι), (0 : ℝ) < m.c i) (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ (0 : ℝ))
-  (hpos : ∀ (j : G), ∀ᵐ (x : ℝ) ∂μ j, (0 : ℝ) < x) (hμ : ∀ (j : G), μ j ≠ (0 : MeasureTheory.Measure ℝ))
+  (hc : ∀ (i : ι), (0 : ℝ) < m.c i) (h0 : ∀ (i : ι) (o : Option G), (0 : ℝ) ≤ m.slope i o)
+  (ha : ∀ i ∈ m.expanded, (0 : ℝ) ≤ m.a i)
+  (hone : ∀ i ∉ m.expanded, ∀ (o : Option G), m.slope i o ≠ (0 : ℝ) → o = m.term i)
+  (hterm : ∀ (i : ι), ∃ o, m.slope i o ≠ (0 : ℝ)) (hpos : ∀ (j : G), ∀ᵐ (x : ℝ) ∂μ j, (0 : ℝ) < x)
+  (hμ : ∀ (j : G), μ j ≠ (0 : MeasureTheory.Measure ℝ))
   (hM : ∀ (j : G), MeasureTheory.Integrable (fun x => Real.exp ((r j - m.rate j) * x)) (μ j))
   (hq : ∀ (j : G), (0 : ℝ) ≤ q j + m.order j) :
   MeasureTheory.Integrable (fun θ => (∏ j, θ j ^ q j * Real.exp (r j * θ j)) * m.likelihood θ)
@@ -1972,9 +1990,9 @@ Jumufraktiv.LinearModel.integrable_tilt_iff.{u_1, u_2} {ι : Type u_1} {G : Type
       MeasureTheory.Integrable (fun x => x ^ (q j + m.order j + m.reach j) * Real.exp ((r j - m.rate j) * x)) (μ j)
 ```
 
-Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.LinearModel.rate`, `Jumufraktiv.LinearModel.order`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`, `Jumufraktiv.LinearModel.reach`
+Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.LinearModel.rate`, `Jumufraktiv.LinearModel.order`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`, `Jumufraktiv.LinearModel.reach`
 
-Proof uses: `Jumufraktiv.LinearModel.likelihood_eq`, `Jumufraktiv.integrable_rpow_of_le`
+Proof uses: `Jumufraktiv.integrable_rpow_of_le`
 
 ### `Jumufraktiv.LinearModel.poly`
 <!-- Jumufraktiv.LinearModel.poly | 7967548996922466797 | 13521077833101920108 -->
@@ -2263,34 +2281,36 @@ Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufrakt
 Proof uses: `Jumufraktiv.LinearModel.integral_tilt_posterior`
 
 ### `Jumufraktiv.LinearModel.isProbabilityMeasure_posterior_iff`
-<!-- Jumufraktiv.LinearModel.isProbabilityMeasure_posterior_iff | 16405271133752156761 | 7092526867574317494 -->
+<!-- Jumufraktiv.LinearModel.isProbabilityMeasure_posterior_iff | 4795739636226523058 | 3906217600142923826 -->
 
-The joint posterior is a probability distribution exactly when the evidence is finite. Each
-$c_i$ is positive, and no $\beta_i$ is identically 0. Each prior is $\sigma$-finite, has only
-positive values, and is not the zero measure. It may be improper.
+The joint posterior is a probability distribution exactly when the evidence is finite. The
+orders $a_i$ are any real numbers, whole or not. The offsets and the entries of the design matrix
+are not negative, and no $\beta_i$ is identically 0. Each $c_i$ is positive. Each prior is
+$\sigma$-finite, has only positive values, and is not the zero measure. It may be improper.
 
 ```lean
 Jumufraktiv.LinearModel.isProbabilityMeasure_posterior_iff.{u_1, u_2} {ι : Type u_1} {G : Type u_2} [Fintype ι]
   [Fintype G] {m : Jumufraktiv.LinearModel ι G} {μ : G → MeasureTheory.Measure ℝ}
-  [∀ (j : G), MeasureTheory.SigmaFinite (μ j)] (hm : m.Valid) (hc : ∀ (i : ι), (0 : ℝ) < m.c i)
-  (hterm : ∀ i ∈ m.expanded, ∃ o, m.slope i o ≠ (0 : ℝ)) (hpos : ∀ (j : G), ∀ᵐ (x : ℝ) ∂μ j, (0 : ℝ) < x)
-  (hμ : ∀ (j : G), μ j ≠ (0 : MeasureTheory.Measure ℝ)) :
+  [∀ (j : G), MeasureTheory.SigmaFinite (μ j)] (hc : ∀ (i : ι), (0 : ℝ) < m.c i)
+  (h0 : ∀ (i : ι) (o : Option G), (0 : ℝ) ≤ m.slope i o) (hterm : ∀ (i : ι), ∃ o, m.slope i o ≠ (0 : ℝ))
+  (hpos : ∀ (j : G), ∀ᵐ (x : ℝ) ∂μ j, (0 : ℝ) < x) (hμ : ∀ (j : G), μ j ≠ (0 : MeasureTheory.Measure ℝ)) :
   MeasureTheory.IsProbabilityMeasure (Jumufraktiv.posterior (MeasureTheory.Measure.pi μ) m.likelihood) ↔
     MeasureTheory.Integrable m.likelihood (MeasureTheory.Measure.pi μ)
 ```
 
-Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.Valid`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.posterior`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`
+Rests on: `Jumufraktiv.LinearModel`, `Jumufraktiv.LinearModel.slope`, `Jumufraktiv.posterior`, `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`
 
 Proof uses: `Jumufraktiv.isProbabilityMeasure_posterior_iff`
 
 ### `Jumufraktiv.map_eval_posterior`
-<!-- Jumufraktiv.map_eval_posterior | 14428772701026936794 | 2233494558108821569 -->
+<!-- Jumufraktiv.map_eval_posterior | 14428772701026936794 | 5776390007904004140 -->
 
 The posterior of one latent parameter when the likelihood splits. Let the likelihood be
 $F(\theta_j)$ times a function $H$ of the other latent parameters, for almost every $\theta$ under
-the prior. Both are nonnegative and measurable. The priors are independent and $\sigma$-finite, and
-the evidence is finite and not 0. Then the distribution of $\theta_j$ under the joint posterior is
-the posterior under its own prior and the likelihood $F$.
+the prior. $F$ and $H$ are nonnegative, and $F$, $H$ and the likelihood are measurable. The priors
+are independent and $\sigma$-finite, and the evidence is finite and not 0. Then the distribution of
+$\theta_j$ under the joint posterior is the posterior under its own prior and the likelihood
+$F$.
 
 ```lean
 Jumufraktiv.map_eval_posterior.{u_2} {G : Type u_2} [Fintype G] [DecidableEq G] {μ : G → MeasureTheory.Measure ℝ}
@@ -2575,12 +2595,28 @@ Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.densityMeasure`, `Jumufra
 
 Proof uses: `Jumufraktiv.integral_rpow_betaPrimeMeasure`
 
+### `Jumufraktiv.integrable_exp_betaPrimeMeasure_iff`
+<!-- Jumufraktiv.integrable_exp_betaPrimeMeasure_iff | 11851817524338609198 | 14915325147980938286 -->
+
+The moment-generating function of the beta-prime prior with shapes $a, b > 0$ and scale $s > 0$
+is finite at $t$ exactly when $t \le 0$. If it were finite at some $t > 0$, then every moment of
+order $q \ge 0$ would be finite. The moments of order $q \ge b$ are infinite.
+
+```lean
+Jumufraktiv.integrable_exp_betaPrimeMeasure_iff {a b s t : ℝ} (ha : (0 : ℝ) < a) (hb : (0 : ℝ) < b) (hs : (0 : ℝ) < s) :
+  MeasureTheory.Integrable (fun θ => Real.exp (t * θ)) (Jumufraktiv.betaPrimeMeasure a b s) ↔ t ≤ (0 : ℝ)
+```
+
+Rests on: `Jumufraktiv.betaPrimeMeasure`, `Jumufraktiv.densityMeasure`, `Jumufraktiv.betaPrimePDF`
+
+Proof uses: `Jumufraktiv.integrable_exp_of_nonpos`, `Jumufraktiv.integrable_rpow_betaPrimeMeasure_iff`, `Jumufraktiv.integrable_rpow_mul_exp`, `Jumufraktiv.isProbabilityMeasure_betaPrimeMeasure`
+
 ### `Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero`
-<!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero | 9368962744148617352 | 10909596267967895399 -->
+<!-- Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero | 9368962744148617352 | 14117653628094340233 -->
 
 The derivative of real order $-a < q < b$ of the moment-generating function of the beta-prime
-prior with shapes $a, b > 0$ and scale $s > 0$ at the last point where it is finite is the moment
-$D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$.
+prior with shapes $a, b > 0$ and scale $s > 0$ at 0, the last point where it is finite, is the
+moment $D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$.
 
 ```lean
 Jumufraktiv.caputoDeriv_betaPrimeMeasure_zero {a b s : ℝ} (ha : (0 : ℝ) < a) (hb : (0 : ℝ) < b) (hs : (0 : ℝ) < s)
@@ -2737,13 +2773,13 @@ Rests on: `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`, `Jumufraktiv.powerL
 Proof uses: `Jumufraktiv.caputoDeriv_priorMgf`, `Jumufraktiv.integral_Ioi_rpow_mul_exp`
 
 ### `Jumufraktiv.hasSum_caputoDeriv_powerLawMeasure_Ioc`
-<!-- Jumufraktiv.hasSum_caputoDeriv_powerLawMeasure_Ioc | 8345286664087317445 | 16477630876454814041 -->
+<!-- Jumufraktiv.hasSum_caputoDeriv_powerLawMeasure_Ioc | 8345286664087317445 | 5213046922318418541 -->
 
 The derivatives of a power-law prior with an upper limit as a power series, at every real $t$.
 Let either $\ell > 0$, or $\ell = 0$ and $p > 0$. For every real $a > -p$,
 $D^a M(t) = C \sum_{k=0}^\infty \frac{t^k}{k!}\, \frac{u^{p+a+k} - \ell^{p+a+k}}{p + a + k}$. Every
-term is positive for $t > 0$, where the incomplete gamma functions would have a negative argument.
-At $t = 0$ only the term $k = 0$ is left, and it is the moment of order $a$.
+term is nonnegative for $t > 0$, where the incomplete gamma functions would have a negative
+argument. At $t = 0$ only the term $k = 0$ is left, and it is the moment of order $a$.
 
 ```lean
 Jumufraktiv.hasSum_caputoDeriv_powerLawMeasure_Ioc {C p ℓ u a : ℝ} (hC : (0 : ℝ) < C) (hℓ : (0 : ℝ) ≤ ℓ) (hu : ℓ ≤ u)
@@ -3737,20 +3773,20 @@ Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.mixture`, `Jumufraktiv.kernel`, 
 Proof uses: `Jumufraktiv.integral_kernel`, `Jumufraktiv.posterior_mixture`
 
 ### `Jumufraktiv.posterior_gammaMixture`
-<!-- Jumufraktiv.posterior_gammaMixture | 16988489291987049362 | 6515810295145490709 -->
+<!-- Jumufraktiv.posterior_gammaMixture | 15978796730565169095 | 12873847454616426780 -->
 
 The posterior of a gamma mixture is a gamma mixture. The prior has the weights $w_k \ge 0$, the
 shapes $\alpha_k > 0$ and the rates $\beta_k > 0$, and the likelihood is $c\, \theta^a e^{-b\theta}$
-with $c > 0$ and real $a$ and $b$, where $a > -\alpha_k$ and $b > -\beta_k$ for every $k$. The
-components of the posterior have the shapes $\alpha_k + a$ and the rates $\beta_k + b$. Their
-weights are
-$v_k / \sum_j v_j$ with $v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
+with $c > 0$ and real $a$ and $b$. Here $a > -\alpha_k$ for every $k$, and $b > -\beta_k$ for every
+component with a positive weight. The components of the posterior have the shapes $\alpha_k + a$ and
+the rates $\beta_k + b$. Their weights are $v_k / \sum_j v_j$ with
+$v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
 \frac{\beta_k^{\alpha_k}}{(\beta_k + b)^{\alpha_k + a}}$.
 
 ```lean
 Jumufraktiv.posterior_gammaMixture.{u_1} {ι : Type u_1} {s : Finset ι} {w : ι → NNReal} {a b c : ℝ} {α β : ι → ℝ}
   (hα : ∀ k ∈ s, (0 : ℝ) < α k) (hβ : ∀ k ∈ s, (0 : ℝ) < β k) (hc : (0 : ℝ) < c) (ha : ∀ k ∈ s, (0 : ℝ) < α k + a)
-  (hb : ∀ k ∈ s, (0 : ℝ) < β k + b) {v : ι → ℝ}
+  (hb : ∀ k ∈ s, w k ≠ (0 : NNReal) → (0 : ℝ) < β k + b) {v : ι → ℝ}
   (hv : ∀ (k : ι), v k = ↑(w k) * (Real.Gamma (α k + a) / Real.Gamma (α k) * (β k ^ α k / (β k + b) ^ (α k + a)))) :
   Jumufraktiv.posterior (Jumufraktiv.mixture s w fun k => ProbabilityTheory.gammaMeasure (α k) (β k))
       (Jumufraktiv.kernel c a b) =
@@ -3788,10 +3824,10 @@ Jumufraktiv.normalTail_eq_integral (x : ℝ) :
 Rests on: `Jumufraktiv.normalTail`
 
 ### `Jumufraktiv.truncatedNormalPDF`
-<!-- Jumufraktiv.truncatedNormalPDF | 12292592307736382216 | 4212137254380288281 -->
+<!-- Jumufraktiv.truncatedNormalPDF | 12292592307736382216 | 12523792889082674701 -->
 
 The density of the truncated normal prior with location $\mu$, scale $\sigma > 0$ and lower
-limit $\ell \ge 0$ at $\theta > \ell$, $\frac{1}{\sigma \sqrt{2\pi}\, S(\alpha)}\,
+limit $\ell$ at $\theta > \ell$, $\frac{1}{\sigma \sqrt{2\pi}\, S(\alpha)}\,
 \exp\!\Big(-\frac{(\theta - \mu)^2}{2\sigma^2}\Big)$ with $\alpha = (\ell - \mu) / \sigma$.
 
 ```lean
@@ -3836,6 +3872,21 @@ every $\sigma > 0$.
 ```lean
 Jumufraktiv.isProbabilityMeasure_truncatedNormalPrior {σ : ℝ} (hσ : (0 : ℝ) < σ) (μ ℓ : ℝ) :
   MeasureTheory.IsProbabilityMeasure (Jumufraktiv.truncatedNormalPrior μ σ ℓ)
+```
+
+Rests on: `Jumufraktiv.truncatedNormalPrior`, `Jumufraktiv.densityMeasure`, `Jumufraktiv.truncatedNormalPDF`, `Jumufraktiv.normalTail`
+
+Proof uses: `Jumufraktiv.normalTail_eq_integral`
+
+### `Jumufraktiv.truncatedNormalPrior_eq_cond`
+<!-- Jumufraktiv.truncatedNormalPrior_eq_cond | 287894881517470104 | 7551633480554375624 -->
+
+The truncated normal prior with location $\mu$, scale $\sigma > 0$ and lower limit $\ell$ is the
+normal distribution with mean $\mu$ and variance $\sigma^2$, conditioned on $\theta > \ell$.
+
+```lean
+Jumufraktiv.truncatedNormalPrior_eq_cond {σ : ℝ} (hσ : (0 : ℝ) < σ) (μ ℓ : ℝ) :
+  Jumufraktiv.truncatedNormalPrior μ σ ℓ = (ProbabilityTheory.gaussianReal μ (σ ^ (2 : ℕ)).toNNReal)[|Set.Ioi ℓ]
 ```
 
 Rests on: `Jumufraktiv.truncatedNormalPrior`, `Jumufraktiv.densityMeasure`, `Jumufraktiv.truncatedNormalPDF`, `Jumufraktiv.normalTail`
@@ -4433,9 +4484,10 @@ Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.flat`, `Jumufraktiv.kern
 Proof uses: `Jumufraktiv.Example.caputoDeriv_flat`, `Jumufraktiv.posterior_kernel_withDensity`
 
 ### `Jumufraktiv.Example.posterior_variance_flat`
-<!-- Jumufraktiv.Example.posterior_variance_flat | 664051822294182530 | 10945251933316490702 -->
+<!-- Jumufraktiv.Example.posterior_variance_flat | 664051822294182530 | 5142455486483858895 -->
 
-This posterior has the mean 3, and its variance, the mean of $(\theta - 3)^2$, is 3.
+The mean of $(\theta - 3)^2$ over this posterior is 3. The posterior is the gamma distribution
+with shape 3 and rate 1, whose mean is 3, so this is its variance.
 
 ```lean
 Jumufraktiv.Example.posterior_variance_flat :
@@ -4620,6 +4672,35 @@ Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.expPrior`, `Jumufraktiv.
 
 Proof uses: `Jumufraktiv.Example.evidence_separate`, `Jumufraktiv.LinearModel.map_eval_posterior`, `Jumufraktiv.integral_posterior`
 
+### `Jumufraktiv.Example.halfOrder`
+<!-- Jumufraktiv.Example.halfOrder | 2804664282061069472 | 9967234630251846241 -->
+
+One observation with the likelihood $\beta^{1/2} e^{-\beta}$ and $\beta = \theta_0 + \theta_1$.
+It involves both latent parameters, and its order is not whole.
+
+```lean
+Jumufraktiv.Example.halfOrder : Jumufraktiv.LinearModel (Fin (1 : ℕ)) (Fin (2 : ℕ)) :=
+  { c := (1 : Fin (1 : ℕ) → ℝ), a := fun x => (1 / 2 : ℝ), b := (1 : Fin (1 : ℕ) → ℝ), d := (0 : Fin (1 : ℕ) → ℝ),
+  R := (1 : Fin (1 : ℕ) → Fin (2 : ℕ) → ℝ), expanded := Finset.univ, term := fun x => none }
+```
+
+Rests on: `Jumufraktiv.LinearModel`
+
+### `Jumufraktiv.Example.integrable_halfOrder`
+<!-- Jumufraktiv.Example.integrable_halfOrder | 6045664500393840748 | 10740897617368913619 -->
+
+The evidence of this observation under the exponential priors is finite.
+
+```lean
+Jumufraktiv.Example.integrable_halfOrder :
+  MeasureTheory.Integrable Jumufraktiv.Example.halfOrder.likelihood
+    (MeasureTheory.Measure.pi fun x => Jumufraktiv.Example.expPrior)
+```
+
+Rests on: `Jumufraktiv.LinearModel.likelihood`, `Jumufraktiv.LinearModel`, `Jumufraktiv.kernel`, `Jumufraktiv.LinearModel.param`, `Jumufraktiv.Example.halfOrder`, `Jumufraktiv.Example.expPrior`
+
+Proof uses: `Jumufraktiv.LinearModel.integrable_tilt_iff`
+
 ## Jumufraktiv.Examples.Priors
 
 ### `Jumufraktiv.Example.pareto_order_four`
@@ -4742,10 +4823,11 @@ Jumufraktiv.Example.uniform_series :
 Proof uses: `Jumufraktiv.hasSum_caputoDeriv_uniformPrior`, `Jumufraktiv.priorMgf_uniformPrior`
 
 ### `Jumufraktiv.Example.brokenPowerLaw_second_moment`
-<!-- Jumufraktiv.Example.brokenPowerLaw_second_moment | 15191084961039336005 | 4460639189326001785 -->
+<!-- Jumufraktiv.Example.brokenPowerLaw_second_moment | 15191084961039336005 | 13681978284985002027 -->
 
 The broken power-law prior with slopes 1 and 3, minimum 1 and break 2 has the second moment 7.
-It lies between the slopes, where the first part alone would have an infinite moment.
+The order 2 lies between the slopes. A Pareto prior with the first slope has an infinite second
+moment.
 
 ```lean
 Jumufraktiv.Example.brokenPowerLaw_second_moment :

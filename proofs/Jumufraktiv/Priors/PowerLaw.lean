@@ -228,8 +228,8 @@ theorem caputoDeriv_powerLawMeasure_Ioc (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hu : �
 /-- The derivatives of a power-law prior with an upper limit as a power series, at every real $t$.
 Let either $\ell > 0$, or $\ell = 0$ and $p > 0$. For every real $a > -p$,
 $D^a M(t) = C \sum_{k=0}^\infty \frac{t^k}{k!}\, \frac{u^{p+a+k} - \ell^{p+a+k}}{p + a + k}$. Every
-term is positive for $t > 0$, where the incomplete gamma functions would have a negative argument.
-At $t = 0$ only the term $k = 0$ is left, and it is the moment of order $a$. -/
+term is nonnegative for $t > 0$, where the incomplete gamma functions would have a negative
+argument. At $t = 0$ only the term $k = 0$ is left, and it is the moment of order $a$. -/
 theorem hasSum_caputoDeriv_powerLawMeasure_Ioc (hC : 0 < C) (hℓ : 0 ≤ ℓ) (hu : ℓ ≤ u)
     (h : 0 < ℓ ∨ 0 < p) (hpa : 0 < p + a) (t : ℝ) :
     HasSum (fun k : ℕ => C * (t ^ k / k.factorial

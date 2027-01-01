@@ -173,28 +173,33 @@ theorem posterior_mixture_kernel (hpos : ∀ k ∈ s, w k ≠ 0 → ∀ᵐ θ �
 
 /-- The posterior of a gamma mixture is a gamma mixture. The prior has the weights $w_k \ge 0$, the
 shapes $\alpha_k > 0$ and the rates $\beta_k > 0$, and the likelihood is $c\, \theta^a e^{-b\theta}$
-with $c > 0$ and real $a$ and $b$, where $a > -\alpha_k$ and $b > -\beta_k$ for every $k$. The
-components of the posterior have the shapes $\alpha_k + a$ and the rates $\beta_k + b$. Their
-weights are
-$v_k / \sum_j v_j$ with $v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
+with $c > 0$ and real $a$ and $b$. Here $a > -\alpha_k$ for every $k$, and $b > -\beta_k$ for every
+component with a positive weight. The components of the posterior have the shapes $\alpha_k + a$ and
+the rates $\beta_k + b$. Their weights are $v_k / \sum_j v_j$ with
+$v_k = w_k\, \frac{\Gamma(\alpha_k + a)}{\Gamma(\alpha_k)}\,
 \frac{\beta_k^{\alpha_k}}{(\beta_k + b)^{\alpha_k + a}}$. -/
 theorem posterior_gammaMixture {α β : ι → ℝ} (hα : ∀ k ∈ s, 0 < α k) (hβ : ∀ k ∈ s, 0 < β k)
-    (hc : 0 < c) (ha : ∀ k ∈ s, 0 < α k + a) (hb : ∀ k ∈ s, 0 < β k + b) {v : ι → ℝ}
-    (hv : ∀ k, v k = w k * (Gamma (α k + a) / Gamma (α k)
+    (hc : 0 < c) (ha : ∀ k ∈ s, 0 < α k + a) (hb : ∀ k ∈ s, w k ≠ 0 → 0 < β k + b)
+    {v : ι → ℝ} (hv : ∀ k, v k = w k * (Gamma (α k + a) / Gamma (α k)
       * (β k ^ α k / (β k + b) ^ (α k + a)))) :
     posterior (mixture s w fun k => gammaMeasure (α k) (β k)) (kernel c a b)
       = mixture s (fun k => (v k / ∑ j ∈ s, v j).toNNReal)
         fun k => gammaMeasure (α k + a) (β k + b) := by
-  have hb' (k : ι) (hk : k ∈ s) : -b < β k := by linarith [hb k hk]
+  have hb' (k : ι) (hk : k ∈ s) (h : w k ≠ 0) : -b < β k := by linarith [hb k hk h]
   have hD (k : ι) (hk : k ∈ s) :
       w k * caputoDeriv a (priorMgf (gammaMeasure (α k) (β k))) (-b) = v k := by
-    rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) (ha k hk) (hb' k hk), sub_neg_eq_add, hv]
+    obtain h | h := eq_or_ne (w k) 0
+    · simp [h, hv]
+    · rw [caputoDeriv_gammaMeasure (hα k hk) (hβ k hk) (ha k hk) (hb' k hk h), sub_neg_eq_add,
+        hv]
   rw [posterior_mixture_kernel (fun _ _ _ => gammaMeasure_pos)
-    (fun k hk _ => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (hb' k hk)) hc
-    fun k hk _ => integrable_rpow_mul_exp_gammaMeasure (hα k hk) (hβ k hk)
-      (ha k hk) (hb' k hk), mixture, mixture]
+    (fun k hk h => integrable_exp_gammaMeasure (hα k hk) (hβ k hk) (hb' k hk h)) hc
+    fun k hk h => integrable_rpow_mul_exp_gammaMeasure (hα k hk) (hβ k hk)
+      (ha k hk) (hb' k hk h), mixture, mixture]
   refine Finset.sum_congr rfl fun k hk => ?_
-  rw [Finset.sum_congr rfl hD, hD k hk,
-    posterior_gammaMeasure (hα k hk) (hβ k hk) hc (ha k hk) (hb k hk)]
+  rw [Finset.sum_congr rfl hD, hD k hk]
+  obtain h | h := eq_or_ne (w k) 0
+  · simp [h, hv]
+  · rw [posterior_gammaMeasure (hα k hk) (hβ k hk) hc (ha k hk) (hb k hk h)]
 
 end Jumufraktiv

@@ -38,9 +38,9 @@ theorem integral_kernel_rpow {p k α : ℝ} (hp : p ≠ 0) (hk : 0 < k) (hα : 0
       rw [integral_const_mul, h]
       field_simp
 
-/-- Let $b$ increase from $b(l) = 0$ to infinity on $y > l$, with the derivative $b' \ge 0$.
-Then $b'(y)\, \theta\, e^{-b(y)\theta}$ has the integral 1 over $y > l$, for every $\theta > 0$.
-The Pareto, Burr XII and Gompertz densities have this form. -/
+/-- Let $b$ be continuous at $l$ with $b(l) = 0$, and let it increase to infinity on $y > l$, with
+the derivative $b' \ge 0$. Then $b'(y)\, \theta\, e^{-b(y)\theta}$ has the integral 1 over
+$y > l$, for every $\theta > 0$. The Pareto, Burr XII and Gompertz densities have this form. -/
 theorem integral_kernel_deriv {b b' : ℝ → ℝ} {l : ℝ} (hcont : ContinuousWithinAt b (Ici l) l)
     (hderiv : ∀ y ∈ Ioi l, HasDerivAt b (b' y) y) (hnonneg : ∀ y ∈ Ioi l, 0 ≤ b' y)
     (h₀ : b l = 0) (htop : Tendsto b atTop atTop) (hθ : 0 < θ) :

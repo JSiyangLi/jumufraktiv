@@ -450,11 +450,10 @@ $$ \int \prod_i c_i\, \beta_i^{a_i} e^{-b_i \beta_i}\, \mu(d\theta) < \infty \if
 
 Here $E_j$ is the sum of the orders $a_i$ of the coupled observations that involve $\theta_j$.
 
-- **Holds when:** each $c_i$ is positive, and no $\beta_i$ is identically 0. The order of each coupled observation is a whole number. Each prior has only positive values, and its total mass is not 0. For every $j$, $M_j$ is finite at $r_j - B_j$ and $q_j + A_j \ge 0$.
+- **Holds when:** each $c_i$ is positive, and no $\beta_i$ is identically 0. The order of each coupled observation is any real number $a_i \ge 0$, whole or not. Each prior has only positive values, and its total mass is not 0. For every $j$, $M_j$ is finite at $r_j - B_j$ and $q_j + A_j \ge 0$.
 - **Used by:** the constructor of `MGFLinearModel`, which calls `check_posterior_is_proper` at the order $A_j + E_j$
 - **Tested by:** `test_improper_priors.py::test_a_linear_model_refuses_an_improper_posterior`
-- **Lean:** `LinearModel.integrable_tilt_iff`
-- **Limits:** the constructor applies the same rule to a fractional order beside an offset and to approximated clusters. The proof does not cover these two cases.
+- **Lean:** `LinearModel.integrable_tilt_iff`, `Example.integrable_halfOrder`
 
 ### Poisson counts with offsets
 
@@ -493,7 +492,7 @@ exactly when the evidence is finite.
 
 $$ \mathbb{E}\Big[\prod_j \theta_j^{q_j} e^{r_j \theta_j} \,\Big|\, y\Big] = \frac{S(A + q,\, r - B)}{S(A,\, -B)}, \qquad S(q, t) = \sum_k w(k) \prod_j D^{q_j + |k|_j} M_j(t_j) $$
 
-- **Holds when:** each $c_i$ is positive, and the order of each coupled observation is a whole number. Each prior has only positive values, and each $M_j$ is finite at $-B_j$ and at $r_j - B_j$. The evidence and the integral behind the moment are finite. The orders $q_j$ are any real numbers, and the priors may be improper. The statement on the total mass also needs that no $\beta_i$ is identically 0 and that no prior has the total mass 0.
+- **Holds when:** each $c_i$ is positive, and the order of each coupled observation is a whole number. Each prior has only positive values, and each $M_j$ is finite at $-B_j$ and at $r_j - B_j$. The evidence and the integral behind the moment are finite. The orders $q_j$ are any real numbers, and the priors may be improper. The statement on the total mass holds for orders that are not whole too. It also needs that no $\beta_i$ is identically 0 and that no prior has the total mass 0.
 - **Used by:** `MGFLinearModel.post_raw_moment` with $r = 0$, and `MGFLinearModel.post_mgf` with $q = 0$
 - **Tested by:** `test_linear_model.py::test_an_overlapping_design_with_offsets`, `test_improper_priors.py::test_a_coupled_model_with_an_improper_prior`
 - **Lean:** `LinearModel.integral_tilt_posterior`, `LinearModel.integral_rpow_posterior`, `LinearModel.integral_exp_posterior`, `LinearModel.isProbabilityMeasure_posterior_iff`, `Example.mean_coupled`, `Example.mgf_coupled`
@@ -702,7 +701,7 @@ The posterior of a mixture is the mixture of the posteriors of its components. E
 
 $$ w_k \;\to\; \frac{w_k\, D^a M_k(-b)}{\sum_j w_j\, D^a M_j(-b)}, \qquad (\alpha_k, \beta_k) \;\to\; (\alpha_k + a,\ \beta_k + b) $$
 
-- **Holds when:** the likelihood is $c\,\theta^a e^{-b\theta}$ with $c > 0$ and a real $a$. Every component with a positive weight has only positive values. Its $M_k$ is finite at $-b$, and its evidence is finite. The general version, `posterior_mixture`, allows any nonnegative likelihood. Gamma components need $a > -\alpha_k$ and $b > -\beta_k$.
+- **Holds when:** the likelihood is $c\,\theta^a e^{-b\theta}$ with $c > 0$ and a real $a$. Every component with a positive weight has only positive values. Its $M_k$ is finite at $-b$, and its evidence is finite. The general version, `posterior_mixture`, allows any nonnegative likelihood. Gamma components need $a > -\alpha_k$, and those with a positive weight need $b > -\beta_k$.
 - **Used by:** the posterior methods of `MGFDerivative` under the `"gamma mixture"` prior. The code integrates the mixture density and does not compute the new weights.
 - **Tested by:** `test_gamma_mixture_prior.py::test_the_posterior_is_the_conjugate_mixture`
 - **Lean:** `posterior_mixture`, `posterior_mixture_kernel`, `posterior_gammaMixture`
@@ -716,7 +715,7 @@ $$ M(t) = e^{\mu t + \sigma^2 t^2/2}\, \frac{S(\alpha - \sigma t)}{S(\alpha)}, \
 - **Holds when:** $\sigma > 0$, for every real $\mu$, $\ell$ and $t$.
 - **Used by:** `truncated_normal_cgf` in `MGFdictionary/truncatedNormalMGF.py`. The package does not compute the mean with this formula.
 - **Tested by:** `test_truncated_normal_prior.py::test_the_cgf`, `test_truncated_normal_prior.py::test_the_frailty_has_mean_one`
-- **Lean:** `priorMgf_truncatedNormalPrior`, `integral_id_truncatedNormalPrior`, `integrable_exp_truncatedNormalPrior`, `isProbabilityMeasure_truncatedNormalPrior`, `truncatedNormalPrior_pos`, `normalTail`, `normalTail_eq_integral`
+- **Lean:** `priorMgf_truncatedNormalPrior`, `integral_id_truncatedNormalPrior`, `integrable_exp_truncatedNormalPrior`, `isProbabilityMeasure_truncatedNormalPrior`, `truncatedNormalPrior_eq_cond`, `truncatedNormalPrior_pos`, `normalTail`, `normalTail_eq_integral`
 - **Limits:** the package has no closed form for the derivatives of order $a > 0$ and computes them by quadrature. `caputoDeriv_priorMgf` covers the integral when $\ell \ge 0$.
 
 ## Fractional derivatives

@@ -74,7 +74,8 @@ theorem uniform_series :
   · norm_num
 
 /-- The broken power-law prior with slopes 1 and 3, minimum 1 and break 2 has the second moment 7.
-It lies between the slopes, where the first part alone would have an infinite moment. -/
+The order 2 lies between the slopes. A Pareto prior with the first slope has an infinite second
+moment. -/
 theorem brokenPowerLaw_second_moment :
     caputoDeriv 2 (priorMgf (brokenPowerLawPrior 1 3 1 2)) 0 = 7 := by
   rw [caputoDeriv_brokenPowerLawPrior_zero (by norm_num) (by norm_num) (by norm_num) (by norm_num)

@@ -211,9 +211,21 @@ theorem integrable_rpow_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 <
     have := sub_pos.2 h
     positivity
 
+/-- The moment-generating function of the beta-prime prior with shapes $a, b > 0$ and scale $s > 0$
+is finite at $t$ exactly when $t \le 0$. If it were finite at some $t > 0$, then every moment of
+order $q \ge 0$ would be finite. The moments of order $q \ge b$ are infinite. -/
+theorem integrable_exp_betaPrimeMeasure_iff (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) :
+    Integrable (fun θ => exp (t * θ)) (betaPrimeMeasure a b s) ↔ t ≤ 0 := by
+  have := isProbabilityMeasure_betaPrimeMeasure ha hb hs
+  refine ⟨fun h => ?_, integrable_exp_of_nonpos betaPrimeMeasure_pos⟩
+  by_contra! ht
+  have hmom := integrable_rpow_mul_exp betaPrimeMeasure_pos h ht hb.le
+  simp only [zero_mul, exp_zero, mul_one] at hmom
+  exact lt_irrefl b ((integrable_rpow_betaPrimeMeasure_iff ha hb hs (add_pos ha hb)).1 hmom)
+
 /-- The derivative of real order $-a < q < b$ of the moment-generating function of the beta-prime
-prior with shapes $a, b > 0$ and scale $s > 0$ at the last point where it is finite is the moment
-$D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$. -/
+prior with shapes $a, b > 0$ and scale $s > 0$ at 0, the last point where it is finite, is the
+moment $D^q M(0) = s^q\, \frac{\Gamma(a + q)\, \Gamma(b - q)}{\Gamma(a)\, \Gamma(b)}$. -/
 theorem caputoDeriv_betaPrimeMeasure_zero (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) {q : ℝ}
     (hq : 0 < a + q) (hqb : q < b) :
     caputoDeriv q (priorMgf (betaPrimeMeasure a b s)) 0

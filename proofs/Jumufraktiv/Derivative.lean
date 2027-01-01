@@ -24,9 +24,10 @@ variable {a t θ : ℝ}
 number $a$ it is the ordinary $a$-th derivative, taken from the left. For any other $a$ it is the
 Liouville-Caputo derivative with lower limit $-\infty$, $D^a f(t) = \frac{1}{\Gamma(n - a)}
 \int_0^\infty u^{n-a-1}\, f^{(n)}(t - u)\, du$, where $n$ is the smallest whole number above $a$.
-Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a derivative that does not exist and
-to an integral that does not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an
-integral of $f$, called the fractional integral of order $-a$. -/
+Both use $f$ on $(-\infty, t]$ only. Lean gives the value 0 to a first derivative that does not
+exist, and a higher derivative is built from that value. Lean also gives 0 to an integral that does
+not converge absolutely. For $a < 0$ the formula has $n = 0$ and is an integral of $f$, called the
+fractional integral of order $-a$. -/
 noncomputable def caputoDeriv (a : ℝ) (f : ℝ → ℝ) (t : ℝ) : ℝ :=
   if a = ⌈a⌉₊ then iteratedDerivWithin ⌈a⌉₊ f (Iic t) t
   else 1 / Gamma (⌈a⌉₊ - a) * ∫ u in Ioi 0, u ^ (⌈a⌉₊ - a - 1) * iteratedDeriv ⌈a⌉₊ f (t - u)

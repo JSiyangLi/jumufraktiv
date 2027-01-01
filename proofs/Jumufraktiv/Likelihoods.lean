@@ -44,7 +44,7 @@ theorem gaussianPDFReal_eq_kernel (m y : ℝ) (θ : ℝ≥0) :
 
 /-- The half-normal density $\sqrt{2 / (\pi\sigma^2)}\, e^{-y^2 / (2\sigma^2)}$ with the unknown
 precision $\theta = 1/\sigma^2$ has $c = \sqrt{2/\pi}$, $a = 1/2$ and $b = y^2 / 2$. The scale is
-$\sigma \ne 0$. -/
+$\sigma \ne 0$. The package requires $y \ge 0$. -/
 theorem halfNormal_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ 0) :
     √(2 / (π * σ ^ 2)) * exp (-y ^ 2 / (2 * σ ^ 2))
       = kernel √(2 / π) (1 / 2) (y ^ 2 / 2) (1 / σ ^ 2) := by
@@ -52,7 +52,8 @@ theorem halfNormal_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ 0) :
   congr 2 <;> field_simp
 
 /-- The Rayleigh density $\frac{y}{\sigma^2}\, e^{-y^2 / (2\sigma^2)}$ with the unknown rate
-$\theta = 1/\sigma^2$ has $c = y$, $a = 1$ and $b = y^2 / 2$. The scale is $\sigma \ne 0$. -/
+$\theta = 1/\sigma^2$ has $c = y$, $a = 1$ and $b = y^2 / 2$. The scale is $\sigma \ne 0$. The
+package requires $y > 0$. -/
 theorem rayleigh_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ 0) :
     y / σ ^ 2 * exp (-y ^ 2 / (2 * σ ^ 2)) = kernel y 1 (y ^ 2 / 2) (1 / σ ^ 2) := by
   rw [kernel, rpow_one, mul_one_div]
@@ -61,7 +62,7 @@ theorem rayleigh_eq_kernel (y : ℝ) {σ : ℝ} (hσ : σ ≠ 0) :
 
 /-- The Maxwell-Boltzmann density $\sqrt{2/\pi}\, \frac{y^2}{s^3}\, e^{-y^2 / (2s^2)}$ with the
 unknown rate $\theta = 1/(2s^2)$ has $c = 4y^2 / \sqrt{\pi}$, $a = 3/2$ and $b = y^2$. The scale is
-$s > 0$. -/
+$s > 0$. The package requires $y > 0$. -/
 theorem maxwellBoltzmann_eq_kernel (y : ℝ) {s : ℝ} (hs : 0 < s) :
     √(2 / π) * (y ^ 2 / s ^ 3) * exp (-y ^ 2 / (2 * s ^ 2))
       = kernel (4 / √π * y ^ 2) (3 / 2) (y ^ 2) (1 / (2 * s ^ 2)) := by
@@ -109,7 +110,8 @@ theorem inverseGamma_eq_kernel (α y θ : ℝ) :
 
 /-- The Weibull density $\frac{\rho}{s} \big(\frac{y}{s}\big)^{\rho-1} e^{-(y/s)^\rho}$ with the
 known shape $\rho$ and the scale $s > 0$, at $y \ge 0$. The unknown parameter is the rate
-$\theta = s^{-\rho}$, and $c = \rho\, y^{\rho-1}$, $a = 1$ and $b = y^\rho$. -/
+$\theta = s^{-\rho}$, and $c = \rho\, y^{\rho-1}$, $a = 1$ and $b = y^\rho$. For $0 < \rho < 1$ the
+density is infinite at $y = 0$, where Lean gives it the value 0. The package requires $y > 0$. -/
 theorem weibull_eq_kernel (ρ : ℝ) {s : ℝ} (hs : 0 < s) (hy : 0 ≤ y) :
     ρ / s * (y / s) ^ (ρ - 1) * exp (-(y / s) ^ ρ)
       = kernel (ρ * y ^ (ρ - 1)) 1 (y ^ ρ) (s ^ (-ρ)) := by
@@ -130,7 +132,8 @@ theorem paretoPDFReal_eq_kernel {σ : ℝ} (hσ : 0 < σ) (hy : σ ≤ y) (θ : 
 
 /-- The Burr XII density $c k\, y^{c-1} / (1 + y^c)^{k+1}$ with the known shape $c$ and the unknown
 shape $k$ has the constant $c\, y^{c-1} / (1 + y^c)$, the order $a = 1$ and the rate
-$b = \log(1 + y^c)$, at $y \ge 0$. -/
+$b = \log(1 + y^c)$, at $y \ge 0$. For $0 < c < 1$ the density is infinite at $y = 0$, where Lean
+gives it the value 0. The package requires $y > 0$. -/
 theorem burrXII_eq_kernel (c k : ℝ) (hy : 0 ≤ y) :
     c * k * y ^ (c - 1) / (1 + y ^ c) ^ (k + 1)
       = kernel (c * y ^ (c - 1) / (1 + y ^ c)) 1 (log (1 + y ^ c)) k := by
