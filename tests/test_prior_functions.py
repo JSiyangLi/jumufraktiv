@@ -300,6 +300,9 @@ def test_a_missing_or_unknown_hyperparameter_is_named(name):
         ("generalized inverse gaussian", {"psi": -2.6}, "psi"),
         ("truncated normal", {"sigma": 0.0}, "sigma"),
         ("truncated normal", {"lower": -1e-300}, "lower"),
+        ("burr xii", {"c": 0.0}, "c"),
+        ("burr xii", {"k": -2.5}, "k"),
+        ("burr xii", {"scale": 0.0}, "scale"),
     ],
 )
 def test_a_hyperparameter_out_of_range_is_named(name, changes, named):

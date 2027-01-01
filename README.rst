@@ -205,20 +205,21 @@ another package will serve you better.
    ``"beta prime"``                   beta prime                            ``a``, ``b`` (shapes, with ``b`` the tail index), ``scale`` (1 by default)
    ``"generalized inverse gaussian"`` generalized inverse Gaussian          ``p`` (any real number), ``chi`` (coefficient of :math:`-1/(2\theta)`), ``psi`` (coefficient of :math:`-\theta/2`)
    ``"truncated normal"``             normal, limited to ``theta > lower``  ``mu`` (any real number) and ``sigma`` of the normal, ``lower`` :math:`\ge 0` (0 if left out)
+   ``"burr xii"``                     Burr type XII                         ``c``, ``k`` (shapes), ``scale``. With ``k`` = 1 it is the log-logistic distribution
    ================================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
    on :math:`[g_1, g_2)` and to :math:`\theta^{-(\gamma_2+1)}` above :math:`g_2`.
    In absolute value, each exponent is one larger than ``gamma1`` or ``gamma2``.
 
-   The ``"lognormal"`` and ``"weibull"`` priors have no closed form of the MGF.
-   The package integrates their density for every result, and the methods that
-   differentiate an MGF refuse them.
-
    In ``"truncated normal"``, ``mu`` and ``sigma`` are the mean and the standard
-   deviation before the restriction. The methods that differentiate an MGF refuse
-   this prior, because the derivatives of its formula are sums that cancel. The
-   default method integrates the density.
+   deviation before the restriction.
+
+   The ``"lognormal"``, ``"weibull"`` and ``"burr xii"`` priors have no elementary
+   formula for the MGF, and the package integrates their density for every result.
+   The methods that differentiate an MGF refuse these three, as well as
+   ``"beta prime"``, ``"generalized inverse gaussian"`` and ``"truncated normal"``.
+   The default method serves every prior.
 
    A missing, unknown or out-of-range parameter raises a ``ValueError``. The
    evidence under the improper ``"heaviside"`` prior is defined only up to the

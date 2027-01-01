@@ -238,8 +238,6 @@ fractional one.
   priors and raises `NotImplementedError` naming the prior where SymPy finds none.
 - `jax` cannot serve the Pareto and broken power-law priors, whose MGFs need the exponential
   integral at real order. It raises `NotImplementedError`.
-- The generalized inverse Gaussian prior has no symbolic or JAX form of its MGF, so every
-  method that differentiates refuses it.
 - `BACKEND_OPTIONS` lists the tuning options and `ROUTE_OPTIONS` says which route reads
   which. An unknown option raises `TypeError`. An option that the chosen route does not read
   gives a `UserWarning`.
@@ -254,8 +252,9 @@ says what the function must do. The properties `integer_derivative_shortcut` and
 `fractional_derivative_shortcut` of `MGFPrior` and `MGFDerivative` give the one that serves
 each kind of order, or `None`.
 
-- Every registry prior declares one for every real order, except the lognormal, Weibull and
-  truncated normal priors, which declare none. That of the uniform prior gives `nan` for `t b > 500`.
+- Every registry prior declares one for every real order, except the lognormal, Weibull,
+  Burr XII and truncated normal priors, which declare none. That of the uniform prior gives
+  `nan` for `t b > 500`.
 - They cover the complete MGF. The incomplete one, and with it the posterior CDF, goes to
   the expectation route under `auto` and is refused under `analytic`.
 - `auto` integrates the density at each point where the closed form gives `nan` or an
@@ -355,11 +354,11 @@ A specification must hold a numeric density. Every other form is optional:
 | `imgf`, `logimgf`, `imgf_jax`, `logimgf_jax`, `imgf_sym` | the CDF refuses explicit differentiating methods and a symbolic `u` |
 | `log_mgf_derivative`, `log_mgf_integer_derivative` | the derivative is integrated |
 
-The lognormal and Weibull priors supply the density alone, numeric and symbolic.
-
-The truncated normal prior supplies the numeric CGF and no form to differentiate. SymPy
-writes that MGF with `erfc`, whose derivatives cancel, and `scipy` can then return a wrong
-number without an error.
+The lognormal, Weibull and Burr XII priors supply the density alone, numeric and symbolic.
+The beta-prime and generalized inverse Gaussian priors add `log_mgf_derivative`. The
+truncated normal prior adds the numeric CGF. None of the six has a form to differentiate:
+SymPy writes the truncated normal's MGF with `erfc`, whose derivatives cancel, and `scipy`
+can then return a wrong number without an error.
 
 A refusal names the prior and `method='auto'`, through `missing_formula` in
 `MGFPrior_class.py`. `_is_registered` says that a prior came from the registry, whose modules
@@ -390,6 +389,7 @@ cannot work out. Without them some results are refused and some can be wrong.
 | beta prime | `b` | 0 | (0, ∞) | |
 | generalized inverse gaussian | ∞ | `psi / 2` | (0, ∞) | |
 | truncated normal | ∞ | ∞ | (`lower`, ∞) | |
+| burr xii | `c * k` | 0 | (0, ∞) | |
 
 The defaults for a custom prior are ∞, ∞, unknown and none. They defer to the numerical
 result.

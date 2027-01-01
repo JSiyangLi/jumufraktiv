@@ -52,6 +52,9 @@ without a deprecation period.
 - **A built-in prior `"truncated normal"`**, a normal density restricted to `theta > lower`, for a
   positive parameter. `lower` is 0 by default, and `mu = 0` then gives the half-normal distribution.
   The docstring gives the hyperparameters for a mean of one.
+- **A built-in Burr XII prior, `"burr xii"`**, with shapes `c` and `k` and a `scale`. The package
+  integrates its density for every result. The log-logistic distribution is `k = 1`. The docstring
+  gives the scale for a mean of one.
 - **Dedicated `docs/citing.rst` page** with formatted references, copyable BibTeX entries for both
   papers, and `CITATION.cff` software citation guidance, linked from the `README.rst` and Sphinx
   sidebar.
@@ -393,6 +396,9 @@ quadrature.
 - **Central moments ignored a tail of very small probability that carries a high moment.** Pareto
   with `alpha = 2.5`, `xi = 1`, a Poisson count of 0 and `scale=1e-30`: the fourth central moment was
   2.4% off and now agrees with the closed form.
+- **A moment of an order very close to the largest finite one could lose digits.** Pareto with
+  `alpha = 1.5`, `xi = 1`, order 1.4999999985, by integration: a relative 4e-7 off before, refused
+  after. The CDF and central moments of a gamma posterior with a shape below 1e-5 are refused too.
 - **`method="auto"` depended on the unit of `theta`.** Pareto with `alpha = 2.5`, `xi = 1e12`, order 1
   at `t = -1e-12`: -9.787770 before, 26.479703 after.
 - **`method="auto"` could miss the jump of the broken power law.** Slopes 1.3 and 2.7, `g1 = 0.5`,

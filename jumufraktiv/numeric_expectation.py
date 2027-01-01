@@ -923,7 +923,9 @@ def _add_tails(pieces, peak, height, ends, beyond, tol, describe, largest):
         )
 
     mass = _exponential_mass(rate, remaining)
-    error = np.abs(mass - _exponential_mass(rate_before, remaining))
+    # Two rates can agree by chance to every digit that rounding leaves.
+    others = np.stack([rate_before, rate + 0.25 * rounding])
+    error = np.max(np.abs(mass - _exponential_mass(others, remaining)), axis=0)
     # `exp(t theta)` is flat at the end. Where it matters further out, the
     # integrand stops being a power law and the estimate says nothing.
     t = pieces.t[rows]

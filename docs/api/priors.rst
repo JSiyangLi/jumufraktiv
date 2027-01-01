@@ -14,6 +14,9 @@ For instructions on supplying a custom prior with your own MGF and density, see
 .. automodule:: jumufraktiv.MGFdictionary.brokenPowerLawMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.burrXiiMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.gammaMGF
    :members:
 
