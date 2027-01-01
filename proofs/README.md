@@ -34,8 +34,15 @@ runs these commands when the folder changes.
   Its mass may be infinite, so improper priors are included. Working with measures covers
   densities, discrete priors and mixtures of both.
 - **The moment-generating function is finite at some point $t_0$.** The results below $t_0$ need
-  nothing else. At $t_0$ itself, the integral of $\theta^n e^{t_0\theta}$ must be finite too.
-- **The orders are whole numbers.** Fractional orders are not covered yet.
+  nothing else. At $t_0$ itself, the integral of $\theta^a e^{t_0\theta}$ must be finite too, where
+  $a$ is the order of the derivative.
+- **The orders are real numbers $a \ge 0$.** At a whole order the derivative is the ordinary one, and
+  the results are stated with Mathlib's `iteratedDeriv`. The files in `Jumufraktiv/Fractional/` hold
+  the results for every real order.
+- **The fractional derivative is the Liouville-Caputo derivative with lower limit $-\infty$**, which
+  the package uses. It differentiates first and integrates afterwards. The Riemann-Liouville
+  derivative integrates first and is a different operator. The project does not define it, and two
+  results give cases where its integral is infinite.
 - **The priors of different groups are independent**, and each observation depends on the
   parameter of one group. The prior of each group is σ-finite, which means that the real line is a
   countable union of sets of finite mass. Every prior with a density is σ-finite.
