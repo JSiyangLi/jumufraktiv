@@ -46,6 +46,17 @@ theorem integral_posterior (hL : 0 ≤ᵐ[μ] L) (hm : AEMeasurable L μ) (f : �
   simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
   ring
 
+/-- Let the likelihood be nonnegative and the evidence finite and not 0. A function $f$ has a finite
+integral over the posterior exactly when $f L$ has a finite integral over the prior. -/
+theorem integrable_posterior_iff (hL : 0 ≤ᵐ[μ] L) (hne : ∫ θ, L θ ∂μ ≠ 0) (f : ℝ → ℝ) :
+    Integrable f (posterior μ L) ↔ Integrable (fun θ => f θ * L θ) μ := by
+  have hm := (Integrable.of_integral_ne_zero hne).1.aemeasurable
+  rw [posterior, integrable_withDensity_iff_integrable_smul₀' (by fun_prop) (by simp),
+    ← integrable_mul_const_iff (inv_ne_zero hne).isUnit (fun θ => f θ * L θ)]
+  refine integrable_congr (hL.mono fun θ hθ => ?_)
+  simp only [ENNReal.toReal_ofReal (div_nonneg hθ (integral_nonneg_of_ae hL)), smul_eq_mul]
+  ring
+
 /-- The evidence $\int c\, \theta^a e^{-b\theta}\, \mu(d\theta)$ with a real $a \ge 0$ is finite if
 the moment-generating function of the prior is finite at some $t_0 > -b$. The prior has only
 positive values. -/
@@ -135,6 +146,23 @@ theorem integral_rpow_posterior (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c) (a
       = caputoDeriv (a + q) (priorMgf μ) (-b) / caputoDeriv a (priorMgf μ) (-b) :=
   integral_posterior_eq_div hpos hc (fun _ => rpow_mul_kernel q c a b)
     (integral_kernel hpos c _ hint) (integral_kernel hpos c a hint)
+
+/-- Let the evidence of the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ be finite, for a
+prior with only positive values. The moment of real order $q$ of the posterior is finite exactly
+when $\int \theta^{a+q} e^{-b\theta}\, \mu(d\theta)$ is finite. At $b = 0$ this is the moment of
+order $a + q$ of the prior. -/
+theorem integrable_rpow_posterior_iff (hpos : ∀ᵐ θ ∂μ, 0 < θ) (hc : 0 < c)
+    (hev : Integrable (kernel c a b) μ) (q : ℝ) :
+    Integrable (fun θ => θ ^ q) (posterior μ (kernel c a b))
+      ↔ Integrable (fun θ => θ ^ (a + q) * exp (-b * θ)) μ := by
+  obtain rfl | hμ := eq_or_ne μ 0
+  · simp [posterior]
+  have hnonneg : ∀ᵐ θ ∂μ, 0 ≤ θ := hpos.mono fun _ => le_of_lt
+  rw [integrable_posterior_iff (hnonneg.mono fun _ => kernel_nonneg hc a b)
+    ((integral_kernel_pos_iff hnonneg (measure_Ioi_ne_zero hpos hμ) hc).2 hev).ne',
+    integrable_congr (hpos.mono fun _ => rpow_mul_kernel q c a b)]
+  unfold kernel
+  simpa only [mul_assoc] using integrable_const_mul_iff hc.ne'.isUnit _
 
 /-- The posterior given Poisson counts $y_i$ with means $E_i\theta$ is the posterior under the
 likelihood $c\, \theta^a e^{-b\theta}$ with $c = \prod_i E_i^{y_i} / y_i!$, $a = \sum_i y_i$ and

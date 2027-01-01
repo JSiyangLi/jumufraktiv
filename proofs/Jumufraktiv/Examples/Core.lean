@@ -257,6 +257,15 @@ theorem posterior_moment_heavyTail :
     integral_rpow_heavyTail (by norm_num)]
   norm_num
 
+/-- The moment of order $q$ of this posterior is finite exactly when $q < 5/2$. -/
+theorem integrable_posterior_heavyTail_iff (q : ℝ) :
+    Integrable (fun θ => θ ^ q) (posterior heavyTail (kernel 1 1 0)) ↔ q < 5 / 2 := by
+  have hev : Integrable (kernel 1 1 0) heavyTail := by
+    unfold kernel
+    simpa using (integrable_rpow_heavyTail_iff (p := 1)).2 (by norm_num)
+  rw [integrable_rpow_posterior_iff heavyTail_pos one_pos hev, integrable_rpow_heavyTail_iff]
+  constructor <;> intro h <;> linarith
+
 /-- For the beta-prime prior with shapes 1/2 and 3/2 and scale 2,
 $M''(-1) = \frac{6}{\sqrt{\pi}}\, U(5/2, 3/2, 2)$. -/
 theorem caputoDeriv_betaPrime :

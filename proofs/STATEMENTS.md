@@ -417,6 +417,20 @@ Jumufraktiv.integral_posterior {μ : MeasureTheory.Measure ℝ} {L : ℝ → ℝ
 
 Rests on: `Jumufraktiv.posterior`
 
+### `Jumufraktiv.integrable_posterior_iff`
+<!-- Jumufraktiv.integrable_posterior_iff | 18248209680253074704 | 3368594012496507737 -->
+
+Let the likelihood be nonnegative and the evidence finite and not 0. A function $f$ has a finite
+integral over the posterior exactly when $f L$ has a finite integral over the prior.
+
+```lean
+Jumufraktiv.integrable_posterior_iff {μ : MeasureTheory.Measure ℝ} {L : ℝ → ℝ} (hL : (0 : ℝ → ℝ) ≤ᵐ[μ] L)
+  (hne : ∫ (θ : ℝ), L θ ∂μ ≠ (0 : ℝ)) (f : ℝ → ℝ) :
+  MeasureTheory.Integrable f (Jumufraktiv.posterior μ L) ↔ MeasureTheory.Integrable (fun θ => f θ * L θ) μ
+```
+
+Rests on: `Jumufraktiv.posterior`
+
 ### `Jumufraktiv.integrable_kernel`
 <!-- Jumufraktiv.integrable_kernel | 8887694268508929433 | 15649737714653086652 -->
 
@@ -523,6 +537,23 @@ Jumufraktiv.integral_rpow_posterior {μ : MeasureTheory.Measure ℝ} {b c : ℝ}
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.kernel`, `Jumufraktiv.caputoDeriv`, `Jumufraktiv.priorMgf`
+
+### `Jumufraktiv.integrable_rpow_posterior_iff`
+<!-- Jumufraktiv.integrable_rpow_posterior_iff | 17163672200200688893 | 423658702525352183 -->
+
+Let the evidence of the likelihood $c\, \theta^a e^{-b\theta}$ with $c > 0$ be finite, for a
+prior with only positive values. The moment of real order $q$ of the posterior is finite exactly
+when $\int \theta^{a+q} e^{-b\theta}\, \mu(d\theta)$ is finite. At $b = 0$ this is the moment of
+order $a + q$ of the prior.
+
+```lean
+Jumufraktiv.integrable_rpow_posterior_iff {μ : MeasureTheory.Measure ℝ} {a b c : ℝ} (hpos : ∀ᵐ (θ : ℝ) ∂μ, (0 : ℝ) < θ)
+  (hc : (0 : ℝ) < c) (hev : MeasureTheory.Integrable (Jumufraktiv.kernel c a b) μ) (q : ℝ) :
+  MeasureTheory.Integrable (fun θ => θ ^ q) (Jumufraktiv.posterior μ (Jumufraktiv.kernel c a b)) ↔
+    MeasureTheory.Integrable (fun θ => θ ^ (a + q) * Real.exp (-b * θ)) μ
+```
+
+Rests on: `Jumufraktiv.kernel`, `Jumufraktiv.posterior`
 
 ### `Jumufraktiv.posterior_prod_poisson`
 <!-- Jumufraktiv.posterior_prod_poisson | 2750766879151754696 | 15046234889622516061 -->
@@ -1112,6 +1143,20 @@ Jumufraktiv.Example.posterior_moment_heavyTail :
       θ ^
         (3 / 2 : ℝ) ∂Jumufraktiv.posterior Jumufraktiv.Example.heavyTail (Jumufraktiv.kernel (1 : ℝ) (1 : ℝ) (0 : ℝ)) =
     (5 / 2 : ℝ)
+```
+
+Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
+
+### `Jumufraktiv.Example.integrable_posterior_heavyTail_iff`
+<!-- Jumufraktiv.Example.integrable_posterior_heavyTail_iff | 14027565697033105584 | 5509515632437939639 -->
+
+The moment of order $q$ of this posterior is finite exactly when $q < 5/2$.
+
+```lean
+Jumufraktiv.Example.integrable_posterior_heavyTail_iff (q : ℝ) :
+  MeasureTheory.Integrable (fun θ => θ ^ q)
+      (Jumufraktiv.posterior Jumufraktiv.Example.heavyTail (Jumufraktiv.kernel (1 : ℝ) (1 : ℝ) (0 : ℝ))) ↔
+    q < (5 / 2 : ℝ)
 ```
 
 Rests on: `Jumufraktiv.posterior`, `Jumufraktiv.Example.heavyTail`, `Jumufraktiv.kernel`
