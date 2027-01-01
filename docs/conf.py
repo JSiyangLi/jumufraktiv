@@ -13,6 +13,8 @@ import jupytext
 
 # Add the repository root to the Python path
 sys.path.insert(0, os.path.abspath(".."))
+# The extension of this site that builds the pages on the Lean proofs.
+sys.path.insert(0, os.path.abspath("_ext"))
 
 from jumufraktiv import __version__
 
@@ -31,6 +33,7 @@ extensions = [
     "myst_nb",  # the tutorials
     "sphinx_copybutton",  # copies a code block without its prompts
     "sphinx_design",  # cards and buttons
+    "proofs",  # docs/_ext/proofs.py
 ]
 
 # -- Tutorials ---------------------------------------------------------------
@@ -58,7 +61,8 @@ autodoc_default_options = {
 }
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "dev"]
+# A `.py` file in this folder is a tutorial to MyST-NB, and these two are not.
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "conf.py", "_ext", "dev"]
 
 
 # -- Options for HTML output -------------------------------------------------

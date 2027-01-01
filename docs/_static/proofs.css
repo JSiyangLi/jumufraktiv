@@ -1,0 +1,302 @@
+/* The pages on the Lean proofs. Every colour is a variable of the theme, so the pages
+   follow its light and dark mode. */
+
+/* -- Cards -- */
+
+.proof-card {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem 0;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.5rem;
+  background: var(--color-card-background);
+}
+
+.proof-card:target {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 1px var(--color-brand-primary);
+}
+
+.proof-card > h3 {
+  margin-top: 0;
+}
+
+/* The theme tints the heading of a target. The border says the same here. */
+.proof-card:target > h3 {
+  background: none;
+}
+
+.proof-card > details {
+  margin: 0 -1.25rem;
+  padding: 0 1.25rem;
+  border-top: 1px solid var(--color-background-border);
+}
+
+.proof-card summary {
+  margin: 0 -1.25rem;
+  padding: 0.7rem 1.25rem;
+  color: var(--color-foreground-secondary);
+  cursor: pointer;
+}
+
+.proof-card summary:hover {
+  color: var(--color-brand-content);
+}
+
+.proof-name {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+/* A wide formula, table or statement scrolls inside its card. */
+.proof-card div.math,
+.proof-lean pre {
+  overflow-x: auto;
+}
+
+.proof-lean pre {
+  font-size: 0.85em;
+}
+
+/* Names of tests and theorems are longer than a phone is wide. */
+.proof-card,
+.proof-name,
+.proof-parts {
+  overflow-wrap: anywhere;
+}
+
+.proof-card .pre,
+.proof-name .pre,
+.proof-parts .pre {
+  white-space: normal;
+}
+
+/* -- The facts on a card, and the parts of one statement -- */
+
+dl.proof-facts {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 1rem 0;
+  font-size: 0.925em;
+}
+
+dl.proof-facts > dt,
+dl.proof-facts > dd,
+dl.proof-facts p,
+dl.proof-parts p {
+  margin: 0;
+}
+
+dl.proof-facts > dt {
+  color: var(--color-foreground-secondary);
+}
+
+dl.proof-parts > dd {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--color-background-border);
+}
+
+/* -- The search -- */
+
+.proof-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin: 1.5rem 0;
+  font-size: var(--font-size--small);
+}
+
+.proof-tools > p {
+  grid-column: 1 / -1;
+  min-height: 2rem;
+  margin: 0;
+}
+
+/* 16 px keeps a phone from zooming in when a field gets the focus. */
+.proof-tools input,
+.proof-tools select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  font-size: 16px;
+}
+
+.proof-tools input,
+.proof-tools select,
+.proof-tools button {
+  border: 1px solid var(--color-foreground-border);
+  border-radius: 0.35rem;
+  background: var(--color-background-primary);
+  color: var(--color-foreground-primary);
+}
+
+.proof-tools button {
+  margin-left: 0.75rem;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+/* -- The map, and the arrows between the rows of the overview -- */
+
+.proof-links,
+.proof-chips,
+.proof-diagram ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.4rem 0 1.25rem;
+}
+
+.proof-chips p,
+.proof-diagram li {
+  margin: 0;
+}
+
+.proof-chips a,
+.proof-diagram li a,
+.proof-selected {
+  display: block;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.35rem;
+  background: var(--color-background-primary);
+  color: var(--color-foreground-primary);
+  font-size: 0.875em;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.proof-chips a:hover,
+.proof-diagram li a:hover {
+  border-color: var(--color-brand-primary);
+}
+
+.proof-chips a[aria-current="true"] {
+  background: var(--color-brand-primary);
+  color: var(--color-background-primary);
+}
+
+/* The gaps are as wide as the arrows in them. */
+.proof-diagram {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 2rem;
+  margin: 1.5rem 0 2rem;
+  padding: 1rem;
+  scroll-margin-top: 4rem;
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.5rem;
+  background: var(--color-background-secondary);
+}
+
+.proof-diagram > div {
+  position: relative;
+}
+
+.proof-diagram > div > p {
+  margin: 0 0 0.4rem;
+  font-size: var(--font-size--small);
+}
+
+.proof-diagram li + li {
+  margin-top: 0.4rem;
+}
+
+.proof-selected {
+  border: 2px solid var(--color-brand-primary);
+  text-align: center;
+}
+
+.proof-selected > a {
+  display: block;
+  margin-top: 0.35rem;
+}
+
+.proof-diagram > :first-child::after,
+.proof-diagram > :last-child::before {
+  position: absolute;
+  top: calc(50% - 1rem);
+  width: 2rem;
+  content: "→";
+  line-height: 2rem;
+  text-align: center;
+}
+
+.proof-diagram > :first-child::after {
+  left: 100%;
+}
+
+.proof-diagram > :last-child::before {
+  right: 100%;
+}
+
+.proof-diagram > .proof-empty::before,
+.proof-diagram > .proof-empty::after {
+  display: none;
+}
+
+.proof-empty ul::after {
+  content: "No other result";
+  font-size: 0.875em;
+}
+
+.proof-arrow,
+.proof-diagram > ::before,
+.proof-diagram > ::after {
+  color: var(--color-foreground-muted);
+  font-size: 1.25rem;
+}
+
+.proof-arrow {
+  margin: 0;
+  line-height: 2rem;
+  text-align: center;
+}
+
+/* -- Phone -- */
+
+@media (max-width: 40em) {
+  dl.proof-facts {
+    display: block;
+  }
+
+  dl.proof-facts > dd {
+    margin-bottom: 0.7rem;
+  }
+
+  .proof-diagram {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proof-diagram > :first-child::after,
+  .proof-diagram > :last-child::before {
+    right: auto;
+    left: calc(50% - 1rem);
+    content: "↓";
+  }
+
+  .proof-diagram > :first-child::after {
+    top: 100%;
+  }
+
+  .proof-diagram > :last-child::before {
+    top: -2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

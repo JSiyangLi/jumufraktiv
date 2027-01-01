@@ -3,12 +3,16 @@
 Lean 4 proofs of the exact identities behind jumufraktiv. They cover the mathematics, for
 real numbers. They do not cover the Python code, its quadrature, its tolerances or
 floating-point arithmetic, which the test suite checks. Work on the Python package does not
-need Lean, and the package does not ship this folder.
+need Lean, and an installed package does not contain this folder.
+
+The documentation has [a page on what is proved](https://jsiyangli.github.io/jumufraktiv/proofs/index.html),
+with every result as a card that can be searched and a map of which result uses which. It is built from
+the two Markdown files below.
 
 | File | What it holds |
 |---|---|
-| [`THEOREM_MAP.md`](THEOREM_MAP.md) | each result with the Python code that uses it and the test that checks the code |
-| [`STATEMENTS.md`](STATEMENTS.md) | the definitions and results, each in words and then in Lean |
+| [`THEOREM_MAP.md`](THEOREM_MAP.md) | each result in words, with its formula, its conditions, the Python code that uses it and the tests that check the code |
+| [`STATEMENTS.md`](STATEMENTS.md) | the definitions and results, each in words and then in Lean, with the results that its proof uses |
 | `Jumufraktiv/` | the Lean sources |
 | `Audit.lean` | fails on an unfinished proof, an added axiom or a file outside the build |
 | `Statements.lean` | writes `STATEMENTS.md`, and fails when the file is out of date |
@@ -63,7 +67,31 @@ runs these commands when the folder changes.
    docstring, which keeps it out of `STATEMENTS.md`.
 2. Name every condition in the statement. No proof may use `sorry` or a new axiom.
 3. Run `ACCEPT=1 lake lean Statements.lean`, and read each new entry of `STATEMENTS.md`. Whether
-   the words agree with the Lean version is for the reader to check.
-4. Add an entry to `THEOREM_MAP.md`.
+   the words agree with the Lean version is for the reader to check. A changed proof can change the
+   line `Proof uses` of an entry, so run the command after changing a proof too.
+4. Add an entry to `THEOREM_MAP.md`, or add the theorem to the entry that it belongs to.
+5. Run `pytest tests/test_proofs_page.py`, which needs no Lean. It fails when a theorem with a
+   docstring is in no entry, and when an entry lacks a field or names a theorem, a function or a test
+   that does not exist. Worked examples in the namespace `Jumufraktiv.Example` may be left out of the
+   map.
 
-When the Python code named in the map changes, check that the result still describes it.
+An entry has this form. Its section is the `##` heading above it, and the title is its address on the
+page of the documentation. The field `Limits` is optional, and it says what a reader might expect and the
+result does not cover. A field without an answer says `none`.
+
+```markdown
+### Title in at most eight words
+
+One to three sentences for a reader who knows basic probability.
+
+$$ the formula $$
+
+- **Holds when:** the conditions in words
+- **Used by:** `MGFDerivative.evidence`, and what the code does with the result
+- **Tested by:** `test_file.py::test_name`
+- **Lean:** `theorem_name`, `Example.name`
+- **Limits:** what is not covered
+```
+
+The list "Not proved" at the end of `THEOREM_MAP.md` is on the page too. Remove a line when its result is
+proved. When the Python code named in the map changes, check that the result still describes it.

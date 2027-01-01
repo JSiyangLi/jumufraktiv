@@ -524,6 +524,7 @@ def test_the_documentation_toctree_resolves():
         "approximate_clusters",
         "examples",
         "api",
+        "proofs/index",
         "citing",
     }
 

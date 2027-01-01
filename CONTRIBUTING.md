@@ -56,7 +56,8 @@ After changing a tutorial, build the page and read the text beside the output.
 **The proofs in `proofs/` have their own CI job.** They need Lean, and work on the Python
 package does not. `proofs/README.md` says how to build them and how to add a result. After
 changing code that `proofs/THEOREM_MAP.md` names, check that the theorem still describes
-it.
+it. `tests/test_proofs_page.py` fails when a function or a test in the map is renamed, and
+the documentation does not build until the map has the new name.
 
 **The notebooks and the example script are run by hand.** The suite checks that every
 notebook cell parses, that no output is stored and that no retired name is used. Run both

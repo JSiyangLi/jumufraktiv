@@ -64,6 +64,7 @@ positive latent parameters.
    :caption: Reference
 
    api
+   proofs/index
    citing
    Contributing <https://github.com/JSiyangLi/jumufraktiv/blob/main/CONTRIBUTING.md>
    Changelog <https://github.com/JSiyangLi/jumufraktiv/blob/main/CHANGELOG.md>
@@ -109,6 +110,12 @@ Where to go next
       :link-type: doc
 
       Browse classes, likelihoods, built-in priors, and differentiation backends.
+
+   .. grid-item-card:: What is proved
+      :link: proofs/index
+      :link-type: doc
+
+      Read which formulas have a proof, under which conditions, and what is not proved.
 
    .. grid-item-card:: Citing
       :link: citing
