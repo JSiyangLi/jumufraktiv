@@ -112,9 +112,9 @@ _SAME_MODE = 1e-3
 #: also jump where the highest maximum changes.
 _NEGLIGIBLE = 0.05
 #: Two maxima of the curve of one parameter are separate modes if the logarithm falls by
-#: at least this much between them and the lower one. The sampling covers two modes
-#: with a shallower dip between them.
-_DIP = 1.0
+#: at least this much between them and the lower one. Wrong results were found with
+#: dips down to 0.45.
+_DIP = 0.1
 #: Each piece of the support is scanned for starting values in steps of at most this
 #: in ``log(theta)``.
 _SCAN_STEP = 0.05
@@ -317,8 +317,13 @@ class _Integrand:
         curve += np.log(mean) @ self._powers[rows]
         curve[np.isnan(curve)] = -np.inf
         padded = np.pad(curve, 1, constant_values=-np.inf)
-        found = signal.find_peaks(padded, prominence=depth)[0] - 1
-        return curve, np.append(curve.argmax(), found)
+        tops = [curve.argmax()]
+        for top in signal.find_peaks(padded, prominence=depth)[0] - 1:
+            # Equal maxima on a flat curve pass that test with no dip between them.
+            spans = [curve[min(top, a) : max(top, a) + 1] for a in tops]
+            if all(curve[top] - span.min() >= depth for span in spans):
+                tops.append(top)
+        return curve, np.array(tops)
 
     def starts(self) -> tuple[list[np.ndarray], list[tuple[int, float]]]:
         """Two starting points, and the values to move single parameters to.

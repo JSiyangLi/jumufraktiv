@@ -604,6 +604,31 @@ def test_separate_modes_of_several_parameters_are_refused():
     assert on.tolist() == [True, True, False, False, False]
 
 
+def test_modes_with_a_shallow_dip_between_them_are_separate():
+    """The logarithm falls by 0.45 between the two upper ones.
+
+    The sampling agrees with a result that is 1.5 too low, so it cannot tell.
+    """
+    shapes, means = np.array([76.0, 0.63, 310.0]), np.array([0.3, 1.0, 1.0])
+    params = {"weights": [0.99878, 0.0012, 2e-5], "alpha": shapes.tolist()}
+    params["beta"] = (shapes / means).tolist()
+    prior = MGFPrior.from_registry("gamma mixture", params)
+    design = [[400, 200, 300, 600, 300, 200, 900, 400]]
+    refused("separate modes", prior, [2142], design)
+
+
+def test_a_flat_prior_has_one_mode():
+    """A density flat in ``log(theta)`` has many equal maxima with no dip."""
+    log_width = math.log(math.log(100.0))
+    prior = MGFPrior(
+        name="log uniform",
+        logpdf_func=lambda theta: -np.log(theta) - log_width,
+        support=(0.1, 10.0),
+    )
+    arguments = prior, [50, 60], [[10.0, 2.0], [2.0, 10.0]]
+    check_error(approximate(*arguments), MGFLinearModel(*arguments).evidence(), 0.01)
+
+
 def test_observations_alone_give_a_power_law_no_separate_modes():
     """Each count has a background, and the density jumps at the break."""
     prior = registry("broken power law")

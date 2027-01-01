@@ -129,7 +129,7 @@ If :math:`k` parameters have two each, the integrand can have up to :math:`2^k` 
 the draws can then both miss the one that holds the integral, and agree on a wrong result. So the
 package looks at the parameters without the observations that they share. The *own curve* of a parameter
 is its prior density in :math:`\log \theta` times the factors of the observations that involve this
-parameter alone. Two maxima of it are separate modes if the logarithm of the curve falls by at least 1
+parameter alone. Two maxima of it are separate modes if the logarithm of the curve falls by at least 0.1
 between them and the lower one.
 
 The product of the own curves is the integrand without the shared observations. Let
