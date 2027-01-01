@@ -38,6 +38,15 @@ For instructions on supplying a custom prior with your own MGF and density, see
 .. automodule:: jumufraktiv.MGFdictionary.paretoMGF
    :members:
 
+.. automodule:: jumufraktiv.MGFdictionary.powerMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.temperedStableMGF
+   :members:
+
+.. automodule:: jumufraktiv.MGFdictionary.truncatedLogUniformMGF
+   :members:
+
 .. automodule:: jumufraktiv.MGFdictionary.truncatedNormalMGF
    :members:
 

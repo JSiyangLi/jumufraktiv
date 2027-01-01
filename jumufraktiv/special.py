@@ -30,6 +30,8 @@ sense the architecture rules police. An exponential integral is a mathematical
 function and says nothing about which distribution uses it.
 """
 
+import math
+
 import jax
 import jax.numpy as jnp
 import jax.scipy.special as jsp
@@ -300,6 +302,53 @@ def product_keeps_its_digits(t, scale):
     with np.errstate(over="ignore"):
         z = np.abs(t * scale)
     return (t == 0.0) | ((z > 1e-300) & (z < 1e300))
+
+
+def log_power_kernel_derivative(order, t, power, lower):
+    r"""Log of a derivative of the transform of a power law above a lower limit.
+
+    For :math:`s = -t > 0` and any real :math:`a \ge 0`, the derivative of order
+    :math:`a` of :math:`\int_\ell^\infty \theta^{c-1} e^{t\theta}\,d\theta` is
+
+    .. math::
+
+       \int_\ell^\infty \theta^{a+c-1} e^{t\theta}\, d\theta
+           = s^{-(a+c)}\, \Gamma(a + c, s\ell).
+
+    Parameters
+    ----------
+    order : float or array-like
+        Derivative order(s) :math:`a`, non-negative.
+    t : float or array-like
+        Evaluation point(s), strictly negative. Broadcast against ``order``.
+    power : float
+        The constant :math:`c \ge 0`, which must be positive where ``lower`` is 0.
+    lower : float
+        The limit :math:`\ell \ge 0`.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        The logarithm in the broadcast shape of ``order`` and ``t``, and ``nan``
+        where ``t * lower`` leaves the range of float64.
+
+    Raises
+    ------
+    ValueError
+        If any order is negative or any ``t >= 0``.
+    """
+    order, t = np.asarray(order, dtype=float), np.asarray(t, dtype=float)
+    if np.any(order < 0.0):
+        raise ValueError("derivative order must be non-negative")
+    if np.any(t >= 0.0):
+        raise ValueError("t must be negative, because the integral diverges at t >= 0")
+    a = order + power
+    if lower == 0.0:
+        return (gammaln(a) - a * np.log(-t))[()]
+    with np.errstate(over="ignore"):
+        z = -t * lower
+    out = a * math.log(lower) + log_upper_gamma_scaled(a, z)
+    return np.where(product_keeps_its_digits(t, lower), out, np.nan)[()]
 
 
 def log_gammainc(a, x):

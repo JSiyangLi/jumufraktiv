@@ -66,20 +66,76 @@ plt.show()
 # same rate. A model with one change has the rate $\lambda_1$ up to and including year
 # $\tau$, and the rate $\lambda_2$ afterwards. If $\tau$ were known, the data would
 # divide into two sets of Poisson counts. Each set enters only through its total count
-# $A$ and its number of years $B$. Give both rates the same prior, and write $M^{(A)}$
-# for the derivative of order $A$ of its moment-generating function. The evidence is a
-# product of two derivatives:
+# $A$ and its number of years $B$. Give the two rates independent priors of the same
+# form, and write $M^{(A)}$ for the derivative of order $A$ of the prior's
+# moment-generating function. The evidence is a product of two derivatives:
 #
 # $$
 # p(y \mid \tau) = \frac{1}{\prod_t y_t!}\, M^{(A_1)}(-B_1)\, M^{(A_2)}(-B_2) .
 # $$
 #
 # The totals depend on $\tau$, so the formula applies to every candidate in turn.
+#
+# ## Three priors for the rates
+#
+# The evidence depends on the prior of the rates. This page compares three priors, each
+# with a mean of one disaster a year.
+#
+# - The **gamma** prior has shape 1 and rate 1. It is conjugate to the Poisson
+#   distribution, so its evidence has a textbook formula that checks the calculation.
+# - The **inverse Gaussian** prior has shape 1. It is not conjugate, and the same code
+#   handles it. Its standard deviation is one, as for the gamma prior, but it gives
+#   little probability to rates near zero.
+# - The **beta-prime** prior has a **heavy tail**. Its density falls as a power of the
+#   rate, and the other two fall exponentially.
+#
+# The beta-prime density has two shapes, $a$ and $b$. It behaves like $\lambda^{a-1}$
+# near zero and like $\lambda^{-b-1}$ at high rates. With $a = 1$ it is finite at zero,
+# as the gamma density is. The mean is finite for $b > 1$ and the variance for $b > 2$.
+# With $b = 2$ the prior has a mean and an infinite variance. The scale $(b - 1)/a$
+# makes the mean one. Equal means do not imply equal medians. The median is 0.41 for the
+# beta-prime prior and 0.69 for the gamma prior, because rare high rates contribute much
+# of the beta-prime mean.
+
+
+# %% mystnb={"image": {"alt": "Density of the three priors on a logarithmic scale"}}
+def three_priors(mean):
+    """The three priors of a rate, stretched to the given mean."""
+    a, b = 1.0, 2.0
+    from_registry = MGFPrior.from_registry
+    return {
+        "gamma": from_registry("gamma", {"alpha": 1.0, "beta": 1.0 / mean}),
+        "inverse Gaussian": from_registry(
+            "inverse gaussian", {"mu": mean, "lam": mean}
+        ),
+        "beta-prime": from_registry(
+            "beta prime", {"a": a, "b": b, "scale": mean * (b - 1.0) / a}
+        ),
+    }
+
+
+priors = three_priors(1.0)
+rate = np.linspace(0.01, 12.0, 600)
+fig, ax = plt.subplots()
+for (name, prior), line in zip(priors.items(), ["-", "--", "-."], strict=True):
+    ax.semilogy(rate, prior.pdf_func(rate), line, label=name)
+ax.set(
+    xlabel="rate (disasters per year)",
+    ylabel="prior density",
+    xlim=(0, 12),
+    ylim=(1e-5, 5),
+)
+ax.legend()
+plt.show()
+
+# %% [markdown]
+# At ten disasters a year, the beta-prime density is 33 times the gamma density and 7
+# times the inverse Gaussian density.
+#
+# ## The evidence of each candidate
+#
 # `mgfDerivative` takes arrays of orders and points, and returns the logarithm and the
 # sign of each derivative. One call for each period covers all the candidates.
-#
-# The first prior is a gamma distribution with shape 1 and rate 1. Its mean is one
-# disaster a year and its standard deviation is also one.
 
 # %%
 total = np.r_[0, np.cumsum(y)]  # total[k] is the count of the first k years
@@ -91,7 +147,6 @@ def log_period(prior, start, stop):
     return mgfDerivative(count, prior, t=-length.astype(float))[0]
 
 
-gamma = MGFPrior.from_registry("gamma", params={"alpha": 1.0, "beta": 1.0})
 tau = np.arange(1, y.size)  # number of years before the change
 log_factorials = gammaln(y + 1).sum()
 
@@ -102,80 +157,88 @@ def one_change(prior):
     return periods - log_factorials
 
 
-log_evidence = one_change(gamma)
-print(f"log evidence of a change after 1870: {log_evidence[years[:-1] == 1870][0]:.2f}")
-print(f"log evidence of a change after 1891: {log_evidence[years[:-1] == 1891][0]:.2f}")
+log_evidence = pd.DataFrame(
+    {name: one_change(prior) for name, prior in priors.items()}, index=years[:-1]
+)
+display(log_evidence.loc[[1870, 1891, 1930]].round(2))
 
 # %% [markdown]
-# A gamma prior is conjugate to the Poisson distribution, so these numbers have a
-# textbook formula to compare with. For a gamma prior with shape and rate 1, each
+# The table gives the logarithm of the evidence for three candidates of the last year
+# before the change. For 1891, the beta-prime evidence is lower than the gamma evidence
+# by a factor of about two, because the beta-prime density is lower at rates near 1 and
+# near 3. For a gamma prior with shape and rate 1, the textbook formula for each
 # derivative is $A!\,/\,(1 + B)^{1 + A}$.
 
 # %%
 count = np.stack([total[tau], total[-1] - total[tau]])
 length = np.stack([tau, y.size - tau])
 textbook = (gammaln(1 + count) - (1 + count) * np.log1p(length)).sum(axis=0)
-largest = np.abs(textbook - log_factorials - log_evidence).max()
+largest = np.abs(textbook - log_factorials - log_evidence["gamma"]).max()
 print(f"largest difference from the textbook formula: {largest:.0e}")
 
 # %% [markdown]
+# The derivatives of the other two priors are closed forms with special functions, a
+# Bessel function for the inverse Gaussian prior and Tricomi's function for the
+# beta-prime prior. The package evaluates them inside the same call.
+#
 # ## The year of the change
 #
 # Give each of the 111 candidates the same prior probability. The posterior probability
 # of a candidate is then its evidence divided by the sum of all of them. The evidences
 # are near $e^{-175}$, so the division takes place between logarithms.
-#
-# A second prior shows how much the choice matters. The inverse Gaussian distribution
-# with mean 1 and shape 1 also has standard deviation 1. It is not conjugate, and the
-# same function handles it.
 
 
-# %% mystnb={"image": {"alt": "Posterior probability of the year of the change"}}
+# %% mystnb={"image": {"alt": "Posterior probability of the year under three priors"}}
 def normalize(log_weight):
     """Probabilities proportional to the exponentials of log_weight."""
     return np.exp(log_weight - logsumexp(log_weight))
 
 
-inverse_gaussian = MGFPrior.from_registry(
-    "inverse gaussian", params={"mu": 1.0, "lam": 1.0}
-)
-probability = normalize(log_evidence)
-probability_ig = normalize(one_change(inverse_gaussian))
+probability = log_evidence.apply(normalize)
 
 fig, ax = plt.subplots()
-ax.bar(years[:-1], probability, color="C0", alpha=0.6, label="gamma prior")
-ax.plot(
-    years[:-1], probability_ig, "o", color="C1", ms=5, label="inverse Gaussian prior"
-)
+handles = [ax.bar(years[:-1], probability["gamma"], alpha=0.6, label="gamma")]
+for name, marker, color, shift in [  # the shift keeps the markers apart
+    ("inverse Gaussian", "o", "C1", -0.2),
+    ("beta-prime", "x", "C2", 0.2),
+]:
+    handles += ax.plot(
+        years[:-1] + shift, probability[name], marker, color=color, mew=2, label=name
+    )
 ax.set(
     xlabel="last year before the change",
     ylabel="probability",
     xlim=(1881.5, 1899.5),
     xticks=range(1882, 1900, 2),
 )
-ax.legend()
+ax.legend(handles=handles)
 plt.show()
 
-cumulative = np.cumsum(probability)
-low, middle, high = years[np.searchsorted(cumulative, [0.025, 0.5, 0.975])]
-print(f"most probable: {years[probability.argmax()]} ({probability.max():.2f})")
-print(f"median {middle}, 95% interval {low} to {high}")
+change = pd.DataFrame(
+    {"most probable": probability.idxmax(), "its probability": probability.max()}
+)
+for column, level in [("median", 0.5), ("95% low", 0.025), ("95% high", 0.975)]:
+    change[column] = (probability.cumsum() >= level).idxmax()
+display(change.round(3))
 
 # %% [markdown]
-# The 95% interval for the last year before the change is 1886 to 1896, and the single
-# most probable year is 1891. No year has a probability above one quarter. The two
-# priors give almost the same answer, because each period holds many disasters.
+# The three priors give the same answer. The 95% interval for the last year before the
+# change is 1886 to 1896, and the single most probable year is 1891, with a probability
+# just below one quarter. The form of the prior matters little here, because each period
+# holds many disasters.
 #
 # ## The rates
 #
 # A report of the two rates should include the uncertainty about the year. Draw $\tau$
 # from its posterior, and then draw the two rates from their posteriors given that
 # $\tau$. Each pair is a draw from the joint posterior. `MGFDerivative` holds the
-# posterior of one rate, and `post_sample` turns uniform random numbers into draws.
+# posterior of one rate, and `post_sample` turns uniform random numbers into draws. This
+# section and the next use the gamma prior.
 
 # %%
+gamma = priors["gamma"]
 rng = np.random.default_rng(1851)
-draws = rng.multinomial(4000, probability)
+draws = rng.multinomial(4000, probability["gamma"])
 pairs = []
 for k, n in zip(tau, draws, strict=True):
     if n > 0:
@@ -209,16 +272,16 @@ display(rates.round(2))
 
 
 # %% mystnb={"image": {"alt": "Expected rate in each year with the data"}}
-def derivative_ratio(k, extra):
+def derivative_ratio(prior, k, extra):
     """M^(A + k)(-B - extra) / M^(A)(-B), averaged over tau, for every year."""
-    above, _ = mgfDerivative(count + k, gamma, t=-(length + float(extra)))
-    below, _ = mgfDerivative(count, gamma, t=-length.astype(float))
+    above, _ = mgfDerivative(count + k, prior, t=-(length + float(extra)))
+    below, _ = mgfDerivative(count, prior, t=-length.astype(float))
     before, after = np.exp(above - below)
     in_first = np.arange(y.size)[:, None] < tau
-    return np.where(in_first, before, after) @ probability
+    return np.where(in_first, before, after) @ normalize(one_change(prior))
 
 
-expected = derivative_ratio(1, 0)
+expected = derivative_ratio(gamma, 1, 0)
 fig, ax = plt.subplots()
 ax.bar(years, y, width=1.0, color="C5", alpha=0.4)
 ax.plot(years, expected, color="C0", lw=2.5)
@@ -248,7 +311,7 @@ plt.show()
 # %% mystnb={"image": {"alt": "Predicted and observed numbers of years by count"}}
 counts = np.arange(9)
 predictive = np.array(  # shape (9, 112)
-    [derivative_ratio(k, 1) / np.exp(gammaln(k + 1)) for k in counts]
+    [derivative_ratio(gamma, k, 1) / np.exp(gammaln(k + 1)) for k in counts]
 )
 
 fig, axes = plt.subplots(1, 2, sharey=True, figsize=(6.2, 3.4))
@@ -280,7 +343,8 @@ for year in (1870, 1930):
 # The model without a change has one rate for all 112 years. The average of its evidence
 # over the possible years of the change is the evidence of the model with one change.
 # The difference between two logarithms of evidence is the logarithm of a **Bayes
-# factor**, which can be compared here because every prior is a proper distribution.
+# factor**. It has a meaning here because every prior density integrates to one. That
+# includes the beta-prime density, although its variance is infinite.
 #
 # With two changes the data divide into three periods, and there are 6,105 pairs of
 # years. They take one call for each period. All pairs have the same prior probability.
@@ -304,40 +368,45 @@ def average(log_evidence):
     return logsumexp(log_evidence) - np.log(log_evidence.size)
 
 
-def gamma_prior(mean, sd):
-    shape = (mean / sd) ** 2
-    return MGFPrior.from_registry("gamma", {"alpha": shape, "beta": shape / mean})
-
-
-priors = {
-    "gamma, mean 1, sd 1": gamma,
-    "inverse Gaussian, mean 1, sd 1": inverse_gaussian,
-    "gamma, mean 1, sd 0.5": gamma_prior(1.0, 0.5),
-    "gamma, mean 10, sd 10": gamma_prior(10.0, 10.0),
-}
 rows = {}
-for name, prior in priors.items():
-    none = log_period(prior, 0, y.size) - log_factorials
-    one = one_change(prior)
-    two, _ = two_changes(prior)
-    rows[name] = (years[one.argmax()], average(one) - none, average(two) - average(one))
-comparison = pd.DataFrame.from_dict(
-    rows,
-    orient="index",
-    columns=["probable year", "log BF, one vs none", "log BF, two vs one"],
-)
-display(comparison.round(1))
+for mean in (0.1, 1.0, 10.0):
+    for name, prior in three_priors(mean).items():
+        none = log_period(prior, 0, y.size) - log_factorials
+        one = one_change(prior)
+        two, _ = two_changes(prior)
+        rates_by_year = derivative_ratio(prior, 1, 0)
+        rows[mean, name] = {
+            "probable year": years[one.argmax()],
+            "rate before": rates_by_year[0],
+            "rate after": rates_by_year[-1],
+            "log BF, one vs none": average(one) - none,
+            "log BF, two vs one": average(two) - average(one),
+        }
+comparison = pd.DataFrame.from_dict(rows, orient="index")
+comparison.index.names = ["prior mean", "prior"]
+display(comparison.round(2))
 
 # %% [markdown]
-# Under each of the four priors, one change is better than none by a factor of more than
-# $e^{27}$, and the most probable year is 1891.
+# The table repeats the calculation with each prior stretched to a mean of 0.1 and of
+# 10. In all nine rows one change is better than none, by a factor of more than
+# $e^{13}$, and the most probable year is 1891.
 #
-# The first three priors favor a second change by a factor of three to five, which is
-# weak evidence. The last prior expects ten disasters a year, and it slightly favors a
-# single change. A further period needs a further rate, and the evidence is lower when
-# the prior spreads the rate over values that do not occur.
+# The rates show the effect of the heavy tail. Up to 1891 there were 3.1 disasters a
+# year. With a mean of 0.1, the gamma prior adds one to the count and ten to the number
+# of years in the posterior mean $(A + 1)/(B + 10)$, and it lowers the rate before the
+# change to 2.5. The beta-prime prior with the same mean leaves the rate at 3.1, because
+# its density changes slowly at rates far above the mean. A heavy tail limits the
+# influence of a prior whose mean is far below the rates in the data. Pérez, Pericchi
+# and Ramírez (2017) propose the same distribution as a robust prior for scale
+# parameters.
 #
-# The posterior of the later year follows from the same evidences.
+# The evidence for a second change is weak and depends on the prior. With a mean of one,
+# all three priors favor a second change by a factor of four to five. With the other
+# means the factor is between 0.2 and 1.7. A further period needs a further rate, and
+# the evidence is lower when the prior gives little probability to the rates that occur.
+#
+# The posterior of the later year follows from the same evidences, here for the gamma
+# prior with mean one.
 
 # %%
 two, second = two_changes(gamma)
@@ -369,8 +438,10 @@ print(f"95% interval {second_low} to {second_high}")
 # ## Conclusions
 #
 # The rate of disasters fell from about three a year to about one a year. The last year
-# at the higher rate was between 1886 and 1896 with a probability of 0.98. The data give
-# weak evidence for a second fall, most probably after 1947.
+# at the higher rate was between 1886 and 1896 with a probability of 0.98. Three priors
+# with different forms and a mean of one disaster a year agree on this. The data give
+# weak evidence for a second fall, most probably after 1947, and it depends on the
+# prior.
 #
 # The calculation applies to any list of models that differ in how the data divide into
 # groups. A model with other groups needs other totals in `log_period`.
@@ -398,5 +469,8 @@ print(f"95% interval {second_low} to {second_high}")
 #   [doi:10.1007/s11222-006-8450-8](https://doi.org/10.1007/s11222-006-8450-8)
 # - Jarrett, R. G. (1979). A note on the intervals between coal-mining disasters.
 #   *Biometrika* 66(1), 191–193.
+# - Pérez, M.-E., Pericchi, L. R. and Ramírez, I. C. (2017). The scaled Beta2
+#   distribution as a robust prior for scales. *Bayesian Analysis* 12(3), 615–637.
+#   [doi:10.1214/16-BA1015](https://doi.org/10.1214/16-BA1015)
 # - Raftery, A. E. and Akman, V. E. (1986). Bayesian analysis of a Poisson process with
 #   a change-point. *Biometrika* 73(1), 85–89.

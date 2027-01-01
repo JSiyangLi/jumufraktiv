@@ -186,9 +186,9 @@ another package will serve you better.
    gamma conjugate prior.
 
 3. **A prior with a finite MGF.** Any prior works provided its MGF is finite on
-   the negative half of the real line; improper priors whose MGF diverges there
-   are not supported. These priors are built in, for
-   ``MGFPrior.from_registry(name, params={...})``:
+   the negative half of the real line. An improper prior needs a finite transform
+   :math:`\int e^{t\theta} p(\theta)\, d\theta` there in place of the MGF. These
+   priors are built in, for ``MGFPrior.from_registry(name, params={...})``:
 
    ================================== ===================================== ======================================================================================
    name                               density on :math:`\theta > 0`         ``params``
@@ -198,6 +198,8 @@ another package will serve you better.
    ``"pareto"``                       Pareto on :math:`\theta \ge \xi`      ``alpha`` (tail index), ``xi`` (minimum)
    ``"uniform"``                      uniform on :math:`[a, b]`             ``a``, ``b``, with :math:`0 \le a < b`
    ``"heaviside"``                    1 on :math:`\theta \ge k`, improper   ``k``, with :math:`k \ge 0`
+   ``"power"``                        :math:`\theta^{c-1}`, improper        ``power`` (:math:`c`), with :math:`0 < c \le 10^5`
+   ``"truncated log uniform"``        log-uniform above ``lower``, improper ``lower``, with ``lower`` > 0
    ``"inverse gaussian"``             inverse Gaussian                      ``mu`` (mean), ``lam`` (shape)
    ``"broken power law"``             two power laws, with a jump at ``g2`` ``gamma1``, ``gamma2`` (tail indices below and above ``g2``), ``g1`` (minimum), ``g2``
    ``"lognormal"``                    lognormal                             ``mu`` (mean of :math:`\log\theta`, any real number), ``sigma`` (its standard deviation)
@@ -206,6 +208,7 @@ another package will serve you better.
    ``"generalized inverse gaussian"`` generalized inverse Gaussian          ``p`` (any real number), ``chi`` (coefficient of :math:`-1/(2\theta)`), ``psi`` (coefficient of :math:`-\theta/2`)
    ``"truncated normal"``             normal, limited to ``theta > lower``  ``mu`` (any real number) and ``sigma`` of the normal, ``lower`` :math:`\ge 0` (0 if left out)
    ``"burr xii"``                     Burr type XII                         ``c``, ``k`` (shapes), ``scale``. With ``k`` = 1 it is the log-logistic distribution
+   ``"tempered stable"``              positive stable, tempered             ``alpha`` (index, 0.01 to 0.99), ``lam`` (tempering rate), ``delta`` (scale)
    ================================== ===================================== ======================================================================================
 
    The broken power-law density is proportional to :math:`\theta^{-(\gamma_1+1)}`
@@ -215,15 +218,23 @@ another package will serve you better.
    In ``"truncated normal"``, ``mu`` and ``sigma`` are the mean and the standard
    deviation before the restriction.
 
+   The ``"tempered stable"`` prior has the MGF
+   :math:`\exp(-\delta((\lambda - t)^\alpha - \lambda^\alpha))`. Its density has no
+   elementary formula and is computed numerically.
+
    The ``"lognormal"``, ``"weibull"`` and ``"burr xii"`` priors have no elementary
    formula for the MGF, and the package integrates their density for every result.
    The methods that differentiate an MGF refuse these three, as well as
    ``"beta prime"``, ``"generalized inverse gaussian"`` and ``"truncated normal"``.
    The default method serves every prior.
 
-   A missing, unknown or out-of-range parameter raises a ``ValueError``. The
-   evidence under the improper ``"heaviside"`` prior is defined only up to the
-   constant chosen for its density, which is 1 here.
+   A missing, unknown or out-of-range parameter raises a ``ValueError``.
+
+   The ``"heaviside"``, ``"power"`` and ``"truncated log uniform"`` priors are
+   improper. The evidence would contain the constant chosen for the density, so
+   ``evidence()`` raises an error, and these priors cannot be used in a Bayes
+   factor. The constant cancels in every posterior quantity, and those are available where the posterior is proper, which is
+   where :math:`b(y) > 0` for these three.
 
    You can also supply a prior directly, as symbolic or callable MGF/PDF pairs.
    Its density must be zero outside its support, because the default method
