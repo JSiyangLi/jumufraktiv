@@ -426,6 +426,14 @@ The entries of this first list change results. Each gives a value before and aft
 scale unless it says otherwise. The values after were checked against closed forms or independent
 quadrature.
 
+- **Posteriors at counts above about 1e15.** The search for the peak stopped at the wrong place, because
+  the log integrand rounds by more than one there. Pareto(3, 1) with one count of 1e18: the variance
+  was 1e13 times too small, and the CDF was wrong too. Quantiles were wrong at a count of 1e16.
+  Counts up to about 1e21 work now. Well above that, the variance raises an error.
+- **`method="jax"` and `method="bell"` far from the origin.** Parts of the derivative fell below the
+  smallest float64. Gamma(2, 3), ordinary scale: with `method="jax"`, the derivative of order 20 at
+  `t = -1e17` was 1.5% too small, and that of order 5 at `t = -1e80` was 23% too small.
+  `method="auto"` was not affected.
 - **The MGF of the gamma prior outside its range.** With shape 3 and rate 3, `prior.mgf(4)` was -27. It
   raises an error now, as for the other priors, and the JAX version returns `nan`.
 - **Posterior moments, MGF, CDF and predictive lost digits at a large order or rate.** Pareto with

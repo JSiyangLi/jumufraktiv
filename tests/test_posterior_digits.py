@@ -178,6 +178,27 @@ def test_a_large_order(count):
         _close(got, mp.exp(log_pmf), 1e-10)
 
 
+@pytest.mark.parametrize("count", [1e16, 1e17, 1e18, 1e20])
+def test_a_count_whose_logarithm_rounds_by_more_than_one(count):
+    """The log integrand is near 4e19 at a count of 1e18, and rounds by thousands.
+
+    The search for its peak then stopped many standard deviations away, and the
+    variance came out 1e13 times too small.
+    """
+    posterior = MGFDerivative(registry_prior("pareto", alpha=3.0, xi=1.0), [count])
+    # Far above xi the posterior is Gamma(count - alpha, 1), and nearly normal.
+    sd = math.sqrt(count)
+
+    assert posterior.post_central_moment(2, log=False) / count == pytest.approx(
+        1.0, rel=1e-5
+    )
+    standardised = (posterior.post_quantile([0.1, 0.5, 0.9]) - count) / sd
+    assert standardised == pytest.approx([-1.2815516, 0.0, 1.2815516], abs=1e-5)
+    assert posterior.post_cdf(count + sd, log=False) == pytest.approx(
+        0.8413447, abs=1e-5
+    )
+
+
 def test_an_order_and_a_rate_whose_logarithms_cancel():
     """``log D^a M(t)`` is small here, and its terms are 200,000 times larger."""
     order, xi = 25_000, mp.mpf(10) ** 40

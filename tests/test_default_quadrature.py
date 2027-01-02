@@ -778,10 +778,29 @@ def test_a_window_wider_than_the_exponential_function():
     assert log_abs == pytest.approx(expected, abs=1e-9)
 
 
-def test_a_truncated_peak_too_narrow_for_float64_is_refused():
-    prior = registry_prior("pareto", alpha=0.0026492, xi=5.628e14)
-    with pytest.raises(ValueError, match="No mass"):
-        expectationDeriv(0.00816, prior, t=-63772.6, u=5.62802e14, complete=False)
+@pytest.mark.parametrize("beyond", [0.0625, 1.0, 2e9])
+def test_a_truncated_peak_narrower_than_the_spacing_of_float64(beyond):
+    """Beside ``xi`` the integrand falls by e over 2e-5, and float64 steps by 0.06.
+
+    The integral was refused for two of these truncation points, as having no mass.
+    """
+    alpha, xi, order, t = 0.0026492, 5.628e14, 0.00816, -63772.6
+    log_abs, _ = expectationDeriv(
+        order,
+        registry_prior("pareto", alpha=alpha, xi=xi),
+        t=t,
+        u=xi + beyond,
+        complete=False,
+    )
+
+    # The integral of alpha xi^alpha theta^(order - alpha - 1) e^(t theta) above xi.
+    # Truncation and the power of theta change it by less than 1e-19.
+    with mp.workdps(40):
+        x = mp.mpf(xi)
+        front = mp.mpf(alpha) * x ** (mp.mpf(order) - 1) / -mp.mpf(t)
+        expected = float(mp.log(front) + mp.mpf(t) * x)
+    # At 4e19 two neighbouring float64 values differ by 8192.
+    assert log_abs == pytest.approx(expected, abs=8192.0)
 
 
 def test_a_piece_without_mass_does_not_set_the_tolerance():
