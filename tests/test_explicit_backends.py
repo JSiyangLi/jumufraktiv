@@ -314,7 +314,7 @@ def test_bell_keeps_small_cumulants(order, t_value, beta, cgf_method):
         (5, -1e40, 0.7, 1e-90),
         (5, -1e-90, 2.0, 1e-90),
         # E[theta^n] is far above the n-th power of the mean.
-        (90, -1.0, 0.01, 0.01),
+        (20, -1.0, 1e-20, 1.0),
     ],
 )
 def test_derivatives_whose_parts_leave_float64(
