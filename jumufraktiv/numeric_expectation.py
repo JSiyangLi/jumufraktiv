@@ -326,6 +326,24 @@ class _Pieces:
             )
         return np.where(np.isfinite(values), values, -np.inf)
 
+    def tilt(self, theta, start, rows):
+        """Return ``(a + 1) log(theta / start) + t (theta - start)``."""
+        return (self.order[rows] + 1.0) * _log_ratio(theta, start) + self.t[rows] * (
+            theta - start
+        )
+
+    def rise(self, theta, log_density, rows, origin):
+        """Return the log integrand above its value at ``theta[origin]``.
+
+        Near the peak of an integral of order 1e18 the log integrand is near 1e19
+        and rounds by thousands. Its changes are formed here without that rounding.
+        """
+        with np.errstate(invalid="ignore", over="ignore"):
+            values = self.tilt(theta, theta[origin], rows) + (
+                log_density - log_density[origin]
+            )
+        return np.where(np.isfinite(values), values, -np.inf)
+
 
 def _evaluate(log_density, theta):
     """Call the density on an array of any shape, without its warnings.
@@ -657,24 +675,28 @@ def _locate_peak(pieces, nodes, values):
                 _spaced(peak[active], right[active], 17)[1:],
             ]
         )
-        heights = pieces.log_integrand(trial, active)
+        density = pieces.density_at(trial, active)
+        # The two halves meet at the best point so far.
+        rises = pieces.rise(trial, density, active, origin=len(trial) // 2)
         column = np.arange(active.size)
         # The peak appears more than once where it sits on an end of the bracket,
         # so its neighbours are looked for on either side of all its copies.
-        best = np.argmax(heights, axis=0)
-        last = len(trial) - 1 - np.argmax(heights[::-1], axis=0)
+        best = np.argmax(rises, axis=0)
+        last = len(trial) - 1 - np.argmax(rises[::-1], axis=0)
         before = np.maximum(best - 1, 0)
         after = np.minimum(last + 1, len(trial) - 1)
         left[active] = trial[before, column]
         peak[active] = trial[best, column]
         right[active] = trial[after, column]
-        height[active] = heights[best, column]
-        lowest[active] = np.minimum(heights[before, column], heights[after, column])
+        height[active] = pieces.combine(
+            peak[active], np.log(peak[active]), density[best, column], active
+        )
+        lowest = np.minimum(rises[before, column], rises[after, column])
 
         # A bracket that no longer shrinks is as small as rounding allows.
         previous = width[active]
         width[active] = _log_ratio(right[active], left[active])
-        searching[active] = (height[active] - lowest[active] > 1.0) & (
+        searching[active] = (rises[best, column] - lowest > 1.0) & (
             width[active] < 0.5 * previous
         )
 
@@ -735,7 +757,10 @@ def _locate_window(pieces, nodes, values, peak, height, drop=_WINDOW_DROP):
         interval, and is ``nan`` where the integrand died out before that.
     """
     n_rows = peak.size
-    threshold = height - drop
+    # The scan's values and `height` carry rounding, which must not leave a node
+    # near the peak out of the window.
+    terms = (pieces.order + 1.0) * np.abs(np.log(peak)) + np.abs(pieces.t) * peak
+    threshold = height - drop - 8.0 * _EPS * terms
     low = _enclosing_nodes(nodes, values, peak, threshold)
     high = _enclosing_nodes(nodes[::-1], values[::-1], peak, threshold)
     outside = np.concatenate([low[0], high[0]])
@@ -744,25 +769,27 @@ def _locate_window(pieces, nodes, values, peak, height, drop=_WINDOW_DROP):
 
     # Both sides of every row are searched together, so each step is one call
     # to the density.
-    threshold = np.tile(threshold, 2)
     settled = outside == inside
     stopped = settled.copy()
     while not np.all(settled):
         active = np.flatnonzero(~settled)
-        trial = _spaced(outside[active], inside[active], 17)
-        heights = pieces.log_integrand(trial, rows[active])
+        trial = np.concatenate(
+            [_spaced(outside[active], inside[active], 17), peak[None, rows[active]]]
+        )
+        density = pieces.density_at(trial, rows[active])
+        rises = pieces.rise(trial, density, rows[active], origin=-1)[:-1]
         column = np.arange(active.size)
-        above = heights > threshold[active]
+        above = rises > -drop
         above[-1] = True
         index = np.maximum(np.argmax(above, axis=0), 1)
         outside[active] = trial[index - 1, column]
         inside[active] = trial[index, column]
 
-        height_outside = heights[index - 1, column]
-        close_enough = height_outside > threshold[active] - drop
+        rise_outside = rises[index - 1, column]
+        close_enough = rise_outside > -2.0 * drop
         exhausted = np.abs(_log_ratio(outside[active], inside[active])) <= 4.0 * _EPS
         settled[active] = close_enough | exhausted
-        stopped[active] = exhausted & np.isneginf(height_outside)
+        stopped[active] = exhausted & np.isneginf(rise_outside)
 
     ends = np.where(stopped, inside, outside)
     beyond = np.where(stopped, outside, np.nan)
@@ -981,15 +1008,8 @@ class _ScaledIntegrand:
         self.highest[pieces.element[at_top]] = every[at_top]
         # A difference of two heights would carry the rounding of both.
         top = self.highest[pieces.element]
-        self.shift = self._height_above(peak[top], every) + (
+        self.shift = pieces.tilt(peak, peak[top], every) + (
             self.density_at_peak - self.density_at_peak[top]
-        )
-
-    def _height_above(self, theta, rows):
-        """``(a + 1) log(peak / theta) + t (peak - theta)``, for the given rows."""
-        peak = self.peak[rows]
-        return self.slope[rows] * _log_ratio(peak, theta) + self.pieces.t[rows] * (
-            peak - theta
         )
 
     def log_scale_about(self, theta0, elements):
@@ -1000,7 +1020,7 @@ class _ScaledIntegrand:
         """
         rows = self.highest[elements]
         return (
-            self._height_above(theta0, rows)
+            self.pieces.tilt(self.peak[rows], theta0, rows)
             + np.log(theta0)
             + self.density_at_peak[rows]
         )

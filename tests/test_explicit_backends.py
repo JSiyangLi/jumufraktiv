@@ -8,6 +8,7 @@ that cannot reach the value must raise and name ``method='auto'``.
 import math
 import warnings
 
+import jax
 import jax.numpy as jnp
 import mpmath as mp
 import numpy as np
@@ -22,6 +23,7 @@ from jumufraktiv.derivativeDispatch import (
 )
 from jumufraktiv.MGFDerivative_class import MGFDerivative
 from jumufraktiv.MGFPrior_class import MGFPrior
+from jumufraktiv.numeric_integerDeriv_JAX import integerDeriv_numeric_jax
 from jumufraktiv.symbolic_cache import clear_derivative_cache
 from jumufraktiv.symbols import param, t, theta
 
@@ -300,6 +302,34 @@ def test_bell_keeps_small_cumulants(order, t_value, beta, cgf_method):
 
 
 @pytest.mark.parametrize(
+    ("method", "options"),
+    [("jax", {}), ("bell", {}), ("bell", {"cgf_method": "jet"})],
+)
+@pytest.mark.parametrize(
+    ("order", "t_value", "alpha", "beta"),
+    [
+        (20, -1e17, 2.0, 3.0),
+        (5, -1e80, 2.0, 3.0),
+        (20, -1e150, 2.0, 3.0),
+        (5, -1e40, 0.7, 1e-90),
+        (5, -1e-90, 2.0, 1e-90),
+        # E[theta^n] is far above the n-th power of the mean.
+        (20, -1.0, 1e-20, 1.0),
+    ],
+)
+def test_derivatives_whose_parts_leave_float64(
+    order, t_value, alpha, beta, method, options
+):
+    """The value at ``t = -1e80`` came out 23% too small, without an error."""
+    log_abs, sign = mgfDerivative(
+        order, _gamma(alpha, beta), method=method, t=t_value, **options
+    )
+
+    expected = _gamma_log(order, t_value, alpha, beta)
+    assert (log_abs, sign) == (pytest.approx(expected, rel=1e-12, abs=1e-9), 1)
+
+
+@pytest.mark.parametrize(
     ("order", "t_value", "a", "b"),
     [(5, -1.0, 1e-3, 3e-3), (5, -1e-4, 0.5, 2.0), (7, -1e-3, 0.1, 0.7)],
 )
@@ -325,6 +355,18 @@ def test_jax_uses_the_cgf_where_the_mgf_underflows(order):
     expected = [_gamma_log(order, x, 200.0, 1.0) for x in (-1.0, -100.0)]
     assert log_abs == pytest.approx(expected, abs=1e-9)
     assert np.all(sign == 1)
+
+
+def test_jax_does_not_differentiate_at_order_zero():
+    """A function without a derivative still has a value."""
+
+    def mgf(x):
+        return jax.pure_callback(np.exp, jnp.zeros(()), x, vmap_method="expand_dims")
+
+    prior = MGFPrior(mgf_jax=mgf, cgf_jax=lambda x: x)
+
+    log_abs, _ = integerDeriv_numeric_jax(-1.0, prior, 0)
+    assert log_abs == pytest.approx(-1.0, abs=1e-12)
 
 
 @pytest.mark.parametrize("order", [0, 1])

@@ -210,6 +210,31 @@ def keep_if_smooth(log_abs, sign):
     return log_abs, np.ones(at.shape, dtype=int)
 
 
+def unit_of_theta(log_size):
+    """Return a unit of ``theta`` that keeps derivatives of high order in float64.
+
+    The derivative of order n scales as ``theta^n``, and leaves float64 at a large
+    ``|t|``. Differentiating ``x -> M(t + x / unit)`` at ``x = 0`` divides it by
+    ``unit^n``. The unit is a power of 2, so the division adds no rounding.
+
+    Parameters
+    ----------
+    log_size : JAX array of float
+        Log of ``D^2 M(t) / D M(t)``, the mean of ``theta`` with the weight
+        ``theta e^(t theta) p(theta)``. The plain mean is far below the ``theta`` that
+        matter at a high order if most of the mass is near zero.
+
+    Returns
+    -------
+    unit, log_unit : JAX array of float
+        The power of 2 nearest to the size, and its log.
+    """
+    log_size = jnp.where(jnp.isfinite(log_size), log_size, 0.0)
+    # A unit of 2**-1023 would be subnormal, which JAX takes as 0.
+    exponent = jnp.clip(jnp.round(log_size / math.log(2.0)), -1000, 1000)
+    return jnp.ldexp(1.0, exponent.astype(int)), exponent * math.log(2.0)
+
+
 def _combine_cumulants(cgf_t, logv, vsign):
     """
     Return ``D^n M(t)`` from ``log M(t)`` and the cumulants of order 1..n.
@@ -253,16 +278,23 @@ def derivative_from_cgf(cgf_func, t_flat, u_flat, order, cgf_mode="auto"):
         points += (jnp.asarray(np.tile(u_flat, 4)),)
 
     def scalar_cumulants(t_val, *u_val):
-        log_abs, sign = _cgf_derivatives_jax_scalar(
-            lambda x: cgf_func(x, *u_val), t_val, order, cgf_mode
-        )
-        return cgf_func(t_val, *u_val), jnp.array(log_abs), jnp.array(sign)
+        def cumulants(unit, count=order):
+            return _cgf_derivatives_jax_scalar(
+                lambda x: cgf_func(t_val + x / unit, *u_val), 0.0, count, cgf_mode
+            )
+
+        unit, log_unit = 1.0, 0.0
+        if order > 0:
+            # D^2 M / D M is the first cumulant plus the ratio of the second to it.
+            (first, second), _ = cumulants(1.0, count=2)
+            unit, log_unit = unit_of_theta(jnp.logaddexp(first, second - first))
+        log_abs, sign = cumulants(unit)
+        return cgf_func(t_val, *u_val), log_unit, jnp.array(log_abs), jnp.array(sign)
 
     # Vectorise over points, then transpose to (order, batch)
-    cgf_t, logv, vsign = jax.vmap(scalar_cumulants)(*points)
-    return keep_if_smooth(
-        *_combine_cumulants(np.asarray(cgf_t), np.asarray(logv).T, np.asarray(vsign).T)
-    )
+    cgf_t, log_unit, logv, vsign = map(np.asarray, jax.vmap(scalar_cumulants)(*points))
+    log_abs, sign = _combine_cumulants(cgf_t, logv.T, vsign.T)
+    return keep_if_smooth(log_abs + order * log_unit, sign)
 
 
 def _evaluate_exactly(expr, symbols, points):
@@ -279,8 +311,9 @@ def _evaluate_exactly(expr, symbols, points):
 
     Returns
     -------
-    numpy.ndarray, shape (n_points,)
-        ``nan`` where the digits run out, or the value is no real number.
+    numpy.ndarray of object, shape (n_points,)
+        mpmath numbers, which can lie outside the range of float64. ``nan`` where
+        the digits run out, or the value is no real number.
 
     Raises
     ------
@@ -299,7 +332,7 @@ def _evaluate_exactly(expr, symbols, points):
     if left:
         raise ValueError(f"Free symbols remain: {left}")
     function = cached_mpmath_function(expr, symbols)
-    values = np.full(points[0].shape, np.nan)
+    values = np.full(points[0].shape, mp.nan, dtype=object)
     for index, point in enumerate(zip(*points, strict=True)):
         coarse = mp.nan
         for digits in _CUMULANT_DIGITS:
@@ -307,7 +340,7 @@ def _evaluate_exactly(expr, symbols, points):
             # Two zeros may both be a sum that cancelled entirely.
             settled = fine != 0 or digits == _CUMULANT_DIGITS[-1]
             if settled and abs(fine - coarse) <= 1e-15 * abs(fine):
-                values[index] = float(fine)
+                values[index] = fine
                 break
             coarse = fine
     return values
@@ -488,9 +521,8 @@ def integerDeriv_numeric_bell(
             cumulants.append(_evaluate_exactly(deriv_expr, symbols, points))
 
         values = np.stack(cumulants)
-        with np.errstate(divide="ignore"):
-            logv = np.log(np.abs(values))
-        cgf_t = _evaluate_exactly(cgf_expr_num, symbols, points)
+        logv = np.reshape([float(mp.log(abs(x))) for x in values.flat], values.shape)
+        cgf_t = _evaluate_exactly(cgf_expr_num, symbols, points).astype(float)
         log_abs, sign = _combine_cumulants(cgf_t, logv, np.where(values >= 0, 1, -1))
 
     # ------------------------------------------------------------

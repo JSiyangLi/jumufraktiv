@@ -28,6 +28,7 @@ from jumufraktiv.numeric_integerDeriv_Bell import (
     derivative_from_cgf,
     keep_if_smooth,
     probe_points,
+    unit_of_theta,
 )
 
 logger = logging.getLogger(__name__)
@@ -165,14 +166,21 @@ def integerDeriv_numeric_jax(t, prior, order, complete=True, u=None):
         log_func = prior.logimgf_jax
 
     def derivatives(t_value, *u_value):
-        return _integerDeriv_numeric_jax_scalar(
-            lambda x: func(x, *u_value), t_value, order
-        )
+        def derivative(unit, count=order):
+            return _integerDeriv_numeric_jax_scalar(
+                lambda x: func(t_value + x / unit, *u_value), 0.0, count
+            )
 
-    values = np.asarray(jax.vmap(derivatives)(*points), dtype=float)
+        if order == 0:
+            return derivative(1.0), 0.0
+        size = derivative(1.0, count=2) / derivative(1.0, count=1)
+        unit, log_unit = unit_of_theta(jnp.log(jnp.abs(size)))
+        return derivative(unit), log_unit
+
+    values, log_unit = map(np.asarray, jax.vmap(derivatives)(*points))
     with np.errstate(divide="ignore"):
         log_abs, sign = keep_if_smooth(
-            np.log(np.abs(values)), np.where(values >= 0, 1, -1)
+            np.log(np.abs(values)) + order * log_unit, np.where(values >= 0, 1, -1)
         )
 
     # Outside this range a float64 has overflowed, or is subnormal or zero.
